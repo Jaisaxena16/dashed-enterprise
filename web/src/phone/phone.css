@@ -1,0 +1,1418 @@
+/* Phone and tablet layout. Dashed on a phone or a small window
+   (). Every rule here sits inside a width query below 1024 px, so the desktop and ultrawide layouts are
+   exactly as they were. Two steps:
+   - below 1024 px (phones and portrait tablets): the touch shell. A compact top bar, a bottom tab bar over the home
+     indicator, drawers as full-screen sheets with Back, dialogs as bottom sheets, toasts above the tab bar, 44 px
+     targets, 16 px inputs (so iOS does not zoom) and no hover-only affordances.
+   - below 768 px (phones): one column everywhere, body text 15 px (the rem steps up so the 14 px body becomes 15 px),
+     Home in the phone order (phone/PhoneHome.tsx) and the pages' rows stacked.
+   Colours are the palette's tokens only (orange, black, white and the warm greys). Nothing blurs. */
+
+/* Hidden everywhere until a small screen asks for it. */
+.drawer__back {
+  display: none;
+}
+
+/* ================================================================ the touch shell (below 1024 px) */
+
+@media (max-width: 1023.98px) {
+  :root {
+    --ptb-h: 56px;
+    --ptabs-h: 60px;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    /* What the tab bar covers at the bottom of every scrolling view. */
+    --ptabs-cover: calc(var(--ptabs-h) + var(--safe-b));
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .shell.shell--compact {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'main';
+  }
+  .shell--compact .view {
+    /* The last thing on every page clears the tab bar and the home indicator. */
+    padding-bottom: calc(var(--ptabs-cover) + 20px);
+    scroll-padding-bottom: calc(var(--ptabs-cover) + 12px);
+    scroll-padding-top: 12px;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .shell--compact .view--home {
+    display: block;
+  }
+  /* Keyboard hints mean nothing without a keyboard. */
+  .shell--compact .key-hint,
+  .shell--compact .nd-keys,
+  .shell--compact kbd,
+  .shell--compact .kbd {
+    display: none;
+  }
+
+  /* ---------------------------------------------------------------- the compact top bar */
+  /* One line, 56 px plus the notch, white with a hairline (the owner: "the top bar should be clear on a phone"):
+     the Dashed mark, the page title, a small Live dot, and two icons on the right. Nothing else. */
+  .ptb {
+    grid-area: top;
+    position: relative;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: calc(var(--ptb-h) + var(--safe-t));
+    padding: var(--safe-t) max(16px, var(--safe-r)) 0 max(12px, var(--safe-l));
+    border-bottom: 1px solid var(--line);
+    background: var(--sl-surface);
+  }
+  .ptb-brand {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -4px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    cursor: pointer;
+  }
+  .ptb-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 19px;
+    font-weight: 650;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .ptb-live {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent-ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ptb-live__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--accent-ink);
+  }
+  .ptb-live.is-connecting .ptb-live__dot,
+  .ptb-live.is-reconnecting .ptb-live__dot {
+    background: var(--lamp-idle);
+    box-shadow: none;
+  }
+  .ptb-live.is-connecting {
+    color: var(--ink-3);
+  }
+  .ptb-gap {
+    flex: 1 1 auto;
+  }
+  .ptb-icon {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sl-well);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .ptb-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .ptb-icon:active {
+    background: var(--sl-recess);
+  }
+  .ptb-bell.is-live {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .ptb-bell__count,
+  .ptb-bell__count * {
+    color: #ffffff;
+  }
+  .ptb-bell__count {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border: 2px solid var(--sl-surface);
+    border-radius: 999px;
+    background: var(--ink);
+    color: #ffffff;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    text-align: center;
+  }
+
+  /* ---------------------------------------------------------------- the bottom tab bar */
+  .ptabs {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px max(6px, var(--safe-r)) calc(4px + var(--safe-b)) max(6px, var(--safe-l));
+    border-top: 1px solid var(--line);
+    background: var(--sl-surface);
+  }
+  .ptab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 44px;
+    min-height: 52px;
+    padding: 4px 2px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--ink-3);
+    font: inherit;
+    cursor: pointer;
+  }
+  .ptab__icon {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    transition: background-color var(--t-fast) var(--ease-out);
+  }
+  .ptab__icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .ptab__label {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* The page you are on: a black pill, as in the desktop top bar. */
+  .ptab.is-on {
+    color: var(--ink);
+  }
+  .ptab.is-on .ptab__icon {
+    background: var(--sl-black);
+    color: #ffffff;
+  }
+  .ptab__dot {
+    position: absolute;
+    top: 1px;
+    right: 9px;
+    width: 9px;
+    height: 9px;
+    border: 2px solid var(--sl-surface);
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  /* ---------------------------------------------------------------- More, as a bottom sheet */
+  .psheet-overlay {
+    z-index: 70;
+  }
+  .psheet {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 71;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--safe-t) - 24px);
+    padding: 6px max(16px, var(--safe-r)) calc(16px + var(--safe-b)) max(16px, var(--safe-l));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 24px 24px 0 0;
+    background: var(--sl-surface);
+    box-shadow: var(--shadow-3);
+    outline: none;
+  }
+  .psheet__grip {
+    align-self: center;
+    flex: none;
+    width: 40px;
+    height: 5px;
+    margin: 4px 0 6px;
+    border-radius: 999px;
+    background: var(--sl-border-hi);
+  }
+  .psheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0 8px;
+  }
+  .psheet__head .ptb-icon {
+    background: var(--sl-well);
+  }
+  .psheet__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .psheet__list,
+  .psheet__state ul {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .psheet__item,
+  .psheet__stat {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 60px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .psheet__item:active,
+  .psheet__stat:active,
+  .psheet__item.is-on {
+    background: var(--sl-well);
+  }
+  .psheet__icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--sl-well);
+    color: var(--ink);
+  }
+  .psheet__item.is-on .psheet__icon {
+    background: var(--sl-black);
+    color: #ffffff;
+  }
+  .psheet__icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  .psheet__text {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 2px;
+    min-width: 0;
+  }
+  .psheet__label {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .psheet__hint {
+    color: var(--ink-3);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .psheet__chev {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--ink-3);
+  }
+  .psheet__auto {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 10px;
+    padding: 14px 10px;
+    border-top: 1px solid var(--line);
+  }
+  .psheet__sub {
+    margin: 14px 10px 4px;
+    color: var(--ink-3);
+    font-family: var(--font-text);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .psheet__stat {
+    align-items: flex-start;
+  }
+  .psheet__lamp {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin: 6px 4px 0 2px;
+    border-radius: 50%;
+    background: var(--lamp-idle);
+  }
+  .psheet__stat.is-ok .psheet__lamp {
+    background: var(--sl-black);
+  }
+  .psheet__stat.is-warn .psheet__lamp,
+  .psheet__stat.is-error .psheet__lamp {
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--accent-ink);
+  }
+  .psheet__stat.is-error .psheet__label {
+    color: var(--accent-ink);
+  }
+
+  /* ---------------------------------------------------------------- toggles: a 44 px hit area around the switch */
+  .toggle::after {
+    inset: -10px -4px;
+  }
+
+  /* ---------------------------------------------------------------- drawers: full-screen sheets with Back */
+  .drawer {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100vw !important;
+    max-width: none;
+    padding-bottom: var(--safe-b);
+    border: 0;
+    border-radius: 0;
+  }
+  .drawer__head {
+    padding-top: calc(var(--safe-t) + 8px);
+    padding-left: max(12px, var(--safe-l));
+    padding-right: max(12px, var(--safe-r));
+  }
+  .drawer__back {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    min-width: 44px;
+    min-height: 44px;
+    margin-left: -6px;
+    padding: 0 12px 0 4px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sl-well);
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .drawer__back svg {
+    width: 22px;
+    height: 22px;
+  }
+  .drawer__title,
+  .drawer .dtitle__name,
+  .drawer .vw-ed__name,
+  .drawer .vw-mhead__text h2 {
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  /* The editor's section links: one line that scrolls sideways instead of three rows. */
+  .na-jump {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .na-jump button {
+    flex: none;
+  }
+  /* The cross is the last control in the head; Back replaces it on a phone. */
+  .drawer__head > .icon-btn:last-child {
+    display: none;
+  }
+  /* The Save bar stays in reach at the foot, over the home indicator. */
+  .drawer__foot,
+  .drawer__footer {
+    position: sticky;
+    bottom: 0;
+    flex-wrap: wrap;
+    padding: 12px max(16px, var(--safe-r)) calc(12px + var(--safe-b)) max(16px, var(--safe-l));
+  }
+
+  /* ---------------------------------------------------------------- dialogs: bottom sheets */
+  .modal {
+    top: auto;
+    bottom: 0;
+    left: 50%;
+    width: 100vw;
+    max-height: calc(100dvh - var(--safe-t) - 16px);
+    padding-bottom: var(--safe-b);
+    border: 0;
+    border-radius: 24px 24px 0 0;
+  }
+  .modal.modal--full,
+  .modal.modal--full:has(.cb) {
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 100vw;
+    max-height: none;
+    height: 100dvh;
+    padding-top: var(--safe-t);
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* The builders fill the sheet: head, steps that scroll, and the Save bar pinned to the foot. */
+  .modal--full > * {
+    flex: none;
+  }
+  .modal--full > .cb,
+  .modal--full > .vw-mbody {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
+  .modal--full > .vw-mfoot {
+    padding-bottom: calc(12px + var(--safe-b));
+  }
+  .modal--full .cb {
+    max-height: none;
+    height: 100%;
+  }
+  .modal--full .cb-head {
+    padding: 14px max(16px, var(--safe-r)) 14px max(16px, var(--safe-l));
+  }
+  .modal--full .cb-body {
+    flex: 1 1 auto;
+    padding: 16px max(16px, var(--safe-r)) 24px max(16px, var(--safe-l));
+  }
+  .modal--full .cb-foot {
+    flex-wrap: wrap;
+    padding: 12px max(16px, var(--safe-r)) calc(12px + var(--safe-b)) max(16px, var(--safe-l));
+  }
+  .modal--full .cb-foot .btn {
+    flex: 1 1 auto;
+  }
+
+  /* ---------------------------------------------------------------- the on-screen keyboard (PhoneShell.tsx useKeyboardAware) */
+  /* While the keyboard is up the tab bar steps aside, so a reply box near the foot is never under it. */
+  .is-kb .ptabs {
+    display: none;
+  }
+  .is-kb .shell--compact .view {
+    padding-bottom: 24px;
+  }
+  .is-kb .modal:not(.modal--full) {
+    bottom: var(--kb, 0px);
+    max-height: calc(100dvh - var(--kb, 0px) - 8px);
+  }
+  .need-reply__hint {
+    display: none;
+  }
+
+  /* ---------------------------------------------------------------- toasts sit above the tab bar */
+  .shell--compact .toaster {
+    right: max(12px, var(--safe-r));
+    bottom: calc(var(--ptabs-cover) + 12px);
+    left: max(12px, var(--safe-l));
+    width: auto;
+  }
+
+  /* ---------------------------------------------------------------- touch: 44 px targets, 16 px inputs */
+  .shell--compact .btn,
+  .drawer .btn,
+  .modal .btn {
+    min-height: 44px;
+  }
+  .shell--compact .icon-btn,
+  .drawer .icon-btn,
+  .modal .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  /* Attach files: the paperclip, each chip and its buttons are 44 px on a phone. */
+  .shell--compact .attach-btn,
+  .drawer .attach-btn,
+  .modal .attach-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .shell--compact .attach-chip,
+  .drawer .attach-chip,
+  .modal .attach-chip,
+  .shell--compact .attach-chip__main,
+  .drawer .attach-chip__main,
+  .modal .attach-chip__main {
+    min-height: 44px;
+  }
+  .shell--compact .attach-chip__retry,
+  .shell--compact .attach-chip__remove,
+  .drawer .attach-chip__retry,
+  .drawer .attach-chip__remove,
+  .modal .attach-chip__retry,
+  .modal .attach-chip__remove {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  select {
+    min-height: 44px;
+  }
+  .shell--compact .select,
+  .shell--compact select {
+    min-height: 44px;
+  }
+  .skip-link {
+    min-height: 44px;
+  }
+  /* The small controls inside rows and panels: at least 44 px tall on a touch screen. */
+  .vw-assign,
+  .vw-day,
+  .nd-chip,
+  .rq-pill,
+  .segmented button,
+  .vw-group-toggle,
+  .vw-th-sort {
+    min-height: 44px;
+  }
+  .vw-day {
+    min-width: 44px;
+  }
+  .cp-panel__toggle,
+  .vw-linkbtn,
+  .vw-table .vw-rowlink,
+  .hm-chain-btn,
+  .hm-recent-btn,
+  .st-cap__queue,
+  .ch-new,
+  .ch-task__start,
+  .na-jump button,
+  .cb-mode__opt,
+  .chat-work__line,
+  .rd-about__toggle {
+    min-height: 44px;
+  }
+  .shell--compact .ch-task__add,
+  .shell--compact .st-sound,
+  .shell--compact .vw-iconbtn,
+  .shell--compact .hm-icon-btn,
+  .shell--compact .modal .icon-btn,
+  .shell--compact .drawer .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* The Chief's suggestion checkboxes: a 44 px target around a 22 px box drawn in the palette. */
+  .cp-check {
+    -webkit-appearance: none;
+    appearance: none;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin: -12px;
+    border-radius: 12px;
+    background: transparent;
+  }
+  .cp-check::before {
+    content: '';
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--line-2);
+    border-radius: 6px;
+    background: var(--sl-surface) center / 16px no-repeat;
+  }
+  .cp-check:checked::before {
+    border-color: var(--accent-ink);
+    background-color: var(--accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+  }
+  /* Session rows: their actions are always shown on a touch screen (no hover) and wrap under the row. */
+  .vw-sess__row {
+    flex-wrap: wrap;
+  }
+  .vw-sess__actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .vw-sess__hover {
+    flex-wrap: wrap;
+    opacity: 1;
+  }
+  /* The agent picker for a task on a touch screen (home/ChainsPanel.tsx): one agent a row. */
+  .ch-pick {
+    display: grid;
+    gap: 12px;
+    padding: 20px max(18px, var(--safe-l)) 16px;
+    overflow-y: auto;
+  }
+  /* Ask or start on a touch screen: each suggestion's name above its hint, no keyboard footer. */
+  .cmd__opt {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 14px;
+    min-height: 56px;
+    align-items: center;
+  }
+  .cmd__opt-icon {
+    grid-row: span 2;
+  }
+  .cmd__opt-label,
+  .cmd__opt-hint {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+  .cmd__opt-hint {
+    margin: 0;
+    font-size: 15px;
+  }
+  .cmd__foot {
+    display: none;
+  }
+  .ch-pick .modal__title,
+  .modal .modal__head .modal__title {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.2;
+  }
+  .ch-pick__task {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 15px;
+  }
+  .ch-pick__list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ch-pick__list li + li {
+    border-top: 1px solid var(--line);
+  }
+  .ch-pick__agent {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 6px 4px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    text-align: left;
+  }
+  .ch-pick__name {
+    flex: 1 1 auto;
+    font-weight: 600;
+  }
+  .ch-pick__tag {
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+  .toggle::after,
+  .vw-opt .toggle::after,
+  .vw-set .toggle::after {
+    inset: -14px -8px;
+  }
+  /* A name that opens its card: the hit area grows to 44 px without moving anything. */
+  .vw-acard__name {
+    padding-block: 12px;
+    margin-block: -12px;
+  }
+  /* The count beside Needs you: orange text only at a size where it passes, so the deep orange on a touch screen. */
+  .ops-needs__count {
+    color: var(--accent-ink);
+  }
+  /* The desktop studio header on a tablet: its buttons wrap instead of running off the edge. */
+  .st-head,
+  .hm-actions {
+    flex-wrap: wrap;
+  }
+  .ch-task__start {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--sl-black);
+    color: #ffffff;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .ch-task__start svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* Tooltips are hover-only; on a touch screen the words they carry are written out where they matter instead. */
+  .tip::after {
+    display: none;
+  }
+}
+
+/* ================================================================ phones (below 768 px) */
+
+@media (max-width: 767.98px) {
+  /* The rem steps up by a fifteenth, so the 14 px body (0.875rem) reads at 15 px and every rem size follows. */
+  html {
+    font-size: 107.1429%;
+  }
+  :root {
+    --gutter: 14px;
+    /* The smallest steps rise too: captions and meta (13) read at 15 px, badges and chips (11, 12) at 14 px. */
+    --fs-11: 0.8125rem;
+    --fs-12: 0.8125rem;
+    --fs-13: 0.875rem;
+  }
+
+  /* ---------------------------------------------------------------- Home, one column */
+  .hm.hm--phone {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px max(var(--gutter), var(--safe-l)) 0 max(var(--gutter), var(--safe-r));
+  }
+  .hm--phone > * {
+    min-width: 0;
+  }
+  .hm--phone .hm-side > .ops-needs {
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* Needs you: Next up's buttons are big and side by side; the reply box takes the full width. */
+  .nd-then,
+  .nd-next__wait,
+  .nd-next__wait .mono,
+  .ch-tray__hint,
+  .td-limit__text,
+  .hm--phone .ops-card__meta {
+    font-size: 15px;
+  }
+  .nd-next__actions,
+  .nd-next__actions .need-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .nd-next__actions > *,
+  .nd-next__actions .need-actions,
+  .nd-next__actions form {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .nd-next__actions .btn {
+    flex: 1 1 calc(50% - 5px);
+    min-height: 52px;
+    font-size: 16px;
+  }
+  .nd-next__actions textarea {
+    min-height: 96px;
+  }
+  .nd-next__foot {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .nd-snooze {
+    display: flex;
+    flex: 1 1 100%;
+    gap: 10px;
+  }
+  .nd-chip {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .nd-more {
+    min-height: 44px;
+    margin-left: auto;
+  }
+
+  /* Today: agent time and tokens two by two (no sideways scrolling, nothing hidden), the Claude plan bars across the
+     width under them. The big figures step down to 26 px so "2,156,175" fits half a phone; still large text, so the
+     white on orange keeps its 3:1. */
+  .hm--phone .td {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .hm--phone .td-tile--limits {
+    grid-column: 1 / -1;
+  }
+  .hm--phone .td-tile {
+    padding: 14px;
+    box-shadow: none;
+  }
+  .hm--phone .td-tile__big {
+    font-size: 26px;
+  }
+  .hm--phone .td-tile__sub {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .hm--phone .td-tile__label,
+  .hm--phone .td-tile__sub {
+    font-size: 15px;
+  }
+  .hm--phone .td-link {
+    min-height: 44px;
+  }
+
+  /* Who is working: one row per agent, the 2D figure on the left. */
+  .pcrew {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px 14px 10px;
+  }
+  .pcrew__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 0 4px 6px;
+  }
+  .pcrew__head .ops-title {
+    margin: 0;
+  }
+  .pcrew__count {
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+  .pcrew__recent {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin-left: auto;
+    padding: 0 14px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--sl-surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .pcrew__recent svg {
+    width: 17px;
+    height: 17px;
+  }
+  .pcrew__list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .pcrew__list--free {
+    overflow: hidden;
+  }
+  .pcrew__row + .pcrew__row {
+    border-top: 1px solid var(--line);
+  }
+  .pcrew__btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 72px;
+    padding: 10px 4px;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .pcrew__btn:active {
+    background: var(--sl-well);
+  }
+  /* The figures' idle bob rests while the list is scrolled away (battery). */
+  .pcrew.is-off .st-flat,
+  .pcrew.is-off .st-flat * {
+    animation-play-state: paused;
+  }
+  .pcrew__fig {
+    display: block;
+    flex: none;
+    width: 62px;
+    height: 48px;
+    border-radius: 12px;
+    background: var(--stage);
+  }
+  .pcrew__text {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pcrew__name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .pcrew__who {
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .pcrew__state {
+    flex: none;
+    margin-left: auto;
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+  .pcrew__state.is-working,
+  .pcrew__state.is-needs,
+  .pcrew__state.is-failed {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .pcrew__line {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--ink-2);
+    font-size: 15px;
+    line-height: 1.4;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .pcrew__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+  .pcrew__quiet {
+    margin: 4px 4px 8px;
+    color: var(--ink-3);
+    font-size: 15px;
+  }
+  .pcrew__fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 52px;
+    margin-top: 4px;
+    padding: 0 8px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .pcrew__fold svg {
+    width: 20px;
+    height: 20px;
+    transition: transform var(--t-fast) var(--ease-out);
+  }
+  .pcrew__fold svg.is-open {
+    transform: rotate(180deg);
+  }
+
+  /* The 3D studio switch, and the studio itself when it is on. */
+  .pstudio {
+    display: grid;
+    gap: 12px;
+  }
+  .pstudio__row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--card-line);
+    border-radius: var(--r-lg);
+    background: var(--sl-surface);
+  }
+  .pstudio__text {
+    display: grid;
+    flex: 1 1 auto;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pstudio__label {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .pstudio__hint {
+    color: var(--ink-3);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .hm--phone .pstudio__stage {
+    /* The desktop Home names its grid areas; inside this plain column the studio takes the full width. */
+    grid-area: auto;
+    width: 100%;
+    min-width: 0;
+    height: 520px;
+    padding: 12px;
+  }
+
+  /* Chains: one column, rows wrap, the actions on their own line. */
+  .hm--phone .ch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm--phone .ch-row {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 12px 6px;
+  }
+  .hm--phone .ch-new {
+    min-height: 44px;
+  }
+  .hm--phone .ch-tray__head {
+    flex-wrap: wrap;
+  }
+  .hm--phone .ch-search {
+    flex: 1 1 100%;
+  }
+  .ch-task.is-touch {
+    min-height: 56px;
+  }
+
+  /* The Recent drawer fills the screen on a phone. */
+  .hm-recent {
+    position: fixed;
+    inset: 0;
+    z-index: 61;
+    width: auto;
+    max-width: none;
+    height: auto;
+    padding-top: var(--safe-t);
+    padding-bottom: var(--safe-b);
+    border-radius: 0;
+  }
+
+  /* ---------------------------------------------------------------- the pages (.vw): one column, the view scrolls */
+  .shell--compact .vw {
+    --vw-gut: var(--gutter);
+    height: auto;
+    overflow: visible;
+    padding: 18px max(var(--gutter), var(--safe-r)) 0 max(var(--gutter), var(--safe-l));
+  }
+  .vw .vw-head {
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  .vw .vw-head h1 {
+    font-size: 2.125rem;
+  }
+  .vw .vw-head__text {
+    flex: 1 1 100%;
+  }
+  .vw .vw-sub {
+    font-size: 15px;
+  }
+  .vw .vw-tools {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .vw .vw-tools .vw-search,
+  .vw .vw-tools .vw-search .input {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+  .vw .rq-pill,
+  .vw .rq-pill .num {
+    color: var(--ink);
+  }
+  .vw .vw-tools > .btn {
+    flex: 1 1 auto;
+  }
+
+  /* The lead cards: the orange hero across the top, the others two by two (an odd one out takes the full width). */
+  .vw .vw-lead,
+  .vw .rn-insight,
+  .vw .rq-bento,
+  .vw.vw-requests > .rq-bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .vw .vw-lead > *,
+  .vw .rn-insight > *,
+  .vw .rq-bento > * {
+    grid-column: auto;
+    min-width: 0;
+    padding: 16px;
+  }
+  .vw .vw-lead > .vw-hero,
+  .vw .rn-insight > .vw-hero,
+  .vw .rq-bento > .vw-hero,
+  .vw .vw-lead > :last-child:nth-child(even),
+  .vw .rn-insight > :last-child:nth-child(even),
+  .vw .rq-bento > :last-child:nth-child(even),
+  .vw .rq-bento > .rq-card--wide {
+    grid-column: 1 / -1;
+  }
+  .vw .vw-hero__num {
+    font-size: 4rem;
+  }
+  .vw .vw-stat2__num,
+  .vw .rn-card__value,
+  .vw .rq-card__value {
+    font-size: 2rem;
+  }
+  .vw .vw-stat2__label,
+  .vw .rn-card__label,
+  .vw .rq-card__label,
+  .vw .vw-hero__label,
+  .vw .vw-hero__note,
+  .vw .vw-stat2__note,
+  .vw .rn-card__sub,
+  .vw .rq-card__sub {
+    font-size: 15px;
+  }
+  .vw .rn-card--ring {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .vw .rn-card--ring .ring {
+    width: 64px;
+    height: 64px;
+  }
+
+  /* Filters wrap and take the width. */
+  .vw .vw-filterbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .vw .vw-filterbar > .select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .vw .segmented {
+    max-width: 100%;
+  }
+  .vw .segmented button {
+    min-height: 40px;
+  }
+
+  /* Tables become stacked rows: the main cell across the top, the facts underneath. */
+  .vw .vw-table-panel {
+    padding: 4px;
+  }
+  .vw .vw-table-wrap {
+    overflow: visible;
+  }
+  .vw .vw-table,
+  .vw .vw-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .vw .vw-table thead {
+    display: none;
+  }
+  .vw .vw-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .vw .vw-table td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    padding: 0;
+    border: 0;
+    font-size: 15px;
+  }
+  /* The run or task title first, then its status and facts on one wrapping line. */
+  .vw .vw-table tr > .c-run,
+  .vw .vw-table tr > .c-task {
+    order: -1;
+  }
+  .vw .vw-table .vw-meter {
+    min-width: 0;
+  }
+  .vw .vw-table tr > .c-run,
+  .vw .vw-table tr > .c-task,
+  .vw .vw-table tr > .c-update,
+  .vw .vw-table tr > .c-actions {
+    flex: 1 1 100%;
+  }
+  .vw .vw-table .c-go,
+  .vw .vw-table .c-skills,
+  .vw .vw-table .c-sel {
+    display: none;
+  }
+  .vw .vw-table .vw-tt__grouprow th {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    font-size: 15px;
+  }
+  .vw .vw-table .vw-rowlink {
+    min-height: 44px;
+    font-size: 16px;
+    text-align: left;
+    white-space: normal;
+  }
+  .vw .vw-run-cell__meta,
+  .vw .vw-cell-sub {
+    font-size: 15px;
+  }
+
+  /* Agents: one card a row; the By agent table scrolls inside its card. */
+  .vw .vw-agrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vw .vw-acard {
+    padding: 16px;
+  }
+  .vw .ops-board--page {
+    overflow-x: auto;
+  }
+
+  /* Split panels and Settings: one column; a setting's control drops below its words when it needs the room. */
+  .vw .vw-split,
+  .vw .vw-settings__grid,
+  .vw .vw-split--sessions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vw .vw-settings__grid > * {
+    min-width: 0;
+  }
+  .vw .vw-panel {
+    padding: 18px 16px;
+  }
+  .vw .vw-set {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+  }
+  .vw .vw-set__text {
+    flex: 1 1 200px;
+  }
+  .vw .vw-set > :not(.vw-set__text) {
+    flex: 0 1 auto;
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .vw .vw-set__hint,
+  .vw .vw-muted,
+  .vw .vw-panel__lead {
+    font-size: 15px;
+  }
+
+  /* Runs: Today's output card and the job queue chips wrap. */
+  .vw .ops-hero__head {
+    flex-wrap: wrap;
+  }
+  .vw .ops-hero__side {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 10px 18px;
+  }
+  .vw .ops-hero__side > div {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .vw .jobq__list {
+    flex-wrap: wrap;
+  }
+  /* Figures and facts in tables and chips read at 15 px too; only badges and kickers stay at 14. */
+  .vw .ops-table th,
+  .vw .ops-table td,
+  .vw .ops-table .mono,
+  .vw .ops-hero__side dt,
+  .vw .jobq__name,
+  .vw .jobq__n,
+  .vw .jobq__label,
+  .vw .rq-row__tool,
+  .vw .vw-acard .mono,
+  .vw .vw-acard__model,
+  .vw .vw-panel__count,
+  .vw .vw-day,
+  .vw .vw-set__state,
+  .vw .segmented button,
+  .vw .vw-assign__name,
+  .vw .cp-row__why,
+  .vw .vw-days,
+  .vw .vw-progress__num,
+  .vw .vw-sess .mono,
+  .vw .vw-acard dt,
+  .hm--phone .ch-task__tag,
+  .hm--phone .ch-row .mono,
+  .hm--phone .ch-pill,
+  .hm--phone .td-tile__hint,
+  .hm--phone .td-split .mono,
+  .hm--phone .nd-list .mono {
+    font-size: 15px;
+  }
+
+  /* Tasks board, if chosen on a phone: it scrolls sideways inside itself, one column at a time. */
+  .vw .vw-col {
+    flex: 0 0 min(86vw, 340px);
+  }
+}

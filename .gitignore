@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+.env
+.env.*
+# Runtime data never lives in the repo (it is in the Dashed data folder, see docs)
+data/
+
+# Tool state written by Claude Code plugins and mods; never part of Dashed
+.claude-flow/
+.claude/proven-config.json
+.claude/.proven-config-version
+.claude/settings.local.json
+.review-findings.json
+dist-demo/
+
+
+# Local tool state and planning notes
+.superpowers/

@@ -1,0 +1,414 @@
+/* Dashed's own dropdowns. Tokens only: white field and card, warm hairlines,
+   the light orange tint for the chosen row, the warm grey well for the row under the pointer or the keys. */
+
+.sel {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+.sel--auto {
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+}
+
+/* ---------------------------------------------------------------- the field */
+
+.sel-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px 0 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--sl-surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(var(--shade-rgb) / 0.04);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+.sel--auto .sel-field {
+  width: auto;
+  min-width: 148px;
+}
+.sel-field:hover {
+  border-color: rgb(var(--ink-rgb) / 0.24);
+}
+.sel-field:focus-visible,
+.sel-field.is-open {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+}
+.sel-field.is-invalid {
+  border-color: var(--accent-ink);
+}
+.sel-field:disabled {
+  cursor: not-allowed;
+  color: var(--ink-3);
+  background: var(--sl-well);
+}
+.sel-field__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: -4px;
+}
+.sel-field__icon > svg {
+  width: 18px;
+  height: 18px;
+}
+.sel-field__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-field__value.is-placeholder {
+  color: var(--ink-3);
+}
+.sel-field__chev {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ink-3);
+  transition: transform 0.18s ease;
+}
+.sel-field.is-open .sel-field__chev {
+  transform: rotate(180deg);
+}
+
+/* A quiet field inside a row or a sentence: no pill until hovered, still 44 px to touch. */
+.sel--inline .sel-field {
+  min-height: 44px;
+  padding: 0 10px 0 12px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.sel--inline .sel-field:hover {
+  border-color: var(--line-2);
+  background: var(--sl-surface);
+}
+
+/* ---------------------------------------------------------------- the menu card */
+
+.sel-menu {
+  position: fixed;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--sl-surface);
+  box-shadow: var(--shadow-2);
+  transform-origin: top center;
+  overflow: hidden;
+}
+.sel-menu.is-above {
+  transform-origin: bottom center;
+}
+.sel-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  scrollbar-width: thin;
+}
+.sel-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--r-md);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: 1.25;
+  cursor: pointer;
+  user-select: none;
+}
+.sel-opt + .sel-opt {
+  margin-top: 2px;
+}
+.sel-opt.is-active {
+  background: var(--sl-well);
+}
+.sel-opt.is-selected {
+  background: var(--sl-accent-wash);
+}
+.sel-opt.is-selected.is-active {
+  background: var(--sl-accent-soft);
+}
+.sel-opt.is-disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+.sel-opt__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+}
+.sel-opt__icon > svg {
+  width: 18px;
+  height: 18px;
+}
+.sel-opt__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.sel-opt__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-opt.is-selected .sel-opt__label {
+  font-weight: 600;
+}
+.sel-opt__hint {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sel-opt__check {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent-ink);
+}
+.sel-opt__box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--sl-surface);
+}
+.sel-opt.is-selected .sel-opt__box {
+  border-color: var(--sl-black);
+  background: var(--sl-black);
+  color: var(--on-dark);
+}
+.sel-opt__box > svg {
+  width: 14px;
+  height: 14px;
+}
+.sel-empty {
+  padding: 14px 12px;
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+
+/* The search field at the top of a long list. */
+.sel-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 12px;
+  min-height: 44px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+  color: var(--ink-3);
+}
+.sel-search:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+}
+.sel-search > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.sel-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-14);
+  outline: none;
+}
+.sel-search__input::placeholder {
+  color: var(--ink-3);
+}
+
+/* Several values: the count and Done at the foot. */
+.sel-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 4px 0 8px;
+  border-top: 1px solid var(--line);
+}
+.sel-foot__count {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.sel-foot__done {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--sl-black);
+  color: var(--on-dark);
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  cursor: pointer;
+}
+.sel-foot__done:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- the phone sheet */
+
+.sel-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+}
+.sel-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+.sel-sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: min(80vh, 640px);
+  padding: 6px 10px calc(10px + env(safe-area-inset-bottom));
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  background: var(--sl-surface);
+  box-shadow: var(--shadow-3);
+}
+.sel-sheet__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 6px 10px;
+}
+.sel-sheet__title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.sel-sheet__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.sel-sheet__close:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.sel-sheet__close > svg {
+  width: 20px;
+  height: 20px;
+}
+.sel-sheet .sel-opt {
+  min-height: 52px;
+  font-size: 1rem;
+}
+.sel-sheet .sel-search__input {
+  font-size: 16px; /* iOS does not zoom a 16 px field */
+}
+
+@media (max-width: 767.98px) {
+  .vw .vw-filterbar > .sel {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+  }
+  .vw .vw-filterbar > .sel .sel-field {
+    width: 100%;
+    min-width: 0;
+  }
+  .sel-field {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sel-field,
+  .sel-field__chev {
+    transition: none;
+  }
+}
+
+/* The run composer's "Add" beside the skill and server chips. */
+.route-pick .sel-field {
+  min-width: 0;
+  padding: 0 12px 0 14px;
+  font-size: var(--fs-14);
+}
+.route-pick__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.route-pick__label > svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Where a page placed a native select before: the wrapper takes the old sizing class, the field keeps 44 px. */
+.sel.bulk__select {
+  height: auto;
+}
+.vw-status-select .sel-field {
+  min-width: 180px;
+}
+.vw-status-select .sel-field .vw-dot {
+  position: static;
+}
+
+/* A value that is no longer in the person's list stays visible, quietly. */
+.sel-field.is-muted .sel-field__value,
+.sel-opt.is-muted {
+  color: var(--ink-3);
+  font-style: italic;
+}

@@ -1,0 +1,277 @@
+/* The agent's look in the studio (panels/LookPicker.tsx): a white preview stage with the live figure, the accessory
+   choices and the accessory colour. Tokens only (); the only other colours are the swatches themselves. */
+
+.lk {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-6);
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .lk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lk-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+}
+.lk-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 62%, var(--stage) 100%);
+}
+.lk-floor {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 14%;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(var(--ink-rgb) / 0.08), transparent);
+}
+.lk-flat {
+  position: absolute;
+  left: 50%;
+  bottom: 12%;
+  width: 210px;
+  height: 150px;
+  transform: translateX(-50%);
+}
+.lk-caption {
+  max-width: 260px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  text-align: center;
+}
+.lk-poses {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg-2);
+}
+.lk-pose {
+  position: relative;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+.lk-pose::before {
+  content: '';
+  position: absolute;
+  inset: -4px -1px;
+}
+.lk-pose:hover {
+  color: var(--ink);
+}
+.lk-pose[aria-pressed='true'] {
+  background: var(--panel-solid);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.lk-controls {
+  min-width: 0;
+}
+.lk-props {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lk-prop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--panel-solid);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.lk-prop:hover {
+  border-color: var(--ink-4);
+  color: var(--ink);
+}
+.lk-prop[aria-checked='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--panel-solid);
+}
+.lk-prop svg {
+  width: 14px;
+  height: 14px;
+  margin-left: -4px;
+}
+
+.lk-swatches {
+  margin-top: 2px;
+}
+.lk-note {
+  margin: 0 0 6px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.vw-fieldset:disabled .lk-swatches,
+.vw-fieldset:disabled .lk-custom {
+  opacity: 0.45;
+}
+.lk-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--s-3);
+}
+.lk-custom__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.lk-native {
+  width: 44px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+  cursor: pointer;
+}
+.input.lk-hex {
+  width: 120px;
+}
+.lk-custom__on {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+/* The editor's jump list and start-from row */
+/* The drawer body has 20 px of top padding: the list sticks over it, so nothing scrolls into view above the list. */
+.na-jump {
+  position: sticky;
+  top: -20px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -20px 0 var(--s-2);
+  padding: 20px 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-solid);
+}
+.na-jump button {
+  position: relative;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  cursor: pointer;
+}
+.na-jump button::before {
+  content: '';
+  position: absolute;
+  inset: -4px -1px;
+}
+.na-jump button:hover {
+  background: var(--bg-2);
+  color: var(--ink);
+}
+.na-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-2) var(--s-3);
+  margin-top: var(--s-5);
+  padding-top: var(--s-5);
+  border-top: 1px solid var(--line);
+}
+.na-start .field {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.na-paused {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Reorder dialog */
+.ro-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ro-row {
+  display: grid;
+  grid-template-columns: 28px 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 12px;
+}
+.ro-row:focus-within {
+  background: var(--bg-2);
+}
+.ro-row__n {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  text-align: right;
+}
+.ro-row__name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ro-row__btns {
+  display: inline-flex;
+  gap: 2px;
+}
+.ro-row.is-moved {
+  background: var(--sl-accent-wash);
+}
+
+/* A section a jump lands on starts below the sticky list. */
+.vw-ed .vw-ed__sec > h3 {
+  scroll-margin-top: 76px;
+}
+.vw-ed .vw-ed__sec > h3:focus {
+  outline: none;
+}
+.vw-ed .vw-ed__sec > h3:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}

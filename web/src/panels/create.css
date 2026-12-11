@@ -1,0 +1,456 @@
+/* Create with Claude. Tokens only: white panel,
+   warm wells, the orange tint for Claude's side of the conversation, one black primary action. */
+
+/* ---------------------------------------------------------------- the button on the New agent flow and the builder */
+
+.cwc-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 18px 12px 14px;
+  border: 1px solid var(--sl-accent-edge);
+  border-radius: var(--r-lg);
+  background: var(--sl-accent-wash);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+.cwc-btn:hover {
+  border-color: var(--accent);
+  background: var(--sl-accent-soft);
+}
+.cwc-btn:active {
+  transform: scale(0.99);
+}
+.cwc-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.cwc-btn--compact {
+  display: inline-flex;
+  width: auto;
+  min-height: 44px;
+  padding: 6px 16px 6px 10px;
+  border-radius: var(--r-pill);
+}
+.cwc-btn__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cwc-btn__title {
+  font-size: var(--fs-15);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.cwc-btn__sub {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.35;
+}
+.cwc-mark {
+  display: inline-block;
+  flex: none;
+}
+.cwc-mark .st-flat {
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------------------------------------------------------------- the panel */
+
+/* Above the builder or the editor it opened from, with its own scrim. */
+.overlay:has(+ .modal > .cwc) {
+  z-index: 65;
+}
+.modal:has(.cwc) {
+  z-index: 66;
+  top: 9vh;
+  width: min(640px, calc(100vw - 32px));
+  max-height: 82vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.cwc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 82vh;
+}
+.cwc-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 20px 16px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.cwc-head__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--sl-accent-wash);
+}
+.cwc-head__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cwc-head__title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.cwc-head__sub {
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+
+.cwc-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 120px;
+  padding: 18px 22px;
+  overflow-y: auto;
+}
+.cwc-examples__label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.cwc-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cwc-chip {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--sl-surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-14);
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.cwc-chip:hover {
+  border-color: rgb(var(--ink-rgb) / 0.24);
+  background: var(--sl-well);
+}
+.cwc-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cwc-chip--quick {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  white-space: nowrap;
+}
+
+.cwc-msg {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: 92%;
+}
+.cwc-msg--me {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+.cwc-msg--claude {
+  align-self: flex-start;
+}
+.cwc-bubble {
+  padding: 10px 14px;
+  border-radius: 18px;
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.cwc-bubble p {
+  margin: 0;
+}
+.cwc-msg--me .cwc-bubble {
+  border-bottom-right-radius: 6px;
+  background: var(--sl-black);
+  color: var(--on-dark);
+}
+.cwc-msg--claude .cwc-bubble {
+  border: 1px solid var(--sl-accent-edge);
+  border-bottom-left-radius: 6px;
+  background: var(--sl-accent-wash);
+  color: var(--ink);
+}
+.cwc-qs {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+.cwc-qs li + li {
+  margin-top: 4px;
+}
+
+.cwc-error {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+  color: var(--accent-ink);
+  font-size: var(--fs-14);
+}
+.cwc-error p {
+  margin: 0 0 8px;
+}
+.cwc-error__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------------------------------------------------------------- the composer */
+
+.cwc-compose {
+  flex: none;
+  padding: 14px 22px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--sl-surface);
+}
+.cwc-ask__label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.cwc-ask__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.cwc-ask__box {
+  flex: 1 1 auto;
+  min-height: 88px;
+  resize: none;
+}
+.cwc-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--sl-black);
+  color: var(--on-dark);
+  cursor: pointer;
+}
+.cwc-send:disabled {
+  background: var(--sl-recess);
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+.cwc-send:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cwc-send > svg {
+  width: 20px;
+  height: 20px;
+}
+.cwc-answers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cwc-answer {
+  display: grid;
+  gap: 6px;
+}
+.cwc-answer__q {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.cwc-answer__row {
+  display: flex;
+  gap: 8px;
+}
+.cwc-answer__row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+}
+.cwc-answers__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.cwc-cost {
+  margin: 10px 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+
+/* ---------------------------------------------------------------- "Drafted by Claude" in the editor and builder */
+
+.cwc-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--sl-accent-edge);
+  border-radius: var(--r-md);
+  background: var(--sl-accent-wash);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.cwc-note__text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+.cwc-note__text strong {
+  font-weight: 700;
+}
+.cwc-note__text p {
+  margin: 0;
+}
+.cwc-note__add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 4px;
+}
+.cwc-note__skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--sl-surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.cwc-note__skill:hover {
+  border-color: rgb(var(--ink-rgb) / 0.24);
+}
+.cwc-note__skill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cwc-note__skill svg {
+  width: 14px;
+  height: 14px;
+}
+.cwc-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--sl-accent-edge);
+  border-radius: var(--r-md);
+  background: var(--sl-surface);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+}
+.cwc-missing p {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.cwc-why {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+
+@media (max-width: 767.98px) {
+  .modal--full > .cwc {
+    flex: 1 1 auto;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+  }
+  .modal--full .cwc-head {
+    padding: 14px max(16px, var(--safe-r)) 14px max(16px, var(--safe-l));
+  }
+  .modal--full .cwc-body {
+    padding: 16px max(16px, var(--safe-r));
+  }
+  .modal--full .cwc-compose {
+    padding: 12px max(16px, var(--safe-r)) calc(12px + var(--safe-b)) max(16px, var(--safe-l));
+  }
+  .cwc-ask__box,
+  .cwc-answer__row .input {
+    font-size: 16px;
+  }
+  .cwc-msg {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cwc-btn,
+  .cwc-chip {
+    transition: none;
+  }
+}
+
+/* The Create with Claude row at the top of a new agent in the editor. */
+.vw-ed__claude {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  border: 1px dashed var(--sl-accent-edge);
+  border-radius: var(--r-md);
+  background: var(--sl-surface);
+}
+.vw-ed__claude-hint {
+  flex: 1 1 220px;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+}
+/* The editor's jump list pulls itself up by 20 px to stick under the head; leave it room under the note. */
+.vw-ed > .cwc-note,
+.vw-ed > .vw-ed__claude {
+  margin: 4px 0 30px;
+}

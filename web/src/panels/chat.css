@@ -1,0 +1,390 @@
+/* The run drawer as a conversation (Dashed Studio): the owner's messages as quiet grey bubbles on the right, the
+   agent's replies as white cards on the left beside its portrait, tool work as one grey line that opens. */
+
+.rd-chat {
+  padding-top: var(--s-4);
+}
+.chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  line-height: 1.3;
+}
+.chat-who time {
+  color: var(--ink-3);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The owner (and the Chief of Staff's brief) on the right */
+.chat-row--me {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding-left: 15%;
+}
+.chat-bubble {
+  max-inline-size: 100%;
+  padding: 12px 16px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--bg-2);
+  color: var(--ink);
+  font-size: var(--fs-15);
+  line-height: 1.55;
+}
+.chat-row--me.is-delegated .chat-bubble {
+  border: 1px solid var(--line);
+  background: var(--panel-solid);
+  color: var(--ink-2);
+}
+.chat-bubble__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-bubble__text.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 7;
+}
+.chat-more {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.chat-more:hover {
+  text-decoration-color: var(--ink);
+}
+
+/* The agent on the left */
+.chat-row--agent {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.chat-face {
+  display: block;
+  padding-top: 2px;
+}
+.chat-msg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+.chat-card {
+  min-width: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 6px 18px 18px 18px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+}
+.chat-card--answer {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-2);
+}
+.chat-card__tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-3);
+  margin-top: var(--s-3);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+.chat-card__tools .link-btn,
+.file-reader__tools .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-13);
+}
+.chat-card__tools svg,
+.file-reader__tools svg {
+  width: 14px;
+  height: 14px;
+}
+.chat-card--error {
+  border-color: color-mix(in srgb, var(--coral) 35%, transparent);
+  background: var(--coral-wash);
+  color: var(--coral-ink);
+}
+.chat-card--quiet {
+  background: var(--bg-2);
+  box-shadow: none;
+}
+.chat-card__lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: inherit;
+  font-size: var(--fs-15);
+  font-weight: 500;
+}
+.chat-card--quiet .chat-card__lead {
+  color: var(--ink);
+}
+.chat-card__lead svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.chat-card__plain {
+  margin: 8px 0 0;
+  font-size: var(--fs-15);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-card--quiet .md {
+  margin-top: 10px;
+}
+.chat-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px 1px 7px;
+  border-radius: var(--r-sm);
+  background: var(--mint-wash);
+  color: var(--mint-ink);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+.chat-tag svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Tool work: one quiet line under the conversation's left edge */
+.chat-work {
+  margin: -6px 0;
+  padding-left: 44px;
+}
+.chat-work__line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease-out);
+}
+.chat-work__line:hover {
+  background: rgb(var(--ink-rgb) / 0.035);
+  color: var(--ink-2);
+}
+.chat-work__line:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.chat-work__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--panel-solid);
+  color: var(--ink-3);
+}
+.chat-work__icon svg {
+  width: 12px;
+  height: 12px;
+}
+.chat-work.is-current .chat-work__icon {
+  border-color: color-mix(in srgb, var(--live) 50%, transparent);
+  color: var(--live-ink);
+}
+.chat-work.has-problems .chat-work__icon {
+  border-color: color-mix(in srgb, var(--coral) 40%, transparent);
+  color: var(--coral-ink);
+}
+.chat-work__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-work.is-current .chat-work__label {
+  color: var(--ink-2);
+}
+.chat-work__count {
+  flex: none;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.chat-work .chev {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.steps--quiet {
+  margin: 4px 0 6px 6px;
+}
+.steps--quiet .step__label {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.steps--quiet .step__icon {
+  width: 24px;
+  height: 24px;
+}
+.steps--quiet.steps::before {
+  left: 11px;
+}
+.steps--quiet .step {
+  grid-template-columns: 24px minmax(0, 1fr);
+}
+
+.chat-typing__text {
+  align-self: center;
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+
+/* Files written: a reader inside the drawer */
+.file-row__hint {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+.file-item.is-open > .file-row {
+  background: rgb(var(--ink-rgb) / 0.04);
+}
+.file-reader {
+  margin: 6px 0 var(--s-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.file-reader__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px var(--s-3);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+}
+.file-reader__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-reader__tools {
+  display: inline-flex;
+  gap: var(--s-4);
+}
+.file-reader__body {
+  max-height: min(70vh, 720px);
+  overflow: auto;
+  padding: 20px 24px 24px;
+}
+.file-reader__empty {
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+.file-reader > .file-view {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  max-height: 420px;
+}
+
+/* About this run */
+.rd-about__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  cursor: pointer;
+}
+.rd-about__toggle:hover {
+  color: var(--ink);
+}
+.rd-about__toggle .chev {
+  width: 14px;
+  height: 14px;
+}
+.rd-about__body {
+  margin-top: var(--s-4);
+}
+.rd-about__body .dsection {
+  margin-top: var(--s-4);
+}
+
+/* A session's question above the message box */
+.ss-question__md {
+  max-height: 260px;
+  overflow: auto;
+}
+
+@media (max-width: 640px) {
+  .chat-row--me {
+    padding-left: 8%;
+  }
+  .chat-work {
+    padding-left: 0;
+  }
+}
+
+/* Wide content (a table in a file) scrolls inside its own box: no grid track may grow to its width. */
+.rd .files {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rd .file-item,
+.rd .file-reader,
+.rd .file-reader__body,
+.rd .md {
+  min-width: 0;
+}

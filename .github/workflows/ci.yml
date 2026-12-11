@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.os }}, Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        node: ['24']
+        include:
+          # The oldest Node that package.json "engines" allows.
+          - os: ubuntu-latest
+            node: '20.19'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Leak check
+        run: npm run leak-check
+
+      # Starts the real server with the scripted runner (no Claude call), asks it for the page, then stops it.
+      # Every folder Dashed would write to is a scratch folder, so the runner's own home is never touched.
+      - name: Start, check and stop Dashed
+        env:
+          DASHED_FAKE_RUNNER: '1'
+          DASHED_PORT: '4650'
+        run: |
+          set -euo pipefail
+          SCRATCH="$RUNNER_TEMP/dashed-smoke"
+          mkdir -p "$SCRATCH/data" "$SCRATCH/desktop" "$SCRATCH/startup" "$SCRATCH/claude"
+          export DASHED_DATA_DIR="$SCRATCH/data"
+          export DASHED_DESKTOP_DIR="$SCRATCH/desktop"
+          export DASHED_STARTUP_DIR="$SCRATCH/startup"
+          export CLAUDE_CONFIG_DIR="$SCRATCH/claude"
+
+          stop_dashed() { node scripts/dashed.mjs stop || true; }
+          trap stop_dashed EXIT
+
+          node scripts/dashed.mjs start --no-open
+
+          code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' http://127.0.0.1:4650/)
+          echo "GET / answered $code"
+          test "$code" = "200"
+
+          node scripts/dashed.mjs status | tee "$SCRATCH/status.txt"
+          grep -q "is running on port 4650" "$SCRATCH/status.txt"
+
+          trap - EXIT
+          node scripts/dashed.mjs stop
+          if test -e "$DASHED_DATA_DIR/port"; then
+            echo "The port file is still there after stop."
+            exit 1
+          fi
+          echo "Stopped, and the port file is gone."
+
+      - name: Show the server log when a step failed
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/dashed-smoke/data/logs/*.log; do
+            echo "--- $f"
+            tail -n 80 "$f" || true
+          done

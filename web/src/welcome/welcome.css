@@ -1,0 +1,837 @@
+/* The first-run welcome. Studio tokens only (theme.css): flat page colour, one white stage card, ink, one orange.
+   Display type is Geist, the interface Host Grotesk, figures Geist Mono. Radius ladder: 10 controls, 12 tiles and rows,
+   20 inner cards, 24 the stage. Continue and Open Dashed are the app's own .btn--primary (ink on the accent). */
+
+.wl-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+}
+.wl-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+.wl-card {
+  position: relative;
+  display: flex;
+  width: min(70rem, 100%);
+  height: min(50rem, 100%);
+  overflow: hidden;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-xl);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-3);
+  will-change: transform;
+}
+.wl-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(1.5rem, 2.6vw, 2.75rem);
+  padding-bottom: clamp(1.25rem, 2vw, 2rem);
+}
+
+/* ---- the progress rail and the counter */
+.wl-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+}
+.wl-rail {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+}
+.wl-seg {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--sl-recess);
+}
+.wl-seg__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  transform-origin: left center;
+}
+.wl-counter {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* ---- the stage: one step at a time */
+.wl-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 calc(-1 * clamp(1.5rem, 2.6vw, 2.75rem));
+  padding: 0 clamp(1.5rem, 2.6vw, 2.75rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.wl-step {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.25rem, 2.4vh, 1.75rem);
+  padding: clamp(1.5rem, 4vh, 2.75rem) 0 var(--s-4);
+}
+.wl-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.wl-title {
+  margin: 0;
+  max-width: 19em;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 1.4rem + 1.9vw, 3.5rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.06;
+  text-wrap: balance;
+}
+.wl-title:focus {
+  outline: none;
+}
+.wl-title__text {
+  display: block;
+}
+.wl-sentence {
+  margin: 0;
+  max-width: 46rem;
+  color: var(--ink-2);
+  font-size: clamp(1rem, 0.95rem + 0.2vw, 1.1875rem);
+  line-height: 1.5;
+}
+.wl-quiet {
+  margin: 0;
+  max-width: 38rem;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.5;
+}
+.wl-code {
+  padding: 2px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-xs);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+/* ---- 1. the handshake */
+.wl-hand {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: var(--s-2);
+}
+.wl-hand__end {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+}
+.wl-hand__end--node {
+  align-items: stretch;
+}
+.wl-hand__name {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.wl-hand__end--dashed .dashed-mark {
+  width: 4rem;
+  height: 4rem;
+  filter: drop-shadow(0 8px 14px rgb(13 12 10 / 0.16));
+}
+.wl-hand__track {
+  position: relative;
+  flex: 1;
+  min-width: 3rem;
+  height: 40px;
+}
+.wl-hand__svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.wl-hand__ghost {
+  fill: none;
+  stroke: var(--ink-4);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.5 9;
+}
+.wl-hand__line {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-linecap: round;
+  transition: stroke 0.4s var(--ease-out);
+}
+.wl-hand.is-connected .wl-hand__line {
+  stroke: var(--ink);
+}
+.wl-hand.is-signedOut .wl-hand__line,
+.wl-hand.is-failed .wl-hand__line,
+.wl-hand.is-refused .wl-hand__line {
+  stroke: var(--ink);
+}
+.wl-pulse {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 5px rgb(253 96 41 / 0.18);
+  will-change: transform, opacity;
+}
+.wl-hand__stop {
+  position: absolute;
+  top: 10px;
+  width: 3px;
+  height: 20px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--ink);
+  transform-origin: center;
+}
+
+.wl-node {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 11.5rem;
+  padding: 14px 18px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--panel-solid);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+.wl-node.is-connected {
+  border-color: var(--ink);
+}
+.wl-node__title {
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.wl-node__state {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 24px;
+}
+.wl-node__version {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.wl-node__word {
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.wl-node__word.is-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--sl-accent-deep);
+  font-weight: 600;
+}
+.wl-node__word.is-alert::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--sl-accent-deep);
+  border-radius: 50%;
+}
+.wl-tick {
+  flex: none;
+}
+.wl-tick__disc {
+  fill: var(--ink);
+}
+.wl-tick__mark {
+  stroke: #ffffff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.wl-fix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 38rem;
+  padding: var(--s-5);
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+}
+.wl-fix__text {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-17);
+  line-height: 1.45;
+}
+.wl-fix__text svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  color: var(--ink-2);
+  stroke-width: 1.5;
+}
+.wl-fix__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+}
+.wl-fix__gate {
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 2. what Dashed found */
+.wl-found-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-4);
+}
+.wl-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-5) var(--s-6);
+  border-radius: var(--r-lg);
+  background: var(--sl-well);
+}
+.wl-found__label {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.wl-figure__num {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: clamp(2.75rem, 2.2rem + 1.8vw, 4rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.wl-found__about,
+.wl-found__none {
+  margin: var(--s-1) 0 var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.wl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wl-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-chip--more {
+  border-style: dashed;
+  color: var(--ink-2);
+}
+
+/* ---- 3. work folders */
+.wl-folders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  max-width: 44rem;
+}
+.wl-roots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wl-root {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 3rem;
+  padding: 2px 4px 2px var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+}
+.wl-root__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-iconbtn {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background var(--t-fast) var(--ease-out), color var(--t-fast) var(--ease-out);
+}
+.wl-iconbtn:hover:not(:disabled) {
+  background: var(--press-tint);
+  color: var(--ink);
+}
+.wl-iconbtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.wl-iconbtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.wl-iconbtn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.wl-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+.wl-add__label {
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.wl-add__row {
+  display: flex;
+  gap: var(--s-3);
+}
+.wl-add__input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+.wl-add.has-error .wl-add__input {
+  border-color: var(--sl-accent-deep);
+  box-shadow: 0 0 0 3px var(--sl-accent-wash);
+}
+.wl-add__error {
+  color: var(--sl-accent-deep);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* ---- 4. two optional cards */
+.wl-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-4);
+  align-items: start;
+}
+.wl-opt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-5) var(--s-6) var(--s-6);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--panel-solid);
+}
+.wl-opt__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.wl-opt__title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-20);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.wl-opt__lead {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.wl-opt__skipped {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+/* The embedded cards from Settings keep their own logic and lose their own frame and heading. */
+.wl-opt__body .vw-panel {
+  gap: var(--s-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.wl-opt__body .vw-panel__title {
+  display: none;
+}
+/* Optional, so nothing here may look like an error: with no source chosen the name line and its amber chip are left out. */
+.wl-opt--notion .tl-notion__line:has(.tl-notion__name--empty) {
+  display: none;
+}
+.wl-opt--notion .tl-quiet__text strong {
+  display: none;
+}
+.wl-opt__body .rq-link {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.wl-opt__body .rq-link__buttons {
+  flex-wrap: wrap;
+}
+.wl-opt__body .btn,
+.wl-opt__body .input {
+  min-height: 44px;
+}
+/* One primary action per screen: Continue. The buttons inside the embedded cards take the quiet look. */
+.wl-opt__body .btn--primary {
+  --b-bg: var(--panel-solid);
+  --b-fg: var(--ink);
+  --b-line: var(--line-2);
+}
+.wl-opt__body .btn--primary:hover {
+  --b-bg: var(--raised-hi);
+  border-color: rgb(var(--ink-rgb) / 0.2);
+}
+
+/* ---- 5. done */
+.wl-sum {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wl-sum li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--ink-2);
+  font-size: var(--fs-17);
+}
+.wl-sum li.is-ok {
+  color: var(--ink);
+}
+.wl-sum__mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.wl-sum .is-ok .wl-sum__mark {
+  background: var(--ink);
+  color: #ffffff;
+}
+.wl-sum .is-open .wl-sum__mark {
+  border: 2px dotted var(--ink-4);
+}
+.wl-sum__mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.6;
+}
+.wl-open {
+  margin-top: var(--s-2);
+}
+
+/* ---- the controls */
+.wl-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+.wl-foot__left,
+.wl-foot__right {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.wl .btn,
+.wl-card .btn {
+  height: 2.75rem;
+  min-height: 44px;
+  padding: 0 1.125rem;
+  font-size: var(--fs-15);
+}
+.wl-card .btn--lg {
+  height: 3.25rem;
+  padding: 0 2rem;
+  font-size: 1rem;
+}
+.wl-card .btn--ghost {
+  color: var(--ink-2);
+}
+.wl-card .btn:focus-visible,
+.wl-card .input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- the phone: a full-height sheet, actions pinned at the bottom, nothing under 44 px */
+@media (max-width: 767.98px) {
+  .wl-layer {
+    padding: 0;
+  }
+  .wl-card {
+    width: 100%;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .wl-inner {
+    padding: max(1rem, env(safe-area-inset-top)) 1.25rem max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .wl-stage {
+    margin: 0 -1.25rem;
+    padding: 0 1.25rem;
+  }
+  .wl-step {
+    gap: var(--s-5);
+    padding-top: var(--s-6);
+  }
+  .wl-title {
+    font-size: 2.125rem;
+  }
+  .wl-hand {
+    gap: var(--s-2);
+  }
+  .wl-hand__end--dashed .dashed-mark {
+    width: 3rem;
+    height: 3rem;
+  }
+  .wl-node {
+    min-width: 0;
+    padding: 12px 14px;
+  }
+  .wl-hand__track {
+    min-width: 1.5rem;
+  }
+  .wl-found-grid,
+  .wl-opts {
+    grid-template-columns: 1fr;
+  }
+  .wl-found {
+    padding: var(--s-5);
+  }
+  .wl-add__row {
+    flex-direction: column;
+  }
+  .wl-add__row .btn {
+    width: 100%;
+  }
+  .wl-opt {
+    padding: var(--s-4) var(--s-5) var(--s-5);
+  }
+  .wl-foot {
+    flex-wrap: nowrap;
+    gap: var(--s-1);
+    padding-top: var(--s-3);
+  }
+  .wl-foot .btn {
+    padding: 0 0.875rem;
+  }
+}
+
+/* Reduced motion: nothing here moves on its own (the script also stops the draw, the pulse and the roll). */
+@media (prefers-reduced-motion: reduce) {
+  .wl-hand__line {
+    transition: none;
+  }
+}
+html[data-motion='reduced'] .wl-hand__line {
+  transition: none;
+}
+
+/* Toasts while the welcome is open: above its layer (z 120) and outside the inert shell, so a failure is never hidden. */
+.toaster.toaster--over-welcome {
+  z-index: 130;
+}
+@media (max-width: 767.98px) {
+  .toaster.toaster--over-welcome {
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    width: auto;
+  }
+}
+
+/* ---- the exit: the card turns to ink by a layer whose opacity animates */
+.wl-ink {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- a save that failed: one plain sentence and a way to carry on */
+.wl-failbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--sl-well);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+.wl-failbar p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+/* ---- 1. connected: three quiet facts under the link, in the stage's small-label style */
+.wl-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--s-3);
+  margin: var(--s-4) 0 0;
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid var(--line);
+}
+.wl-facts__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+.wl-facts dt {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.wl-facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.wl-facts__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--ink-4);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wl-facts__link:hover {
+  text-decoration-color: var(--ink);
+}
+.wl-facts__link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--r-xs);
+}
+@media (max-width: 767.98px) {
+  .wl-facts {
+    grid-template-columns: 1fr;
+  }
+  .wl-facts__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* The longer Skip labels sit under the title on a phone, so the title keeps its width. */
+@media (max-width: 767.98px) {
+  .wl-opt__head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-2);
+  }
+  .wl-opt__head .btn {
+    margin-left: -0.5rem;
+  }
+}

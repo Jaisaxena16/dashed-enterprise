@@ -1,0 +1,288 @@
+/* Attach files (web/src/ui/Attach.tsx). Reuses the Studio tokens: ink, hairline lines, the orange accent, mint for ready,
+   coral for a failed upload. Everything that moves is a transform or an opacity, never a width or a height. */
+
+.attach-drop {
+  position: relative;
+}
+.attach-drop__hint {
+  position: absolute;
+  inset: 6px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-md);
+  background: rgb(255 255 255 / 0.86);
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+  pointer-events: none;
+}
+.attach-drop__hint svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.5;
+  color: var(--accent-ink);
+}
+
+/* The paperclip: a real button, 32 px on desktop (phone.css raises it to 44 px). */
+.attach-btn {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+.attach-btn.has-files {
+  color: var(--accent-ink);
+}
+
+.attach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.attach-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.attach-chips__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attach-chips__note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+.attach-chip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: min(100%, 17rem);
+  min-height: 32px;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: var(--fs-13);
+}
+.attach-chip.is-error {
+  border-color: var(--coral);
+  background: var(--coral-wash);
+}
+/* Progress: a full-size tint scaled from the left, so only a transform changes. */
+.attach-chip__fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.22;
+  transform-origin: left center;
+  pointer-events: none;
+}
+.attach-chip__main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding-left: 8px;
+}
+.attach-chip__icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+  color: var(--ink-3);
+}
+.attach-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attach-chip__size {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.attach-chip__check {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--mint-ink);
+}
+.attach-chip__check svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.attach-chip__retry,
+.attach-chip__remove {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  font-weight: 500;
+  cursor: pointer;
+}
+.attach-chip__retry {
+  color: var(--coral-ink);
+}
+.attach-chip__retry:hover,
+.attach-chip__remove:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.attach-chip__retry:focus-visible,
+.attach-chip__remove:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.attach-chip__retry svg,
+.attach-chip__remove svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+.attach-chip__error {
+  position: relative;
+  padding: 0 8px 6px;
+  color: var(--coral-ink);
+  font-size: var(--fs-12);
+  line-height: 1.35;
+}
+
+/* ---------------------------------------------------------------- the "Attached" list in the run drawer */
+.attached {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attached__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+  font-size: var(--fs-13);
+}
+.attached__thumb {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  object-fit: cover;
+  background: var(--raised);
+}
+.attached__icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--ink-3);
+}
+.attached__icon svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+}
+.attached__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attached__size {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+/* The paperclip and count on task cards and rows. */
+.attach-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+.attach-count svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.5;
+}
+
+/* Composer layouts */
+.attach-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.attach-row__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.cmd__attach {
+  padding: 0 var(--s-5) var(--s-3);
+}
+.followup-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.followup-wrap .followup {
+  align-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attach-chip__fill {
+    transition: none;
+  }
+}
+
+/* A drop target that is a flex column inside a modal: it passes the modal's height down to its children. */
+.attach-drop--fill {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ss-message-drop {
+  inline-size: 100%;
+}

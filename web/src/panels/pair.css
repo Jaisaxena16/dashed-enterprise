@@ -1,0 +1,199 @@
+/* "Add a device": the code on the locked page, and the approve list on a signed-in device.
+   Tokens only (): one orange primary action, white surfaces, ink text. Touch targets are
+   44 px and inputs 16 px or more, so iOS never zooms. */
+
+/* ---------------------------------------------------------------- the locked page */
+.pair-gate .btn {
+  min-height: 44px;
+}
+.pair-gate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+}
+.pair-code {
+  margin: var(--s-2) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-54);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pair-gate__line {
+  margin: var(--s-4) 0 0;
+  color: var(--ink);
+  font-size: var(--fs-17);
+  line-height: 1.45;
+}
+.pair-gate__sub {
+  margin: var(--s-1) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.pair-gate__timer {
+  margin: var(--s-4) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+}
+.pair-gate__error,
+.pair-req__error {
+  margin: var(--s-3) 0 0;
+  color: var(--coral-ink);
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
+@media (max-width: 767.98px) {
+  .gate {
+    padding: var(--s-4);
+  }
+  .gate__card.pair-gate {
+    padding: var(--s-8) var(--s-5) var(--s-6);
+  }
+  .pair-code {
+    font-size: var(--fs-46);
+  }
+  .pair-gate__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------------------------------------------------------------- the approve list (signed in) */
+.pair-dialog__lead {
+  margin: 0 0 var(--s-4);
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+  line-height: 1.5;
+}
+.pair-dialog__lead strong {
+  color: var(--ink);
+}
+.pair-list,
+.pair-needs {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pair-req {
+  padding: var(--s-4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--panel-solid);
+  overflow: hidden;
+}
+.pair-req__head,
+.pair-needs__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.pair-req__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--well);
+  color: var(--ink);
+}
+.pair-req__icon svg {
+  width: 20px;
+  height: 20px;
+}
+.pair-req__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.pair-req__label {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--fs-15);
+}
+.pair-req__meta {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.pair-req__form {
+  display: grid;
+  gap: var(--s-2);
+  margin-top: var(--s-4);
+}
+.pair-req__codelabel {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.input.pair-code-input {
+  max-width: 240px;
+  min-height: 56px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-28);
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  font-variant-numeric: tabular-nums;
+}
+.input.pair-code-input.is-error {
+  border-color: var(--coral);
+}
+.pair-req__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.pair-req__actions .btn,
+.pair-dialog__foot .btn,
+.pair-needs .btn {
+  min-height: 44px;
+}
+.pair-empty {
+  margin: 0;
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.pair-dialog__foot {
+  justify-content: flex-end;
+}
+.pair-needs {
+  margin-bottom: var(--s-3);
+}
+.pair-needs__row {
+  padding: var(--s-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--panel-solid);
+}
+.pair-needs__row .btn {
+  flex: none;
+}
+/* The touch shell sets every input to 16 px with !important; the code field stays large (and never under 16 px). */
+@media (max-width: 1023.98px) {
+  .input.pair-code-input {
+    font-size: var(--fs-28) !important;
+  }
+}
+@media (max-width: 767.98px) {
+  .input.pair-code-input {
+    max-width: none;
+  }
+  .pair-req__actions .btn {
+    flex: 1 1 0;
+  }
+  .pair-needs__row {
+    flex-wrap: wrap;
+  }
+  .pair-needs__row .btn {
+    flex: 1 1 100%;
+  }
+}

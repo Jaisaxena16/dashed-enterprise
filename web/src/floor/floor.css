@@ -1,0 +1,237 @@
+/* The Floor: canvas wrapper, the pill layer (name plates, name labels,
+   step bubbles), the drop hint and hover tooltips. White pills, ink text, a soft shadow; colour only where
+   it means something (red count when a session needs you, amber for a bubble that needs you). Tokens
+   from theme.css, with the studio values as fallbacks. */
+
+.floor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: inherit;
+  /* Transparent canvas: the white page shows through behind the studio set. */
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.floor canvas {
+  display: block;
+  outline: none;
+}
+
+/* drei Html wrappers never take the pointer from the canvas. */
+.floor-html {
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- pills */
+
+.floor__pills {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+  /* PillDriver sets the size from the canvas width: 12.5 px up to 1600 px, growing to 17 px. */
+  --floor-pill-fs: 12.5px;
+}
+
+.floor-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 0.32em 0.8em;
+  border-radius: var(--r-pill, 999px);
+  background: var(--panel-solid, #ffffff);
+  border: 1px solid var(--line, #ecece8);
+  box-shadow: var(--shadow-2, 0 1px 2px rgba(25, 25, 25, 0.04), 0 12px 32px -12px rgba(25, 25, 25, 0.12));
+  font-family: var(--font-text, 'Geist Variable', 'Geist', system-ui, sans-serif);
+  font-size: var(--floor-pill-fs);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: var(--ink, #191919);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  will-change: transform;
+  visibility: hidden;
+}
+
+/* Placed by PillDriver this frame. */
+.floor-pill[data-shown='yes'] {
+  visibility: visible;
+}
+
+.floor-pill__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.floor-pill__count {
+  flex: none;
+  color: var(--ink-3, #6b6b66);
+}
+
+/* A session that needs you: the count turns the iOS badge red. */
+.floor-pill__count--needs {
+  color: var(--badge-red, #e0261b); /* 4.7:1 on white; the lighter iOS red was 3.5:1 */
+  font-weight: 600;
+}
+
+/* Name plates sit on the deck: a touch quieter than the labels over heads. */
+.floor-pill--plate {
+  box-shadow: var(--shadow-1, 0 1px 2px rgba(25, 25, 25, 0.05));
+}
+
+.floor-pill--bubble {
+  max-width: 260px;
+  color: var(--ink-2, #4a4a46);
+}
+
+/* Needs you: amber dot, deep amber text (8.3:1 on white). */
+.floor-pill--needs {
+  color: var(--amber-ink, #8a5300);
+  border-color: var(--amber-wash, #fff6e5);
+}
+
+.floor-pill__dot {
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--amber, #f5a524);
+  animation: pulse-ring 1.8s var(--ease-out, ease-out) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor-pill__dot {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- drop hint and tooltips */
+
+.floor__hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2, 8px);
+  max-width: min(320px, calc(100% - 16px));
+  padding: 8px 14px;
+  border-radius: var(--r-pill, 999px);
+  background: var(--panel-solid, #ffffff);
+  border: 1px solid var(--line-2, #e0e0db);
+  box-shadow: var(--shadow-2, 0 1px 2px rgba(25, 25, 25, 0.04), 0 12px 32px -12px rgba(25, 25, 25, 0.12));
+  font-family: var(--font-text, system-ui, sans-serif);
+  font-size: var(--fs-13, 13px);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--ink, #191919);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.floor__hint[hidden] {
+  display: none;
+}
+
+/* A valid drop target: the black pill says "let go here". */
+.floor__hint[data-target='yes'] {
+  color: var(--accent-ink, #ffffff);
+  background: var(--accent, #191919);
+  border-color: var(--accent, #191919);
+}
+
+.floor-tip {
+  max-width: 260px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm, 10px);
+  background: var(--panel-solid, #ffffff);
+  border: 1px solid var(--line, #ecece8);
+  box-shadow: var(--shadow-2, 0 1px 2px rgba(25, 25, 25, 0.04), 0 12px 32px -12px rgba(25, 25, 25, 0.12));
+  font-family: var(--font-text, system-ui, sans-serif);
+  font-size: var(--fs-13, 13px);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink, #191919);
+  white-space: normal;
+  pointer-events: none;
+}
+
+.floor__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The floor takes keyboard focus for its camera keys: a quiet ring inside the stage, never a box around it. */
+.floor:focus {
+  outline: none;
+}
+
+.floor:focus-visible {
+  outline: 2px solid var(--ink, #191919);
+  outline-offset: -4px;
+}
+
+/* Reset view: a small white pill in the stage's lower right corner (the secondary button look). */
+.floor__reset {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 30;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--line-2, #e0e0db);
+  background: var(--panel-solid, #ffffff);
+  box-shadow: var(--shadow-1, 0 1px 2px rgba(25, 25, 25, 0.05));
+  font-family: var(--font-text, system-ui, sans-serif);
+  font-size: var(--fs-13, 13px);
+  font-weight: 500;
+  color: var(--ink, #191919);
+  cursor: pointer;
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+.floor__reset:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2, 0 1px 2px rgba(25, 25, 25, 0.04), 0 12px 32px -12px rgba(25, 25, 25, 0.12));
+}
+
+.floor__reset:active {
+  transform: scale(0.97);
+}
+
+.floor__reset:focus-visible {
+  outline: 2px solid var(--ink, #191919);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor__reset {
+    transition: none;
+  }
+}

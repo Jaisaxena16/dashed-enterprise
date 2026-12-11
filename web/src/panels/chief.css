@@ -1,0 +1,282 @@
+/* The Chief of Staff's suggestions as a checklist (Today, Needs you, Tasks). Dashed Studio: hairline rows,
+   a black native checkbox, the agent's portrait and a small pill picker, one black pill to start. */
+.cp {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.cp-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cp-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-3);
+  margin: 0 calc(-1 * var(--s-3));
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-md);
+  transition:
+    background var(--t-fast) var(--ease-out),
+    box-shadow var(--t-fast) var(--ease-out);
+}
+.cp-list > li:first-child .cp-row {
+  border-top-color: transparent;
+}
+.cp-row[draggable='true'] {
+  cursor: grab;
+}
+.cp-row:hover {
+  background: rgb(var(--ink-rgb) / 0.025);
+}
+.cp-row.is-ticked {
+  border-top-color: transparent;
+  background: var(--bg-2);
+}
+.cp-list > li:has(.cp-row.is-ticked) + li .cp-row {
+  border-top-color: transparent;
+}
+.cp-row__box {
+  display: flex;
+  padding-top: 1px;
+}
+.cp-check {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.cp-check:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.cp-check:checked {
+  animation: cp-pop 220ms var(--ease-out);
+}
+.cp-check:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+@keyframes cp-pop {
+  0% {
+    transform: scale(0.82);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.cp-row__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+.cp-row__title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.cp-row.is-live .cp-row__title {
+  cursor: default;
+}
+.cp-row__rank {
+  flex: none;
+  min-width: 0.9em;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.cp-row__why {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}
+.cp-row__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-top: 4px;
+}
+.cp-row__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.cp-row__side {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.cp-row__open {
+  font-size: var(--fs-13);
+}
+.cp-row__hint {
+  margin: 0;
+  color: var(--amber-ink);
+  font-size: var(--fs-13);
+}
+
+/* The agent picker: a quiet white pill with a hairline, the native select underneath for real keyboards. */
+.cp-pick {
+  appearance: none;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236B6B66' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 10px center,
+    var(--panel-solid);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.cp-pick:hover {
+  border-color: var(--ink-4);
+}
+.cp-pick:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.cp-pick.is-empty {
+  color: var(--ink-3);
+}
+
+.cp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  padding-top: var(--s-1);
+}
+.cp-bar__note {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+
+/* Needs you: the suggestions sit in one card above the other items. */
+.cp-group {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+  padding: var(--s-4) var(--s-5) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+  list-style: none;
+}
+.cp-group__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-group__title {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+}
+.cp-group__sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+
+/* Tasks: a panel above the board. */
+.cp-panel {
+  margin: 0 0 var(--s-5);
+  padding: var(--s-4) var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+}
+.cp-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.cp-panel__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-17);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.cp-panel__toggle .chev {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+}
+.cp-panel__count {
+  color: var(--ink-3);
+  font-size: var(--fs-15);
+  font-variant-numeric: tabular-nums;
+}
+.cp-panel__sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.cp-panel .cp {
+  margin-top: var(--s-3);
+}
+.cp--tasks .cp-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  column-gap: var(--s-6, 32px);
+}
+.cp--tasks .cp-list > li .cp-row {
+  border-top-color: var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-check:checked {
+    animation: none;
+  }
+}
+html[data-motion='reduced'] .cp-check:checked {
+  animation: none;
+}
+
+/* Today: one plain line above the checklist. */
+.today__lead {
+  margin: -4px 0 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}

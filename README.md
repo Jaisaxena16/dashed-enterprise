@@ -1,0 +1,108 @@
+# Dashed
+
+Powered by Claude.
+
+Dashed is a local command centre for your AI agents. It runs on your own computer and shows every agent at work as a figure on a floor.
+You give your agents tasks, and Dashed asks you before anything important happens.
+
+Dashed connects to your own Claude Code. It uses your sign-in or your API key and keeps your files and settings on your computer. Agents ask you before they send, post or share anything through your connected tools.
+
+## What you need
+
+- A computer running Windows, Mac or Linux.
+- Node 20.19 or newer, from [nodejs.org](https://nodejs.org). The current LTS version is a good choice.
+- Claude Code, installed and signed in. Install it with `npm install -g @anthropic-ai/claude-code`, then run `claude` once in a terminal and sign in.
+- Git, if you want agents to make changes in a private copy of a project and show you the difference before anything is kept.
+
+## Install
+
+Open a terminal and run these three commands. They download Dashed, move into its folder and set it up.
+
+```
+git clone https://github.com/vsmaai/dashed-enterprise.git
+cd dashed-enterprise
+npm run setup
+```
+
+While the repository is private, you need an invitation to it before `git clone` works. Ask the maintainers for one.
+
+`npm run setup` checks your computer, installs what Dashed needs, builds the interface and asks a few questions. It offers a desktop shortcut and a start-at-sign-in item, asks which folders your agents may work in, and then starts Dashed, so you do not need to run anything else the first time. Add `-- --yes` to take every default.
+
+Later, `npm start` starts Dashed in the background and opens it in your browser, and `npm run status` tells you whether it is running.
+
+The first time Dashed opens, a short welcome shows what it found in your Claude Code and asks for your work folders. You can change everything later in Settings.
+
+## Everyday use
+
+- `npm start` starts Dashed and opens it. If it is already running, it just opens it again.
+- `npm stop` stops Dashed and any agent runs it started.
+- `npm run status` says whether Dashed is running and on which port.
+- Open Dashed from the desktop shortcut if you chose one. It starts Dashed when needed and opens it with your private launch link.
+- Give a task to an agent by dropping the task on the agent's figure, or write a request in the command bar. The agent works in your allowed folders and asks you in **Needs you** before anything that changes something.
+
+Dashed listens on port 4650. Set `DASHED_PORT` to use another one. A copy on another port keeps its own data.
+
+## Tasks
+
+Tasks live in Dashed, on your computer. You can add, edit, group and hand out tasks with no other account.
+
+Notion is optional. If you set `NOTION_TOKEN` and choose a data source in Settings, Dashed reads your tasks from Notion and writes the changes you make back. Without it, nothing is ever requested from Notion.
+
+## Requests
+
+Requests let other people ask you for something without having Dashed. The request form is off until you turn it on, in the welcome or in Settings under Requests. Once it is on, Dashed gives you a link with a secret part that was made on your computer. Anyone you share it with fills in a short form and gets a reference and a private status page.
+
+- The form runs on your own install, on its own port (4651 by default). There is no shared server and no account.
+- The status page shows only the reference, the title, a plain status and a timeline. It never shows email addresses, agent names or anything an agent wrote.
+- The Service Desk agent reads each request, picks an agent and starts work where it is safe. Anything that could change something waits for you.
+- The form is reachable from this computer only unless you choose **People on my network** in Settings.
+
+See [docs/REQUESTS.md](docs/REQUESTS.md) for the settings, what the person sees and how to put the form behind your own domain.
+
+## How Dashed uses your Claude Code
+
+Dashed agents run on the Claude Code you already have. Dashed does not ship its own model access and has no account system.
+
+- **Your sign-in or your key.** By default agents use your Claude plan sign-in. In Settings you can choose API key instead, and runs are then billed to your Anthropic API account.
+- **Runs use your plan's limits or your key's billing.** Every agent run counts against your Claude plan limits, or is charged to your API key. Dashed does not add a cost of its own, but it does not hide yours either. Many agents working at once use a lot of either one. Settings lets you limit how many run at the same time and how much one agent may spend.
+- **Your settings load by trust.** Your user settings, skills and MCP servers always load. A project's own settings and servers load only for a folder you have already trusted in Claude Code.
+- **A safety stop for billing.** If Claude Code is about to use an API key while Billing is set to your Claude plan, Dashed stops the run and says so.
+
+Details are in [docs/CLAUDE-CODE.md](docs/CLAUDE-CODE.md).
+
+## The security model
+
+- **Everything stays on your computer.** The main app listens on 127.0.0.1 only. It opens with a private launch link, then a cookie, and every change needs the same-origin check and an `x-dashed` header.
+- **The request form is the only thing other people can reach**, and only if you turn it on. It is a separate, small server with its own limits, and it has no way into the app. It is open to your network only if you choose **People on my network**.
+- **Agents are fenced in.** One policy checks every tool call. It refuses credential files, Claude Code's own settings, `.env` files, force pushes, publishing packages and tools that plainly send, post or pay. Tools that change data ask you first. Agents ask you before they send, post or share anything through your connected tools, and each of those asks is for that one action only.
+- **No web without permission.** An agent without web access cannot open a public web page, not even through a browser tool. Its browser can only open pages on this computer, never Dashed itself. Work started from a request or a tracker task uses only the MCP servers set on its agent.
+- **Secrets stay out of files in the project.** They come from environment variables, the per-system `env` file or your system's secret store. Token files are readable by you alone.
+
+The full threat model is in [SECURITY.md](SECURITY.md).
+
+## Mac, Windows and Linux notes
+
+Dashed runs the same on all three. The data folder, the `env` file for secrets, how runs are stopped, and the items that differ are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
+## Uninstall
+
+```
+npm run uninstall
+```
+
+This removes the desktop shortcut, the start-at-sign-in item and the session hook. Your Claude Code `settings.json` is backed up first. Add `-- --delete-data` to also delete Dashed's data folder. You must type `delete` to confirm.
+
+## Troubleshooting
+
+- **"Dashed needs Node 20.19 or newer."** Install the current LTS from nodejs.org, open a new terminal and run `npm run setup` again.
+- **"Claude Code is not installed, or it is not on your PATH."** Run `npm install -g @anthropic-ai/claude-code`, then open a new terminal and run `npm run setup` again.
+- **"Claude Code is not signed in."** Open a terminal, run `claude` and sign in. Then press Refresh on the Connection card in Settings, or run `npm run setup` again.
+- **"Dashed did not answer within 30 seconds."** Open the log it names (`logs/server.log` in Dashed's data folder). Another program may be using port 4650. Set `DASHED_PORT` to a free port, or stop that program.
+- **"Dashed stopped this run because Claude Code was about to use an API key."** An `ANTHROPIC_API_KEY`, an `apiKeyHelper` or a saved key is set while Billing is on your Claude plan. Remove the key, or set Billing to API key in Settings.
+- **"This folder is not trusted in Claude Code."** The folder's own settings, `CLAUDE.md` and MCP servers did not load. Open the folder in Claude Code once and accept the trust prompt.
+
+Two more that come up: if Dashed is running but the launch link could not be read, run `npm stop` and then `npm start`; and if a build stops part way, run `npm run build` to see why.
+
+## All rights reserved
+
+Copyright, all rights reserved. No licence is granted to copy, modify or distribute Dashed.

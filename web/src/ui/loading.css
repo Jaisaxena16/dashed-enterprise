@@ -1,0 +1,363 @@
+/* Loading, designed: cool grey skeleton blocks with a soft
+   white sweep on white panels, the boot screen
+   that is the shell in skeleton form, and the working indicator that replaced every spinner. Motion is transform and
+   opacity only; reduced motion keeps plain fades. */
+
+/* ---------------------------------------------------------------- skeleton blocks */
+
+.skel {
+  position: relative;
+  display: block;
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--skel-fill);
+}
+/* The sweep: one soft band of white light crossing every block on the same beat (transform only). The blocks are cool
+   grey (--skel-fill) on white panels; the boot rail and the boot top bar are white like the real ones. */
+.skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--skel-sweep) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: skel-sweep 1.7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+@keyframes skel-sweep {
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+.skel-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.skel-rows {
+  display: grid;
+  gap: 14px;
+  padding: 4px 0;
+}
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  animation: skel-in 420ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+.skel-row .skel::after {
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.skel-row__text {
+  display: grid;
+  flex: 1;
+  gap: 7px;
+  min-width: 0;
+}
+@keyframes skel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---------------------------------------------------------------- the boot screen (the shell in skeleton form) */
+
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+  grid-template-areas:
+    'rail top'
+    'rail main';
+  overflow: hidden;
+  transition: opacity 380ms var(--ease-out);
+}
+.boot.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.boot__rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding-top: 16px;
+  background: var(--g-2);
+  box-shadow: 1px 0 0 var(--line);
+}
+.boot__rail > .skel:first-child {
+  margin-bottom: 8px;
+}
+.boot__top {
+  grid-area: top;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 var(--gutter) 0 24px;
+  background: var(--g-2);
+  box-shadow: inset 0 -1px 0 var(--line);
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.boot__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+/* First visit in the session: the mark settles in (a small rise and scale), the word follows. */
+.boot.is-first .boot__mark > :first-child {
+  animation: boot-mark 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.boot.is-first .boot__word {
+  animation: boot-word 520ms var(--ease-out) 140ms both;
+}
+@keyframes boot-mark {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.86);
+  }
+}
+@keyframes boot-word {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.boot__status {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The progress line: a hairline across the foot of the top bar that fills as the snapshot loads. */
+.boot__line {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+}
+.boot__fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, var(--sl-accent-soft), var(--sl-accent) 60%, var(--sl-accent-hover));
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.boot__main {
+  grid-area: main;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Home in skeleton form, on the same grid as the real Home (panels/home.css). */
+.boot-home {
+  --home-side: clamp(21rem, 23vw, 30rem);
+  display: grid;
+  grid-template-columns: var(--home-side) minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'top top'
+    'narr narr'
+    'side wall';
+  gap: 20px;
+  padding: 18px var(--gutter) 28px calc(var(--gutter) - 8px);
+}
+.boot-home__top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.boot-home__narr {
+  grid-area: narr;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 46px;
+  padding: 0 18px;
+}
+.boot-home__grid {
+  display: contents;
+}
+.boot-home__side {
+  grid-area: side;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.boot-home__specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.boot-glass {
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--g-2);
+  box-shadow: var(--shadow-1);
+}
+.boot-spec {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+.boot-list {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+}
+.boot-home__wall {
+  grid-area: wall;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+.boot-inbox {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px 16px;
+}
+.boot-inbox__who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.boot-inbox__bay {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--g-0);
+}
+.boot-inbox__seg {
+  display: grid;
+  gap: 8px;
+}
+.boot-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr));
+  gap: 12px;
+}
+.boot-card {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  height: 15rem;
+  padding: 16px;
+}
+.boot-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.boot-card__bars {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  width: 60%;
+}
+/* The skeleton panels themselves come in on a short stagger. */
+.boot-glass {
+  animation: skel-in 480ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+@media (max-width: 1100px) {
+  .boot-home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'narr'
+      'wall'
+      'side';
+  }
+}
+
+/* ---------------------------------------------------------------- the working indicator (was a spinner) */
+
+/* Three short step bars that light in turn, in the language of the monitor cards' step bars. It sits where a spinner
+   sat (buttons, rows, panels). Prefixed with :root so it wins over the old ring in ui/kit.css whatever the CSS order. */
+:root .spinner {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 19px;
+  height: 3px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  vertical-align: middle;
+  background: linear-gradient(90deg, rgb(var(--ink-rgb) / 0.2) 0 5px, transparent 5px 7px, rgb(var(--ink-rgb) / 0.2) 7px 12px, transparent 12px 14px, rgb(var(--ink-rgb) / 0.2) 14px 19px);
+  animation: none;
+}
+:root .spinner::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  animation: spin-tick 1.05s steps(3, jump-none) infinite;
+}
+@keyframes spin-tick {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(14px);
+  }
+}
+
+/* ---------------------------------------------------------------- reduced motion: fades only */
+
+@media (prefers-reduced-motion: reduce) {
+  .skel::after,
+  :root .spinner::after {
+    animation: none !important;
+  }
+  .boot.is-first .boot__mark > :first-child,
+  .boot.is-first .boot__word,
+  .boot-glass,
+  .skel-row {
+    animation: boot-fade 200ms linear both !important;
+  }
+  .boot__fill {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] .skel::after,
+:root[data-motion='reduced'] .spinner::after {
+  animation: none !important;
+}
+:root[data-motion='reduced'] :is(.boot.is-first .boot__mark > :first-child, .boot.is-first .boot__word, .boot-glass, .skel-row) {
+  animation: boot-fade 200ms linear both !important;
+}
+:root[data-motion='reduced'] .boot__fill {
+  transition: none;
+}
+@keyframes boot-fade {
+  from {
+    opacity: 0;
+  }
+}

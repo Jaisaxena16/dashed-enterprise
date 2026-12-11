@@ -1,0 +1,367 @@
+/* The surface layer: Light, Pressrun and Dealwren palette (
+   room). It loads after App.tsx and so after every component stylesheet and suite.css, which lets these rules settle
+   each surface without !important.
+   One material: white cards on the off-white page (#FFFFFF on #ECEAE6), 20 px corners and Dealwren's soft drop, no
+   border you notice. Inside a card there are no boxes: rows are separated by hairlines and spacing. Floating things
+   (drawers, dialogs, menus, toasts) are white with a deeper drop; tooltips are Dealwren's dark chip. Nothing blurs,
+   nothing glows, no gradient sheen. Colour lives in one place per screen: the bright orange. */
+
+/* ---------------------------------------------------------------- the page */
+
+html,
+body,
+.shell,
+.shell__main,
+.view,
+.boot__main {
+  background: var(--sl-page);
+}
+/* A plain ground: no grid, no wash. */
+.shell__main {
+  background-image: none;
+}
+.shell__main > .view {
+  background: transparent;
+}
+
+/* The rail is retired: the views are tabs in the top bar (TopBar.tsx). */
+.shell > .rail {
+  display: none;
+}
+.shell {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'top'
+    'main';
+}
+
+/* ---------------------------------------------------------------- cards and panels */
+
+.narr,
+.spec,
+.home-list,
+.needs,
+.mc-inbox,
+.mc-card,
+.mc-recent,
+.mc-eod,
+.vw-card,
+.vw-panel,
+.vw-table-panel,
+.vw-empty-panel,
+.vw-acard,
+.vw-connect,
+.vw-col,
+.rq-card,
+.rq-list,
+.rn-card,
+.cp-panel,
+.ss-row,
+.glass,
+.boot-glass,
+.ops-card {
+  background: var(--g-2);
+  background-image: none;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+  backdrop-filter: none;
+}
+/* Never a card inside a card: a nested panel becomes a section with a top hairline. */
+:is(.vw-panel, .vw-card, .vw-table-panel, .rq-list, .vw-col, .mc-recent, .mc-inbox, .home-list, .needs, .cp-panel, .narr, .drawer, .modal, .vw-pop, .mc-pop, .ops-card)
+  :is(.vw-card, .vw-panel, .vw-table-panel, .vw-empty-panel, .vw-acard, .vw-connect, .rq-card, .rq-list, .rn-card, .ss-row, .glass, .vw-col, .cp-panel, .home-list, .needs) {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Hover: the hairline brightens and the fill rises one step. No lift, no shadow. */
+.spec,
+.mc-card,
+.vw-acard,
+.rq-card,
+.rn-card {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out);
+}
+.spec.spec--button:hover,
+.mc-card:hover:not(.is-drop, .is-needs),
+.vw .vw-acard:hover,
+.vw .rq-card:hover,
+.rn-card:hover {
+  background-color: var(--g-3);
+  border-color: var(--sl-border-hi);
+  transform: none;
+}
+.mc-card.is-needs {
+  border-color: color-mix(in srgb, var(--amber) 55%, transparent);
+}
+.mc-card.is-needs:hover {
+  border-color: var(--amber);
+}
+.mc-card.is-drop,
+.mc-inbox.is-drop,
+.mc-inbox.is-highlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.vw .vw-col {
+  background: var(--g-0);
+}
+.vw .vw-task {
+  background: var(--g-2);
+  border: 1px solid var(--card-line);
+  box-shadow: none;
+}
+.vw .vw-task:hover {
+  background: var(--g-3);
+  border-color: var(--sl-border-hi);
+}
+
+/* Figures: tabular, the display face; colour only where the number is the live state. */
+.spec__value,
+.rq-card__value,
+.rn-card__value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.rq-bento > .rq-card:nth-child(1) .rq-card__value,
+.rn-insight > .rn-card:nth-child(1) .rn-card__value {
+  color: var(--accent-ink);
+}
+.rq-bento > .rq-card:nth-child(2) .rq-card__value,
+.rn-insight > .rn-card:nth-child(2) .rn-card__value,
+.rq-bento > .rq-card:nth-child(3) .rq-card__value,
+.rn-insight > .rn-card:nth-child(3) .rn-card__value {
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- floating surfaces */
+
+.drawer,
+.modal,
+.toast,
+.mc-pop,
+.vw-pop,
+.bulk,
+.vw-savebar,
+.narr__history {
+  background: var(--glass-float);
+  background-image: none;
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-3);
+  backdrop-filter: none;
+}
+.drawer :is(.vw-pop, .mc-pop),
+.modal :is(.vw-pop, .mc-pop) {
+  background: var(--g-5);
+}
+.overlay {
+  background: var(--scrim);
+  backdrop-filter: none;
+}
+.tip::after,
+.rail-tip,
+.mc-flow__tip,
+.spark__tip {
+  background: var(--dark);
+  color: var(--on-dark);
+  border: 1px solid var(--dark);
+  box-shadow: var(--shadow-2);
+  backdrop-filter: none;
+}
+
+/* ---------------------------------------------------------------- controls */
+
+.btn {
+  min-height: 40px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.btn--sm {
+  min-height: 32px;
+}
+.btn--primary,
+.btn--accent {
+  --b-bg: var(--accent);
+  --b-fg: var(--on-accent);
+  --b-line: var(--accent);
+  box-shadow: none;
+}
+.btn--primary:active:not(:disabled),
+.btn--accent:active:not(:disabled) {
+  --b-bg: var(--sl-accent-hover);
+}
+.btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost) {
+  --b-bg: var(--g-4);
+  --b-line: var(--line-2);
+  box-shadow: none;
+}
+.btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost):hover {
+  --b-bg: var(--g-5);
+  --b-line: rgb(var(--ink-rgb) / 0.2);
+}
+.btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost):active:not(:disabled) {
+  --b-bg: var(--g-3);
+}
+.btn,
+.icon-btn,
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+.icon-btn:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.kbd,
+.ask-pill .kbd {
+  background: var(--g-3);
+  border-color: var(--line-2);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+}
+.rq-pill,
+.jobq__chip {
+  border: 1px solid var(--line-2);
+  background: var(--g-4);
+  box-shadow: none;
+  color: var(--ink-2);
+}
+.rq-pill:hover,
+.jobq__chip:hover {
+  background: var(--g-5);
+  border-color: rgb(var(--ink-rgb) / 0.2);
+  color: var(--ink);
+}
+.rq-pill[aria-pressed='true'],
+.rq-pill[aria-pressed='true']:hover {
+  border-color: var(--sl-accent-edge);
+  background: var(--tint);
+  color: var(--accent-ink);
+}
+.rq-pill[aria-pressed='true'] .rq-pill__n {
+  color: var(--accent-ink);
+}
+.segmented {
+  background: var(--g-0);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.segmented__thumb {
+  background: var(--g-5);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.segmented button[aria-pressed='true'] {
+  color: var(--ink);
+}
+.input,
+.textarea,
+.select,
+.vw .vw-search input,
+.vw input[type='search'],
+.vw select {
+  background: var(--g-0);
+  border: 1px solid var(--line-2);
+  color: var(--ink);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.input:hover,
+.textarea:hover,
+.select:hover {
+  border-color: rgb(var(--ink-rgb) / 0.2);
+}
+.input:focus,
+.textarea:focus,
+.select:focus,
+.vw .vw-search input:focus,
+.vw input[type='search']:focus,
+.vw select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--sl-accent-wash);
+  outline: none;
+}
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--ink-3);
+}
+.toggle {
+  background: var(--toggle-off);
+  border: 1px solid var(--line-2);
+}
+.toggle[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.toggle__knob {
+  background: var(--knob);
+  box-shadow: 0 1px 2px rgb(var(--shade-rgb) / 0.25);
+}
+.toggle[aria-checked='true'] .toggle__knob {
+  background: #ffffff;
+}
+
+/* The agent mark on white: a light tint of the agent's colour, the icon a deep tone of the same hue (3:1 or more). */
+.mark {
+  background: color-mix(in srgb, var(--mk, #6b6964) 18%, #ffffff);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk, #6b6964) 22%, transparent);
+  color: color-mix(in oklab, var(--mk, #6b6964) 62%, #0d0c0a);
+}
+.lamp {
+  box-shadow: 0 0 0 2px var(--lamp-ring, var(--g-2));
+}
+
+/* Badges and pills: quiet tags, the state colour on its own wash. */
+.pill,
+.badge {
+  border-color: var(--line-2);
+}
+
+/* Scrollbars: thin and warm grey. */
+* {
+  scrollbar-color: rgb(var(--ink-rgb) / 0.16) transparent;
+}
+
+/* Text selection in the orange's soft pill tone. */
+::selection {
+  background: var(--sl-accent-soft);
+  color: var(--ink);
+}
+
+/* The shortcut hint band at the foot of a page: a hairline strip, keycaps in mono. */
+.key-hint {
+  background: var(--sl-page);
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--ink-3);
+}
+
+/* Glass-era plates behind text on the water are gone: text sits on the page. */
+.home__head::before,
+.mc__titles::before,
+.mc__rest-label::before,
+.mc-empty::before,
+.jobq__label::before,
+.vw-head::before,
+.vw-notice::before,
+.vw-stats::before,
+.vw-footstat::before {
+  content: none;
+}
+
+/* Every interactive element answers in 150 to 300 ms with the one ease-out curve. */
+:where(button, a, [role='button'], .btn, .icon-btn, .rq-pill, .segmented button) {
+  transition-timing-function: var(--ease-out);
+}

@@ -1,0 +1,63 @@
+{
+  "name": "dashed",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A local command centre for your Claude Code agents.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false server/index.ts --dev",
+    "build": "vite build",
+    "setup": "node scripts/dashed.mjs setup",
+    "start": "node scripts/dashed.mjs start",
+    "stop": "node scripts/dashed.mjs stop",
+    "status": "node scripts/dashed.mjs status",
+    "uninstall": "node scripts/dashed.mjs uninstall",
+    "serve": "tsx server/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "tsx --test tests/*.test.ts",
+    "leak-check": "node scripts/leak-check.mjs",
+    "spike": "tsx scripts/spike.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.325",
+    "@anthropic-ai/sdk": "1.8.0",
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/host-grotesk": "5.3.0",
+    "@fontsource/geist": "5.3.0",
+    "@fontsource/host-grotesk": "5.3.0",
+    "@fontsource/instrument-serif": "5.3.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@react-three/drei": "10.7.9",
+    "@react-three/fiber": "9.8.2",
+    "@react-three/postprocessing": "3.2.2",
+    "lucide-react": "1.73.0",
+    "motion": "14.14.0",
+    "officeparser": "8.4.1",
+    "postprocessing": "6.39.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.187.0",
+    "troika-three-text": "0.52.5",
+    "tsx": "4.23.15",
+    "yaml": "2.9.1",
+    "yauzl": "3.4.0",
+    "zod": "4.6.7",
+    "zustand": "5.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "@types/yauzl": "3.4.0",
+    "@types/yazl": "3.3.1",
+    "@vitejs/plugin-react": "6.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "yazl": "3.3.1"
+  }
+}

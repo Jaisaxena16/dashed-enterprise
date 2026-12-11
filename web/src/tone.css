@@ -1,0 +1,346 @@
+/* The card colour mix. The owner: "for all the pages I want
+   you to give different colors to the cards like orange and black, instead of going all white ... and don't use any
+   other", after BuildIndex's Dealwren template. Every page keeps calm white cards on the off-white page and gets
+   exactly one orange card (.tone-orange, the hero figure) and one black card (.tone-black, a chart or a summary).
+   This file loads last (main.tsx), so it settles every component stylesheet without !important.
+
+   How it works: each tone re-points the theme's role tokens inside the card (ink, captions, hairlines, wells, tracks,
+   the accent, focus), so the components inside read correctly without knowing which card they sit in.
+
+   Contrast (measured, WCAG 2.2):
+     - White on #FD6029 is 3.05:1, so on the orange card white is used only for the big figure (34 px and up), icons and
+       bars; every smaller word is the ink #0D0C0A (6.41:1), captions ink at 80 percent (5.0:1). Buttons are white
+       with ink text, and the focus ring is ink, because the usual orange ring would vanish on orange.
+     - On the black #1D1D1F: white text (16.8:1), captions white at 66 percent (7.9:1), the orange as text or a
+       graphic (5.5:1). Buttons are white with ink text; the focus ring is white. */
+
+/* ---------------------------------------------------------------- the orange card */
+
+.tone-orange {
+  --tone-bg: #fd6029;
+  --ink: #0d0c0a;
+  --ink-2: #0d0c0a;
+  --ink-3: rgb(13 12 10 / 0.8);
+  --ink-4: rgb(13 12 10 / 0.42);
+  --ink-rgb: 13 12 10;
+  --line: rgb(13 12 10 / 0.16);
+  --line-2: rgb(13 12 10 / 0.24);
+  --card-line: transparent;
+  --g-0: rgb(255 255 255 / 0.18);
+  --g-2: #fd6029;
+  --g-3: #f05b26;
+  --g-4: rgb(255 255 255 / 0.22);
+  --g-5: rgb(255 255 255 / 0.32);
+  --panel: #fd6029;
+  --bg-2: rgb(255 255 255 / 0.22);
+  --raised: #ffffff;
+  --raised-hi: #f5f3ef;
+  --sl-recess: rgb(255 255 255 / 0.3);
+  --sl-well: rgb(255 255 255 / 0.18);
+  --hover-tint: rgb(255 255 255 / 0.16);
+  --accent: #ffffff;
+  --accent-hi: #f5f3ef;
+  --accent-ink: #0d0c0a;
+  --on-accent: #0d0c0a;
+  --azure: #ffffff;
+  --azure-ink: #0d0c0a;
+  --live: #ffffff;
+  --live-ink: #0d0c0a;
+  --live-wash: rgb(255 255 255 / 0.22);
+  --sl-accent-soft: rgb(255 255 255 / 0.32);
+  --sl-accent-wash: rgb(255 255 255 / 0.22);
+  --sl-accent-edge: rgb(13 12 10 / 0.42);
+  --tint: rgb(255 255 255 / 0.22);
+  --mint: #0d0c0a;
+  --mint-ink: #0d0c0a;
+  --mint-wash: #ffffff;
+  --amber: #0d0c0a;
+  --amber-ink: #0d0c0a;
+  --coral: #0d0c0a;
+  --coral-ink: #0d0c0a;
+  --coral-wash: #ffffff;
+  --chart-1: #ffffff;
+  --chart-ghost: rgb(255 255 255 / 0.3);
+  --focus: #0d0c0a;
+  --focus-ring: 0 0 0 2px #fd6029, 0 0 0 4px #0d0c0a;
+  background: var(--tone-bg);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- the black card */
+
+.tone-black {
+  --tone-bg: #1d1d1f;
+  --ink: #ffffff;
+  --ink-2: rgb(255 255 255 / 0.84);
+  --ink-3: rgb(255 255 255 / 0.66);
+  --ink-4: rgb(255 255 255 / 0.36);
+  --ink-rgb: 255 255 255;
+  --line: rgb(255 255 255 / 0.12);
+  --line-2: rgb(255 255 255 / 0.22);
+  --card-line: transparent;
+  --g-0: #2b2a28;
+  --g-2: #1d1d1f;
+  --g-3: #262524;
+  --g-4: #2b2a28;
+  --g-5: #34332f;
+  --panel: #1d1d1f;
+  --bg-2: #2b2a28;
+  --raised: #ffffff;
+  --raised-hi: #f5f3ef;
+  --sl-recess: #3a3937;
+  --sl-well: #2b2a28;
+  --sl-border: rgb(255 255 255 / 0.12);
+  --sl-border-hi: rgb(255 255 255 / 0.22);
+  --hover-tint: rgb(255 255 255 / 0.06);
+  --accent-ink: #fd6029;
+  --azure-ink: #fd6029;
+  --live-ink: #fd6029;
+  --live-wash: rgb(253 96 41 / 0.18);
+  --sl-accent-wash: rgb(253 96 41 / 0.18);
+  --sl-accent-soft: rgb(253 96 41 / 0.26);
+  --tint: rgb(253 96 41 / 0.18);
+  --mint: #ffffff;
+  --mint-ink: #ffffff;
+  --mint-wash: #34332f;
+  --amber-ink: #fd6029;
+  --amber-wash: rgb(253 96 41 / 0.18);
+  --coral: #fd6029;
+  --coral-ink: #fd6029;
+  --coral-wash: #34332f;
+  --chart-2: #ffffff;
+  --chart-ghost: #3a3937;
+  --focus: #ffffff;
+  --focus-ring: 0 0 0 2px #1d1d1f, 0 0 0 4px #ffffff;
+  background: var(--tone-bg);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+/* Both: no hairline round the card, the same soft drop; a card that lifts on hover keeps its colour. */
+.tone-orange,
+.tone-black {
+  background-image: none;
+  box-shadow: var(--shadow-1);
+}
+.tone-orange:hover,
+.tone-black:hover {
+  background-color: var(--tone-bg);
+}
+
+/* ---------------------------------------------------------------- figures */
+
+/* The big figure on orange is white (large text, 3.05:1 passes at 24 px and up); its unit stays ink. */
+.tone-orange :is(.td-tile__big, .vw-hero__num, .rq-card__value, .rn-card__value, .vw-stat2__num, .ops-hero__num),
+.vw .tone-orange :is(.vw-hero__num, .rq-card__value, .rn-card__value, .vw-stat2__num),
+.vw .rn-insight > .rn-card--hero.tone-orange .vw-hero__num,
+.vw .rq-bento > .rq-card--hero.tone-orange .vw-hero__num {
+  color: #ffffff;
+}
+.tone-orange .num__unit {
+  color: var(--ink);
+}
+.tone-orange .num__dim {
+  color: rgb(13 12 10 / 0.55);
+}
+.tone-orange .td-tile__big.is-live {
+  color: #ffffff;
+}
+/* On black, the figure is white and its decimals a quieter white. */
+.tone-black :is(.td-tile__big, .vw-hero__num, .rq-card__value, .rn-card__value, .vw-stat2__num, .ops-hero__num),
+.vw .tone-black :is(.vw-hero__num, .rq-card__value, .rn-card__value, .vw-stat2__num) {
+  color: #ffffff;
+}
+.tone-black .num__dim {
+  color: rgb(255 255 255 / 0.55);
+}
+
+/* Labels and icons on the tone. */
+.tone-orange .td-tile__label svg,
+.tone-orange .vw-panel__title svg {
+  color: var(--ink);
+}
+.tone-black .td-tile__label svg,
+.tone-black .vw-panel__title svg {
+  color: rgb(255 255 255 / 0.84);
+}
+
+/* ---------------------------------------------------------------- controls inside a toned card */
+
+/* Buttons: white with ink text on both tones (Dealwren's white chip on the dark card). */
+.tone-orange .btn,
+.tone-black .btn {
+  --b-bg: #ffffff;
+  --b-fg: #0d0c0a;
+  --b-line: #ffffff;
+  color: #0d0c0a;
+}
+.tone-orange .btn:hover,
+.tone-black .btn:hover {
+  --b-bg: #f5f3ef;
+  --b-line: #f5f3ef;
+}
+.tone-orange .btn svg,
+.tone-black .btn svg {
+  color: #0d0c0a;
+}
+.tone-orange :focus-visible {
+  outline-color: #0d0c0a;
+}
+.tone-black :focus-visible {
+  outline-color: #ffffff;
+}
+
+/* The small "By agent" link and the live line on orange: ink, underlined in ink. */
+.tone-orange .td-link {
+  color: var(--ink);
+  text-decoration-color: rgb(13 12 10 / 0.5);
+}
+.tone-orange .td-live {
+  color: var(--ink);
+}
+.tone-orange .td-live__dot {
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgb(255 255 255 / 0.35);
+}
+@keyframes td-breathe-tone {
+  50% {
+    box-shadow: 0 0 0 5px rgb(255 255 255 / 0.18);
+  }
+}
+.tone-orange .td-live__dot {
+  animation-name: td-breathe-tone;
+}
+
+/* The By agent card that opens under the orange tile is a white surface again (floating things stay white). */
+.tone-orange .td-pop,
+.tone-black .td-pop {
+  --ink: #0d0c0a;
+  --ink-2: #65635f;
+  --ink-3: #6b6964;
+  --line: #e5e6e3;
+  --sl-recess: #eeece8;
+  --accent: #fd6029;
+  --mk: #1d1d1f;
+  color: var(--ink);
+}
+
+/* Delta pills: a white pill with ink text on orange, a raised dark pill on black. */
+.tone-orange .delta,
+.tone-orange .delta.is-up,
+.tone-orange .delta.is-down,
+.tone-orange .delta.is-flat {
+  background: #ffffff;
+  color: #0d0c0a;
+}
+.tone-black .delta,
+.tone-black .delta.is-up,
+.tone-black .delta.is-down,
+.tone-black .delta.is-flat {
+  background: #34332f;
+  color: #ffffff;
+}
+
+/* ---------------------------------------------------------------- charts inside a toned card */
+
+/* The spark line: white on orange (the area a white wash), orange on black. */
+.tone-orange .spark__line {
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+.tone-orange .spark__area {
+  fill: #ffffff;
+  opacity: 0.18;
+}
+.tone-orange .spark__dot {
+  background: #ffffff;
+  box-shadow: 0 0 0 2px #fd6029;
+}
+.tone-black .spark__line {
+  stroke: #fd6029;
+}
+.tone-black .spark__area {
+  fill: #fd6029;
+  opacity: 0.16;
+}
+.tone-black .spark__dot {
+  background: #fd6029;
+  box-shadow: 0 0 0 2px #1d1d1f;
+}
+
+/* The day strip on black: past days a warm grey pill, today the orange, an empty day a faint stub. */
+.tone-black .strip__bar {
+  background: #6b6964;
+}
+.tone-black .strip__day.is-zero .strip__bar {
+  background: #3a3937;
+}
+.tone-black .strip__day:last-child:not(.is-zero) .strip__bar {
+  background: #fd6029;
+}
+.tone-black .strip__day:hover .strip__bar {
+  background: #ffffff;
+}
+
+/* The plan usage and by-agent bars on a toned card: a white bar on a translucent white track (orange), the orange on
+   a dark track (black). */
+.tone-orange :is(.td-limit__bar, .td-pop__bar) {
+  background: rgb(255 255 255 / 0.3);
+}
+.tone-orange :is(.td-limit__bar, .td-pop__bar) > span {
+  background: #ffffff;
+}
+
+/* Tooltips inside a black card stay white chips so they lift off the card. */
+.tone-black :is(.spark__tip, .tip::after, .mc-flow__tip) {
+  background: #ffffff;
+  color: #0d0c0a;
+  border-color: #ffffff;
+}
+
+/* ---------------------------------------------------------------- the agent mark on a toned card */
+
+.tone-black .mark {
+  background: #34332f;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: #ffffff;
+}
+.tone-black .lamp {
+  --lamp-ring: #1d1d1f;
+}
+.tone-orange .mark {
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: none;
+  color: #0d0c0a;
+}
+.tone-orange .lamp {
+  --lamp-ring: #fd6029;
+}
+
+/* ---------------------------------------------------------------- the top bar: Dealwren's active tab is black */
+
+/* Dealwren marks the page you are on with a black pill and keeps the orange for the one action; Dashed does the same,
+   so the orange on screen is the orange card and the primary buttons, never the navigation as well. */
+.tb-tab__pill {
+  background: #1d1d1f;
+}
+.tb-tab.is-on,
+.tb-tab.is-on:hover {
+  color: #ffffff;
+}
+
+/* Settings > Work days: a chosen day is a black chip with white text, as Dealwren's chosen filter chip, so Settings has
+   no row of orange (it has no orange card at all; its one black panel is Data on this computer). */
+.vw-day[aria-pressed='true'],
+.vw-day[aria-pressed='true']:hover {
+  border-color: #1d1d1f;
+  background: #1d1d1f;
+  color: #ffffff;
+}
+
+/* Runs > Finished today sits on a white card beside the page's orange card, so its big number is ink, as Dealwren's
+   white cards are: the orange on the page is the orange card. */
+.ops-hero__num {
+  color: var(--ink);
+}

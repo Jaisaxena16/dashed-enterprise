@@ -1,0 +1,561 @@
+/* The suite layer. Dashed is held to the Build Index
+   dark templates (dialtone, revlark, rushlark, habitlark): a graphite page, cards one surface step up with a hairline,
+   no shadows, page titles 28 to 34 px at 500, 14 px body, grey 12 to 13 px labels, Geist Mono for ids, times and
+   costs, and colour only in the moments. Imported last in App.tsx, so these rules settle the inner pages without
+   rewriting each page's own stylesheet. Selectors carry one extra class where a page rule would otherwise win.
+   Passes from unslop by Damir Sokolovsky (@heydamir), CC BY 4.0. */
+
+/* ---------------------------------------------------------------- page heads */
+
+.vw .vw-head {
+  align-items: flex-end;
+  margin-bottom: 22px;
+}
+.vw .vw-head h1 {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 1.9vw, 2.125rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+.vw .vw-sub {
+  margin-top: 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.vw {
+  padding-top: 24px;
+}
+
+/* ---------------------------------------------------------------- buttons, inputs and pills in the page frame */
+
+.vw .btn {
+  height: 40px;
+  padding: 0 16px;
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.vw .btn--sm {
+  height: 32px;
+  padding: 0 12px;
+  font-size: var(--fs-13);
+}
+.vw .btn--quiet,
+.vw .btn--secondary,
+.vw .btn--danger {
+  --b-line: var(--line-2);
+  box-shadow: var(--inner-hi);
+}
+.vw .vw-search input,
+.vw input[type='search'],
+.vw select {
+  border-color: var(--line-2);
+  background-color: var(--raised);
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- cards */
+
+.vw .vw-acard,
+.vw .rq-card,
+.vw .vw-panel,
+.vw .vw-card {
+  border: 0;
+  border-radius: var(--r-lg);
+  background-color: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+}
+.vw .vw-acard:hover {
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+/* Agents: the name at the suite's card-title size, the mark as the tile, and the start button quiet until the card is hovered. */
+.vw .vw-acard {
+  gap: 16px;
+  padding: 20px;
+}
+.vw .vw-acard__name {
+  font-family: var(--font-display);
+  font-size: var(--fs-17);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.vw .vw-acard__brief {
+  font-size: var(--fs-13);
+}
+.vw .vw-tile {
+  --tile: 52px;
+  background: none;
+  box-shadow: none;
+  border-radius: 28%;
+}
+.vw .vw-tile > .mark {
+  width: 100% !important;
+  height: 100% !important;
+}
+.vw .vw-acard .btn--secondary.vw-acard__start {
+  --b-bg: var(--raised);
+  box-shadow: var(--inner-hi);
+}
+
+/* Requests: one table card with hairline rows (the suite's list), not a stack of separate cards. */
+.vw .rq-list {
+  gap: 0;
+  padding: 4px;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+}
+.vw .rq-item {
+  border: 0;
+  border-radius: var(--r-md);
+  box-shadow: none;
+  background: transparent;
+}
+.vw .rq-item + .rq-item {
+  box-shadow: 0 -1px 0 var(--line);
+}
+.vw .rq-item:hover {
+  background: var(--well);
+  box-shadow: none;
+}
+.vw .rq-item:hover + .rq-item {
+  box-shadow: none;
+}
+.vw .rq-row {
+  min-height: 60px;
+  font-size: var(--fs-14);
+}
+.vw .rq-card__value {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+/* Tasks: calm column wells (one step below the cards), cards that never let their content spill past the edge. */
+.vw .vw-col {
+  background: var(--g-0);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.vw .vw-task {
+  border: 0;
+  background-color: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+}
+.vw .vw-task:hover {
+  box-shadow: 0 0 0 1px rgb(var(--ink-rgb) / 0.2);
+}
+.vw .vw-task > * {
+  min-width: 0;
+}
+.vw .vw-task__foot {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* ---------------------------------------------------------------- the page-wide hint line */
+
+.key-hint {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- the shell: the rail and the top bar sit on the ground */
+
+.rail,
+.topbar {
+  background: transparent;
+}
+
+/* Left rail: the deepest surface of the ramp, a hairline on the right, grey icons, and the active view on one raised
+   step with a hairline and the icon in primary ink. Badges, tooltips, labels and shortcuts are untouched. */
+.rail {
+  background: var(--rail-bg);
+  box-shadow: 1px 0 0 var(--line);
+  padding-top: 16px;
+}
+.rail__list {
+  gap: 4px;
+}
+.rail__btn {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--r-sm);
+  color: var(--ink-3);
+}
+.rail__btn:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.rail__btn.is-active,
+.rail__btn.is-active:hover {
+  color: var(--ink);
+}
+.rail__pill {
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    var(--inner-hi);
+}
+.rail__badge {
+  box-shadow: 0 0 0 2px var(--rail-bg);
+}
+
+/* Top bar: a hairline underneath, the wordmark and date quiet, system state as quiet text links (only a problem gets
+   a toned amber or coral chip, so the eye goes to it; no dots, the lamp belongs to agents), Autopilot as a labelled
+   toggle, and Ask or start as the raised search field with its keycaps. Links keep a 44 px hit area. */
+.topbar {
+  box-shadow: inset 0 -1px 0 var(--line);
+  gap: var(--s-5);
+}
+.topbar__word {
+  font-family: var(--font-display);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.topbar__date {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.topbar__state {
+  gap: 8px;
+  overflow: visible;
+}
+.state-link {
+  position: relative;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  text-decoration: none;
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.state-link::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+.state-link:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+  text-decoration: none;
+}
+.state-link .state-link__dot,
+.state-link > .dot {
+  display: none;
+}
+.state-link--warn,
+.state-link--warn:hover {
+  background: var(--amber-wash);
+  color: var(--amber-ink);
+}
+.state-link--error,
+.state-link--error:hover {
+  background: var(--coral-wash);
+  color: var(--coral-ink);
+}
+.state-link__dot::after {
+  inset: -3px;
+}
+.autopilot {
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}
+.ask-pill {
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  color: var(--ink-2);
+  font-weight: 400;
+  box-shadow:
+    inset 0 0 0 1px var(--line-2),
+    var(--inner-hi);
+  position: relative;
+}
+.ask-pill::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+}
+.ask-pill:hover {
+  background: var(--raised-hi);
+  color: var(--ink);
+}
+.ask-pill .kbd {
+  border-color: var(--line);
+  background: var(--g-3);
+  color: var(--ink-3);
+}
+
+/* ---------------------------------------------------------------- drawers (the run drawer, the agent drawer) */
+
+.drawer {
+  border: 0;
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-3);
+}
+.drawer__head {
+  border-bottom-color: var(--line);
+}
+.overlay {
+  background: var(--scrim);
+}
+
+/* Secondary buttons everywhere: the raised step with a hairline and a faint top edge. */
+.btn--quiet,
+.btn--secondary {
+  --b-line: var(--line-2);
+  box-shadow: var(--inner-hi);
+}
+.btn--quiet:hover,
+.btn--secondary:hover {
+  border-color: rgb(var(--ink-rgb) / 0.2);
+}
+.drawer__title {
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+/* Stat cards on Requests and Runs: the big number (36 px, 500, tabular), units smaller and grey. */
+.vw .rq-card__value,
+.vw .rn-card__value {
+  font-family: var(--font-display);
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Drawer and dialog titles at 22 px, 500. */
+.drawer .dtitle__name,
+.vw-mhead__text h2,
+.vw-review__name {
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* ---------------------------------------------------------------- density: the suite's 44 to 52 px rows, 14 px text */
+
+/* Tables (Runs, the Tasks list): one line of title, one line of meta, 8 px above and below. */
+.vw .vw-table {
+  font-size: var(--fs-14);
+}
+.vw .vw-table th {
+  padding: 10px var(--s-4);
+  font-size: var(--fs-12);
+}
+.vw .vw-table td {
+  padding: 6px var(--s-4);
+}
+.vw .vw-rowlink {
+  font-size: var(--fs-14);
+  line-height: 1.3;
+}
+.vw .vw-run-cell {
+  gap: 12px;
+}
+.vw .vw-run-cell__text {
+  gap: 1px;
+}
+.vw .vw-run-cell__meta {
+  flex-wrap: nowrap;
+  gap: 0 8px;
+  font-size: var(--fs-12);
+  line-height: 1.35;
+}
+.vw .vw-run-cell__meta > span {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.vw .vw-run-cell__meta > :last-child {
+  flex: 1 1 0;
+}
+.vw .vw-cell-title {
+  gap: 1px;
+}
+.vw .vw-cell-sub {
+  gap: 2px 8px;
+  font-size: var(--fs-12);
+}
+.vw .fx-av > * {
+  max-width: 32px;
+  max-height: 32px;
+}
+
+/* Requests: 52 px rows. */
+.vw .rq-row {
+  min-height: 52px;
+  padding: 6px var(--s-4);
+  gap: var(--s-3);
+  font-size: var(--fs-14);
+}
+.vw .rq-row__main {
+  gap: 2px;
+}
+.vw .rq-row__tool,
+.vw .rq-row__who,
+.vw .rq-row__urgency,
+.vw .rq-row__time {
+  font-size: var(--fs-12);
+}
+.vw .rq-row__ref {
+  font-size: var(--fs-12);
+}
+.vw .rq-list {
+  padding: 4px;
+}
+
+/* Needs you and the Chief's checklists: tighter cards and rows, a two-line reason at most. */
+.need {
+  padding: 12px 14px;
+}
+.need__head {
+  gap: 3px;
+}
+.need__title {
+  font-size: var(--fs-14);
+}
+.need__reason {
+  margin-top: 6px;
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.needs__list {
+  gap: 8px;
+}
+.cp-row {
+  padding: 10px var(--s-3);
+}
+.cp-row__main {
+  gap: 3px;
+}
+.cp-row__title {
+  font-size: var(--fs-14);
+}
+.cp-row__why {
+  font-size: var(--fs-12);
+  line-height: 1.45;
+}
+.cp-row__foot {
+  margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- Tasks board: fits the page, no sideways scroll */
+
+.vw-board {
+  gap: 12px;
+  scroll-snap-type: none;
+}
+.vw .vw-board > .vw-col {
+  flex: 1 1 0;
+  min-width: 176px;
+  max-width: 460px;
+  padding: 10px;
+}
+.vw .vw-col__head {
+  min-height: 40px;
+  margin-bottom: 4px;
+}
+.vw .vw-col__name {
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.vw .vw-board .vw-task {
+  padding: 12px;
+  gap: 6px;
+}
+.vw .vw-board .vw-task__title {
+  overflow-wrap: anywhere;
+  font-size: var(--fs-14);
+  line-height: 1.35;
+}
+.vw .vw-board .vw-task__foot > * {
+  min-width: 0;
+}
+/* Empty columns fold to a slim header (still a drop target); the hint returns while a card is dragged over. */
+.vw .vw-board > .vw-col--empty,
+.vw .vw-board > .vw-col--collapsed {
+  flex: 0 0 auto;
+  width: 184px;
+  min-width: 0;
+  align-self: flex-start;
+  min-height: 0;
+}
+.vw .vw-col--empty .vw-col__body {
+  display: none;
+}
+.vw .vw-col--empty.vw-col--over .vw-col__body {
+  display: flex;
+}
+.vw .vw-col--empty.vw-col--over {
+  width: 220px;
+}
+.vw .vw-col--empty .vw-col__head {
+  margin-bottom: 0;
+}
+.vw .vw-board > .vw-col--collapsed .vw-col__toggle {
+  min-height: 40px;
+}
+@media (min-width: 2560px) {
+  .vw .vw-board > .vw-col {
+    max-width: 520px;
+  }
+}
+.vw .vw-board .vw-task__foot {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.vw .vw-board .vw-task__foot .vw-assign {
+  flex: 1 1 100%;
+  max-width: 100%;
+}
+.vw .vw-board .vw-task__foot .vw-spacer {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- charts: Oceanic
+
+   Ocean is the primary series; sea green, sand amber and deep navy carry extra series (--chart-1 to --chart-4, each 3:1
+   or more on white). The one moment in each chart (today's bar, the last point, the ring) is the deeper ocean. */
+:root .spark__line {
+  stroke: var(--chart-1);
+}
+:root .spark__area {
+  fill: var(--chart-1);
+  opacity: 0.1;
+}
+:root .spark__dot {
+  background: var(--sl-accent-deep);
+}
+:root .strip__bar {
+  background: var(--chart-1);
+}
+:root .strip__day:last-child:not(.is-zero) .strip__bar {
+  background: var(--accent-hi);
+}
+:root .strip__day:hover .strip__bar {
+  background: var(--ink);
+}
+:root .mc-goal__fill {
+  stroke: var(--chart-1);
+}
+:root .mc-today__seg--done {
+  background: var(--chart-1);
+}
+:root .mc-today__seg--waiting {
+  background: var(--lamp-idle);
+}

@@ -1,0 +1,686 @@
+/* Home, shell chrome and toasts: the motion, recoloured for Dashed Studio:
+   status colours on graphite, no neon and no glow.
+   Loaded after home.css, app.css and kit.css, so where a rule here shares a selector it wins.
+   Everything that moves animates transform and opacity only (SVG stroke-dashoffset for ticks).
+   Reduced motion (the system setting, or Settings > Motion > Reduced) is handled at the end of the file. */
+
+/* ---------------------------------------------------------------- small shared pieces */
+
+/* Text for screen readers that the eye gets another way (the odometer, the typed sentence). */
+.fx-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Odometer (NumberTicker): each digit is a wheel of 0 to 9 that slides with a transform. */
+.odo {
+  display: inline-flex;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+.odo__col {
+  display: inline-block;
+  height: 1.15em;
+  overflow: hidden;
+}
+.odo__strip {
+  display: flex;
+  flex-direction: column;
+}
+.odo__strip > span {
+  display: block;
+  height: 1.15em;
+  line-height: 1.15;
+}
+.odo__sym {
+  display: inline-block;
+  height: 1.15em;
+}
+
+/* A check mark that draws itself. */
+.tick {
+  display: block;
+  overflow: visible;
+  flex: none;
+}
+.tick path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: fx-tick-draw 0.42s var(--ease-out) var(--tick-delay, 0s) forwards;
+}
+.tick--still path {
+  animation: none;
+  stroke-dashoffset: 0;
+}
+@keyframes fx-tick-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Text that rolls up into place (RollText). */
+.roll {
+  position: relative;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+}
+.roll__item {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Titles the theme sets in the display serif: drawers and modals. */
+.title-serif,
+.drawer__title.title-serif,
+.modal__title.title-serif {
+  font-family: var(--font-serif);
+  font-size: var(--fs-32);
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+}
+.modal__head {
+  padding: 24px 28px 0;
+}
+.modal__title {
+  margin: 0;
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- the spec row */
+
+/* A spec value pulses its tone once when it changes live: a soft ring leaves the numeral. */
+.spec__pulse {
+  position: absolute;
+  inset: -6px -10px;
+  border-radius: var(--r-sm);
+  border: 2px solid var(--live);
+  opacity: 0;
+  pointer-events: none;
+  animation: fx-spec-pulse 0.9s var(--ease-out) 1;
+}
+.spec__pulse--amber {
+  border-color: var(--amber);
+}
+.spec__pulse--mint {
+  border-color: var(--mint);
+}
+@keyframes fx-spec-pulse {
+  0% {
+    opacity: 0.8;
+    transform: scale(0.94);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+/* ---------------------------------------------------------------- Needs you */
+
+.need__inner {
+  display: block;
+}
+.need__face {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+/* A row that was just raised: the avatar ring bursts amber, twice. */
+.need__burst {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--amber);
+  border-radius: 34%;
+  opacity: 0;
+  pointer-events: none;
+  animation: fx-burst 0.9s var(--ease-out) 0.25s 2;
+}
+@keyframes fx-burst {
+  0% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+/* Allowed: a mint wash comes up, the content shrinks away and a drawn tick takes its place. */
+.need.is-folding {
+  pointer-events: none;
+}
+.need.is-folding::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--mint-wash);
+  opacity: 0;
+  pointer-events: none;
+  animation: fx-fade-in 0.22s var(--ease-out) forwards;
+}
+@keyframes fx-fade-in {
+  to {
+    opacity: 0.9;
+  }
+}
+.need__tick {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.need__tick-disc {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--live);
+  color: var(--on-fill);
+  box-shadow: none;
+}
+/* The bell rings when something new needs the owner, and the count pops. */
+.needs__bell.is-ringing svg {
+  transform-origin: 50% 10%;
+  animation: fx-bell 1s var(--ease-out) 1;
+}
+@keyframes fx-bell {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  15% {
+    transform: rotate(16deg);
+  }
+  30% {
+    transform: rotate(-13deg);
+  }
+  45% {
+    transform: rotate(9deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+  75% {
+    transform: rotate(3deg);
+  }
+}
+.needs__count.is-pop {
+  animation: fx-pop 0.5s var(--ease-out) 1;
+}
+@keyframes fx-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* "Nothing needs you right now": the tick is drawn (still when nothing just happened) and a mint ring blooms out. */
+.needs-clear__icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.needs-clear__icon .tick {
+  color: var(--on-fill);
+}
+.needs-clear__ring {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--mint);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  animation: fx-ring 0.95s var(--ease-out) 0.35s 1 forwards;
+}
+@keyframes fx-ring {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+
+/* ---------------------------------------------------------------- Today: At work */
+
+.work-row {
+  position: relative;
+}
+.work-row > * {
+  position: relative;
+  z-index: 1;
+}
+/* A finished run washes mint for a moment (a failed one, coral) before it leaves the list. */
+.work-row::before {
+  content: '';
+  position: absolute;
+  inset: 2px -8px;
+  z-index: 0;
+  border-radius: var(--r-md);
+  background: var(--mint-wash);
+  opacity: 0;
+  pointer-events: none;
+}
+.work-row.is-done::before {
+  animation: fx-wash 1.2s var(--ease-out) 1 both;
+}
+.work-row.is-failed::before {
+  background: var(--coral-wash);
+  animation: fx-wash 1s var(--ease-out) 1 both;
+}
+@keyframes fx-wash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.4;
+  }
+}
+/* The live ring: a bright arc in the agent's own colour turns around the avatar while it works. */
+.work-ring {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+.work-ring.is-live::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 28%, var(--ring-c, var(--azure)) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: fx-spin 1.15s linear infinite;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.work-row__end {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+.work-row__end--done {
+  color: var(--mint-ink);
+}
+.work-row__end--failed {
+  color: var(--coral-ink);
+}
+.work-row__step.is-done {
+  color: var(--mint-ink);
+  font-weight: 500;
+}
+.work-row__step.is-failed {
+  color: var(--coral-ink);
+  font-weight: 500;
+}
+
+/* Run the briefing: a white pill (secondary). While it runs, a sweep of grey light crosses it. */
+.btn.triage-btn {
+  position: relative;
+  overflow: hidden;
+}
+/* While it runs it becomes a progress pill with a sweep of light moving across it. */
+.btn.triage-btn.is-busy,
+.btn.triage-btn.is-busy:hover:not(:disabled) {
+  cursor: progress;
+}
+.btn.triage-btn.is-busy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 0%, rgb(var(--ink-rgb) / 0.06) 46%, rgb(var(--ink-rgb) / 0.1) 54%, transparent 72%);
+  pointer-events: none;
+  transform: translateX(-120%);
+  animation: fx-sweep 1.5s var(--ease-in-out) infinite;
+}
+@keyframes fx-sweep {
+  to {
+    transform: translateX(120%);
+  }
+}
+.triage-btn__text {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+}
+.triage-btn__dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 4px;
+}
+.triage-btn__dots i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+  animation: fx-dot 1.2s var(--ease-out) infinite;
+}
+.triage-btn__dots i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.triage-btn__dots i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+@keyframes fx-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- rail: one small hover motion per icon */
+
+.rail .rail__icon {
+  transition: transform var(--t-med) var(--ease-out);
+}
+.rail__icon--tasks path,
+.rail__icon--sessions path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* home: lifts */
+.rail__btn:hover .rail__icon--home,
+.rail__btn:focus-visible .rail__icon--home {
+  transform: translateY(-2.5px);
+}
+/* tasks: the three columns shuffle */
+.rail__btn:hover .rail__icon--tasks path:nth-of-type(1),
+.rail__btn:focus-visible .rail__icon--tasks path:nth-of-type(1) {
+  animation: fx-bar-a 0.8s var(--ease-in-out) 1;
+}
+.rail__btn:hover .rail__icon--tasks path:nth-of-type(2),
+.rail__btn:focus-visible .rail__icon--tasks path:nth-of-type(2) {
+  animation: fx-bar-b 0.8s var(--ease-in-out) 1;
+}
+.rail__btn:hover .rail__icon--tasks path:nth-of-type(3),
+.rail__btn:focus-visible .rail__icon--tasks path:nth-of-type(3) {
+  animation: fx-bar-c 0.8s var(--ease-in-out) 1;
+}
+@keyframes fx-bar-a {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(2.5px);
+  }
+  70% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes fx-bar-b {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-2px);
+  }
+  70% {
+    transform: translateY(2.5px);
+  }
+}
+@keyframes fx-bar-c {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(2px);
+  }
+  70% {
+    transform: translateY(-2.5px);
+  }
+}
+/* agents: bobs */
+.rail__btn:hover .rail__icon--agents,
+.rail__btn:focus-visible .rail__icon--agents {
+  animation: fx-bob 0.7s var(--ease-out) 2;
+}
+@keyframes fx-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+/* runs: pulses */
+.rail__btn:hover .rail__icon--runs,
+.rail__btn:focus-visible .rail__icon--runs {
+  animation: fx-beat 0.7s var(--ease-out) 2;
+}
+@keyframes fx-beat {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18);
+  }
+}
+@keyframes fx-spin-once {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* sessions: the cursor blinks twice */
+.rail__btn:hover .rail__icon--sessions path:last-of-type,
+.rail__btn:focus-visible .rail__icon--sessions path:last-of-type {
+  animation: fx-blink 0.9s var(--ease-out) 2;
+}
+@keyframes fx-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.1;
+  }
+}
+/* settings: turns */
+.rail__btn:hover .rail__icon--settings,
+.rail__btn:focus-visible .rail__icon--settings {
+  transform: rotate(70deg);
+}
+
+/* ---------------------------------------------------------------- toasts */
+
+.toaster .toast {
+  position: relative;
+  overflow: hidden;
+}
+/* A thin line drains while a toast waits to close, and pauses with its timer. Errors keep a full line. */
+.toast__bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--edge, var(--ink));
+  transform-origin: left center;
+  animation: fx-toast-drain linear forwards;
+}
+.toast__bar--static {
+  animation: none;
+}
+@keyframes fx-toast-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+.toast__tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--live);
+  color: var(--on-fill);
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  /* Reduced motion: nothing flies, spins, bursts or drains. Things that mean something stay, still. */
+  :root .spec__pulse,
+  :root .need__burst,
+  :root .needs-clear__ring {
+    display: none;
+  }
+  :root .need.is-folding::after {
+    animation: none;
+    opacity: 0.9;
+  }
+  :root .work-ring.is-live::before {
+    animation: none;
+  }
+  :root .work-row.is-done::before,
+  :root .work-row.is-failed::before {
+    animation: none;
+    opacity: 0.6;
+  }
+  :root .btn.triage-btn.is-busy::after {
+    animation: none;
+    transform: translateX(0);
+    opacity: 0.45;
+  }
+  :root .triage-btn__dots i {
+    animation: none;
+    opacity: 0.8;
+  }
+  :root .state-link__dot::after,
+  :root .badge--live .badge__dot::after {
+    display: none;
+  }
+  :root .needs__bell.is-ringing svg,
+  :root .needs__count.is-pop {
+    animation: none;
+  }
+  :root .rail__btn:hover .rail__icon,
+  :root .rail__btn:focus-visible .rail__icon,
+  :root .rail__btn:hover .rail__icon path,
+  :root .rail__btn:hover .rail__icon rect,
+  :root .rail__btn:focus-visible .rail__icon path,
+  :root .rail__btn:focus-visible .rail__icon rect {
+    animation: none;
+    transform: none;
+  }
+  :root .btn.triage-btn:hover > svg {
+    transform: none;
+  }
+  :root .toast__bar {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+/* Reduced motion: nothing flies, spins, bursts or drains. Things that mean something stay, still. */
+:root[data-motion='reduced'] .spec__pulse,
+:root[data-motion='reduced'] .need__burst,
+:root[data-motion='reduced'] .needs-clear__ring {
+  display: none;
+}
+:root[data-motion='reduced'] .need.is-folding::after {
+  animation: none;
+  opacity: 0.9;
+}
+:root[data-motion='reduced'] .work-ring.is-live::before {
+  animation: none;
+}
+:root[data-motion='reduced'] .work-row.is-done::before,
+:root[data-motion='reduced'] .work-row.is-failed::before {
+  animation: none;
+  opacity: 0.6;
+}
+:root[data-motion='reduced'] .btn.triage-btn.is-busy::after {
+  animation: none;
+  transform: translateX(0);
+  opacity: 0.45;
+}
+:root[data-motion='reduced'] .triage-btn__dots i {
+  animation: none;
+  opacity: 0.8;
+}
+:root[data-motion='reduced'] .state-link__dot::after,
+:root[data-motion='reduced'] .badge--live .badge__dot::after {
+  display: none;
+}
+:root[data-motion='reduced'] .needs__bell.is-ringing svg,
+:root[data-motion='reduced'] .needs__count.is-pop {
+  animation: none;
+}
+:root[data-motion='reduced'] .rail__btn:hover .rail__icon,
+:root[data-motion='reduced'] .rail__btn:focus-visible .rail__icon,
+:root[data-motion='reduced'] .rail__btn:hover .rail__icon path,
+:root[data-motion='reduced'] .rail__btn:hover .rail__icon rect,
+:root[data-motion='reduced'] .rail__btn:focus-visible .rail__icon path,
+:root[data-motion='reduced'] .rail__btn:focus-visible .rail__icon rect {
+  animation: none;
+  transform: none;
+}
+:root[data-motion='reduced'] .btn.triage-btn:hover > svg {
+  transform: none;
+}
+:root[data-motion='reduced'] .toast__bar {
+  animation: none;
+  opacity: 0.5;
+}
+
+/* The Try again button under the agent grid when the 3D floor failed to load or start. */
+.floor-stage .floor-retry {
+  position: absolute;
+  left: 50%;
+  bottom: var(--s-5);
+  z-index: 2;
+  transform: translateX(-50%);
+}

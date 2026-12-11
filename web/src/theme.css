@@ -1,0 +1,475 @@
+/* Dashed tokens: Light, Pressrun and Dealwren palette (
+   every earlier look, and the dark theme is gone). The values are the BuildIndex templates' own, sampled from their
+   live previews (Dealwren first, Pressrun for the stronger greys and hairlines): an off-white page, white cards with a
+   soft drop, warm ink and a warm grey ramp, and one bright orange used only for the live state, the primary action,
+   the hero figure, selection, progress and the flight. Status colours mean state only: green done, amber needs you
+   (a yellow-brown, read apart from the orange), red failed, grey idle.
+   Card colour mix (2 December 2026, night; the owner: "orange and black ... don't use any other"): every page keeps
+   white cards with exactly one orange card and one black card (web/src/tone.css), and the UI uses only the orange,
+   Dealwren's near-black #1D1D1F, white and the warm greys. Status: orange live and needs you, black done, grey idle,
+   failed the deep orange with an x icon. No lavender, blue, green, yellow or red remains.
+     - Page #ECEAE6, card #FFFFFF, inner #F5F3EF, recessed #EEECE8, hairlines #E5E6E3 and #D9D9D6.
+     - Ink #0D0C0A, body #65635F, captions #6B6964 (their #848481 measured 3.12:1 on the page, so one darker step),
+       decorative grey #A4A29E (never text).
+     - Orange #FD6029 for fills and graphics, #F05B26 hover. White on it measures 3.05:1, so a fill carries ink text
+       (6.41:1). Orange text and links use the deeper #C33402 (5.51:1 on white, 4.58:1 on the page).
+   Variable names from earlier themes are kept so nothing breaks (--azure holds the accent, --coral is error red,
+   --amber is needs you). */
+
+@import '@fontsource-variable/host-grotesk/wght.css';
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono';
+
+:root {
+  color-scheme: light;
+
+  /* The palette. Components use the role tokens below; these only build them. */
+  --sl-page: #eceae6; /* the page */
+  --sl-surface: #ffffff; /* cards and panels */
+  --sl-well: #f5f3ef; /* wells inside a card */
+  --sl-recess: #eeece8; /* inactive bars, tracks */
+  --sl-border: #e5e6e3;
+  --sl-border-hi: #d9d9d6;
+  --sl-text: #0d0c0a;
+  --sl-text-2: #6b6964;
+  --sl-text-well: #65635f;
+  --sl-accent: #fd6029; /* the signal: fills, graphics, the hero highlight, the flight */
+  --sl-accent-deep: #c33402; /* orange text and links on white */
+  --sl-accent-hover: #f05b26;
+  --sl-accent-light: #ff8656;
+  --sl-accent-soft: #fde4dc; /* the pill background */
+  --sl-accent-wash: #feede5; /* selected rows, focus halos */
+  --sl-accent-edge: rgb(253 96 41 / 0.42);
+  --sl-navy: #1d1d1f; /* Dealwren's near-black: the black card, the second chart tone, tooltips */
+  --sl-black: #1d1d1f;
+  --sl-black-2: #2b2a28; /* a raised step on the black card (inner wells, tracks) */
+  --sl-lilac: #c9c7c2; /* name kept: the third chart tone is now a mid warm grey (no lavender) */
+  --sl-lilac-light: #eeece8;
+  --sl-green: #1d1d1f; /* name kept: done is black */
+  --sl-green-ink: #0d0c0a;
+  --sl-amber: #fd6029; /* name kept: needs you is the orange */
+}
+
+:root,
+.sx-light,
+.sx-dark {
+  /* Chart colours: the orange for the highlight, black for the second series, then two warm greys (Dealwren's pill bars
+     without its lavender). */
+  --chart-1: var(--sl-accent);
+  --chart-2: var(--sl-navy);
+  --chart-3: var(--sl-lilac);
+  --chart-4: var(--sl-lilac-light);
+  --chart-ghost: var(--sl-recess); /* yesterday's bars: recessed ghosts (the legend says what they are) */
+  --lg-scheme: light;
+
+  /* Solid ramp (names kept), warm off-whites. */
+  --solid-0: #ffffff;
+  --solid-1: #f5f3ef;
+  --solid-2: #eeece8;
+  --solid-3: #e5e6e3;
+  --solid-4: #d9d9d6;
+  --solid-5: #c9c7c2;
+  /* Surface ramp: page, card, raised. */
+  --g-0: #f5f3ef; /* wells inside a card */
+  --g-1: #ffffff; /* the checked toggle knob */
+  --g-2: #ffffff; /* cards and panels */
+  --g-3: #f5f3ef; /* row hover inside a card */
+  --g-4: #ffffff; /* raised: inputs, secondary buttons, chips */
+  --g-5: #f5f3ef; /* raised hover */
+  --glass-blur: none;
+  --glass-blur-float: none;
+  --glass-edge: var(--sl-border);
+  --glass-top: var(--sl-border);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  --glass-float: #ffffff; /* drawers, dialogs, menus, toasts */
+  --glass-cap: #f5f3ef;
+  --ink-rgb: 13 12 10; /* hairlines and quiet tints: warm ink at low opacity */
+  --shade-rgb: 13 12 10; /* shadows: warm ink, never blue */
+
+  /* Ground and ink (names kept) */
+  --bg: var(--sl-page);
+  --ground: var(--sl-page);
+  --bg-2: var(--g-3);
+  --well: var(--g-0);
+  --stage: #f7f6f3;
+  --panel: var(--g-2);
+  --panel-solid: var(--g-2);
+  --panel-hover: var(--g-3);
+  --raised: var(--g-4);
+  --raised-hi: var(--g-5);
+  --rail-bg: var(--sl-page);
+  --panel-blur: none;
+  --ink: var(--sl-text);
+  --ink-2: #65635f; /* body copy one step quieter than titles */
+  --ink-3: var(--sl-text-2); /* meta and captions */
+  --ink-4: #a4a29e; /* disabled and decorative only, never text */
+  --line: var(--sl-border);
+  --line-2: var(--sl-border-hi); /* inputs and controls, a stronger hairline */
+  --card-line: rgb(13 12 10 / 0.06);
+  --hover-tint: rgb(13 12 10 / 0.04);
+  --press-tint: rgb(13 12 10 / 0.07);
+  --dark: #1d1d1f; /* tooltips: Dealwren's dark chip */
+  --on-dark: #ffffff;
+  --on-dark-2: rgb(255 255 255 / 0.74);
+  --scrim: rgb(13 12 10 / 0.28);
+
+  /* Action. The primary button is the bright orange with ink text; hover one step deeper. */
+  --accent: var(--sl-accent);
+  --accent-hi: var(--sl-accent-hover);
+  --accent-ink: var(--sl-accent-deep);
+  --on-accent: #0d0c0a;
+
+  /* The accent (the names --azure and --gold are kept). */
+  --gold: var(--sl-accent);
+  --azure: var(--sl-accent);
+  --azure-hi: var(--sl-accent-hover);
+  --azure-ink: var(--sl-accent-deep);
+  --tint: var(--sl-accent-wash);
+  --focus: var(--sl-accent);
+
+  /* State: orange for live and needs you, black for done, grey for idle; failed is the
+     deep orange on a grey well, always with an x icon and the word, so it reads apart from needs you without a red. */
+  --live: var(--sl-accent);
+  --live-ink: var(--sl-accent-deep);
+  --live-wash: var(--sl-accent-wash);
+  --lamp-idle: #868480; /* 3.73:1 on white, 3.11:1 on the page */
+  --amber: var(--sl-amber);
+  --amber-ink: var(--sl-accent-deep);
+  --amber-wash: var(--sl-accent-wash);
+  --mint: var(--sl-green);
+  --mint-ink: var(--sl-green-ink);
+  --mint-wash: var(--sl-recess);
+  --coral: var(--sl-accent-deep);
+  --coral-ink: var(--sl-accent-deep);
+  --coral-wash: var(--sl-well);
+  --badge-red: var(--sl-accent); /* name kept: the count badge is the orange with ink text */
+  --on-fill: #0d0c0a; /* text on an orange state fill (6.41:1); black fills set white themselves */
+  /* Names kept from the agent-colour era; every one is now a neutral (the owner: no other colours). */
+  --violet: #6b6964;
+  --violet-ink: #0d0c0a;
+  --violet-wash: var(--sl-recess);
+  --magenta: #6b6964;
+  --iris: #6b6964;
+  --iris-ink: #0d0c0a;
+  --iris-wash: var(--sl-recess);
+  --pink-wash: var(--g-3);
+  --knob: #ffffff;
+  --toggle-off: #c9c7c2;
+  /* The agent mark: a light tint of the agent's colour behind its icon in a deep tone. */
+  --mark-mix: #ffffff;
+  --mark-fill: var(--g-3);
+  --mark-icon-base: var(--sl-text);
+  /* Loading: recessed blocks with a faint sweep. */
+  --skel-fill: var(--sl-recess);
+  --skel-sweep: rgb(255 255 255 / 0.7);
+
+  /* Legacy Dashed City names, kept so nothing breaks. Do not use in new code. */
+  --sky-top: var(--g-1);
+  --sky-mid: var(--g-1);
+  --sky-low: var(--g-3);
+  --horizon: var(--g-3);
+  --cloud: var(--g-2);
+  --cloud-shade: var(--g-4);
+  --city-far: var(--ink-4);
+  --city-mid: var(--ink-3);
+  --city-near: var(--ink);
+  --neon-pink: var(--ink);
+  --neon-magenta: var(--magenta);
+  --neon-violet: var(--violet);
+  --window-warm: var(--sl-amber);
+  --window-cool: var(--sl-accent);
+  --sun: var(--sl-amber);
+  --sky-gradient: none;
+  --on-sky: var(--ink);
+  --on-sky-2: var(--ink-2);
+  --sky-chip: transparent;
+  --sky-shadow: none;
+
+  /* Depth: Dealwren's soft drop under every card; floating things carry a deeper one. */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.08), 0 12px 32px -8px rgb(0 0 0 / 0.1);
+  --shadow-2: 0 1px 2px rgb(0 0 0 / 0.08), 0 16px 40px -10px rgb(0 0 0 / 0.14);
+  --shadow-3: 0 2px 6px rgb(0 0 0 / 0.08), 0 28px 64px -20px rgb(0 0 0 / 0.24);
+  --inner-hi: inset 0 0 0 0 transparent;
+  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--focus);
+}
+
+.sx-light,
+.sx-dark {
+  color-scheme: light;
+  color: var(--ink);
+}
+
+:root {
+  /* Type: Geist for display (the hero number, page titles, card titles), Host Grotesk for the interface, Geist Mono for
+     figures, timers, ids and keycaps. Two weights: 400 and 600 (500 only for 12 px labels that need it). */
+  --font-serif: 'Geist Variable', 'Geist', 'Host Grotesk Variable', ui-sans-serif, sans-serif;
+  --font-display: 'Geist Variable', 'Geist', 'Host Grotesk Variable', ui-sans-serif, sans-serif;
+  --font-text: 'Host Grotesk Variable', 'Host Grotesk', ui-sans-serif, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
+  /* Scale (px) on a 1.25 ratio from 14: 12, 14, 17.5, 22, 27, 34, 43, 54, 67, 84, 105. Older names map onto the
+     nearest step. The hero takes the top steps. */
+  --fs-11: 0.75rem;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem; /* 13: meta inside dense rows only */
+  --fs-14: 0.875rem;
+  --fs-15: 0.875rem; /* body: 14 */
+  --fs-17: 1.09375rem; /* 17.5 */
+  --fs-18: 1.09375rem;
+  --fs-20: 1.375rem; /* 22 */
+  --fs-22: 1.375rem;
+  --fs-24: 1.6875rem; /* 27 */
+  --fs-28: 1.6875rem;
+  --fs-32: 2.125rem; /* 34 */
+  --fs-36: 2.125rem;
+  --fs-46: 2.6875rem; /* 43 */
+  --fs-54: 3.375rem;
+  --fs-64: 4.1875rem; /* 67 */
+  --fs-88: 5.25rem; /* 84 */
+  --fs-105: 6.5625rem; /* 105 */
+  --track-title: -0.035em; /* large display text only */
+  --track-serif: -0.03em;
+
+  /* Space on a 4/8 base: 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96 */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.25rem;
+  --s-6: 1.5rem;
+  --s-8: 2rem;
+  --s-10: 2.5rem;
+  --s-12: 3rem;
+  --s-14: 3.5rem;
+  --s-16: 4rem;
+  --s-24: 6rem;
+  --gutter: 16px;
+  --content-max: 100%;
+
+  /* Radius ladder (Dealwren): 6 keycaps, 10 controls, 12 inner tiles and rows, 20 cards and panels, 24 drawers and
+     dialogs, pills fully round. */
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+  --tile-r: 28%;
+
+  /* Motion: one easing curve, no bounce. 150 ms feedback, 200 ms menus, 300 ms entrances. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-fast: 150ms;
+  --t-med: 200ms;
+  --t-slow: 300ms;
+
+  /* Layout */
+  --rail-w: 0px;
+  --topbar-h: 3.5rem;
+  --col-w: 372px;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --gutter: 24px;
+  }
+}
+
+/* The 3840 x 1200 ultrawide at 100%: everything sized in rem grows by an eighth, so nothing reads small. */
+@media (min-width: 2560px) {
+  html {
+    font-size: 112.5%;
+  }
+  :root {
+    --gutter: 32px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html,
+body {
+  /* The off-white ground: the first paint, the overscroll and the page. */
+  background: var(--sl-page);
+}
+
+body {
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: var(--fs-14);
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 0;
+  color: var(--ink);
+}
+
+/* Display moments in the serif: the greeting, drawer titles, big numerals. */
+.serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: var(--track-serif);
+}
+/* Legacy hook from Dashed City: text that sat on the sky now simply reads as ink. */
+.on-sky {
+  color: var(--ink);
+  text-shadow: none;
+}
+
+/* Emphasis inside text is 600 at most (the browser default for strong is 700). */
+strong,
+b {
+  font-weight: 600;
+}
+
+.num,
+.tabular {
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+a {
+  color: var(--azure-ink);
+  text-decoration-color: color-mix(in srgb, var(--azure) 45%, transparent);
+  text-underline-offset: 3px;
+}
+a:hover {
+  text-decoration-color: var(--azure);
+}
+
+::selection {
+  background: var(--sl-accent-soft);
+  color: var(--ink);
+}
+
+/* Focus ring: 2 px in the orange with a 2 px offset, everywhere. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+/* One icon set (lucide) at one stroke. Drawn ticks and chart strokes set their own. */
+svg.lucide {
+  stroke-width: 1.5;
+}
+
+/* Scrollbars: thin and grey */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--ink-rgb) / 0.18) transparent;
+}
+
+/* ---------------------------------------------------------------- panels */
+
+/* "glass" (name kept): a plain card, one surface step up with a hairline. */
+.glass {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-1);
+  isolation: isolate;
+}
+
+.spot {
+  transition: border-color var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.spot:hover {
+  box-shadow: var(--shadow-2);
+  border-color: var(--line-2);
+}
+
+/* "Thinking" shimmer on text while an agent works: a lighter grey passing over grey text (a tone shift inside one
+   neutral, never a hue). */
+.shimmer {
+  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%, var(--ink-3) 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 1.8s linear infinite;
+}
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--amber) 50%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  .shimmer {
+    animation: none !important;
+    background: none !important;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    color: var(--ink-3) !important;
+  }
+}
+
+/* Dashed's own "Reduced" motion setting (Settings > Motion) sets this on <html>. */
+:root[data-motion='reduced'] *,
+:root[data-motion='reduced'] *::before,
+:root[data-motion='reduced'] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+}
+:root[data-motion='reduced'] .shimmer {
+  animation: none !important;
+  background: none !important;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--ink-3) !important;
+}

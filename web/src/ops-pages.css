@@ -1,0 +1,1101 @@
+/* Operations room, inner pages: Requests, Runs, Tasks, Agents, Sessions,
+   Settings, the drawers, the command bar, dialogs, menus, toasts and the boot screen. Loads after ops.css, so at equal
+   specificity these rules win over views.css, suite.css and the page stylesheets.
+   The pattern on every page (rushlark, dealwren): a 34 px display title with one live grey sentence under it, then a
+   lead row with the page's one hero number (display face, the accent, its unit smaller and grey, a comparison line
+   under it) beside two or three smaller figures, then the work itself in dense hairline rows. No boxes inside cards,
+   no tracked capitals, mono for figures, colour only for state. */
+
+/* ---------------------------------------------------------------- page frame */
+
+.vw {
+  --vw-gut: 40px;
+  padding: var(--s-8) var(--vw-gut) var(--s-10);
+}
+.vw > * {
+  max-width: 1760px;
+}
+/* The ultrawide (3840 wide at 112.5 percent rem): the column grows with the screen and the grids take the width. */
+@media (min-width: 2560px) {
+  .vw {
+    --vw-gut: 64px;
+  }
+  .vw > * {
+    max-width: 3200px;
+  }
+}
+
+/* The head: title and one grey sentence on the left, the page's tools on the right, both on the same baseline. */
+.vw .vw-head {
+  align-items: flex-end;
+  gap: var(--s-4) var(--s-8);
+  margin-bottom: var(--s-6);
+}
+.vw .vw-head h1,
+.vw-head h1 {
+  font-family: var(--font-display);
+  font-size: var(--fs-32);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+@media (min-width: 1920px) {
+  .vw .vw-head h1,
+  .vw-head h1 {
+    font-size: var(--fs-32);
+  }
+}
+.vw .vw-sub,
+.vw-sub {
+  max-width: 76ch;
+  margin-top: var(--s-2);
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.vw .vw-tools {
+  gap: var(--s-2);
+}
+
+/* ---------------------------------------------------------------- the lead row and the hero number */
+
+.vw-lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+  margin: 0 0 var(--s-6);
+}
+.vw-hero,
+.vw-stat2 {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-5) var(--s-6);
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-lg);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw-hero__label,
+.vw-stat2__label,
+.vw .rn-card__label,
+.vw .rq-card__label {
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.vw-hero__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2) var(--s-4);
+  min-width: 0;
+}
+/* The hero: the top of the scale in the display face, the signal colour, tabular so it never jumps. */
+.vw .vw-hero__num,
+.vw-hero__num {
+  color: var(--accent-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-64);
+  font-weight: 600;
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vw-hero__num .num__unit {
+  margin-left: 0.3em;
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: var(--fs-17);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.vw-hero__num .num__dim {
+  color: var(--ink-3);
+}
+.vw-hero__delta {
+  display: inline-flex;
+  align-self: center;
+}
+.vw-hero__note,
+.vw-stat2__note,
+.vw .rn-card__sub,
+.vw .rq-card__sub {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.vw-hero__pic {
+  min-width: 0;
+  margin-top: var(--s-2);
+}
+.vw-hero__pic .spark {
+  height: 48px;
+}
+/* The smaller figures beside it: the display face, the ink colour; a state colour only when the number is a state. */
+.vw-stat2__num,
+.vw .rn-card__value,
+.vw .rq-card__value {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-46);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vw-stat2__num .num__unit,
+.vw .rn-card__value .num__unit,
+.vw .rq-card__value .num__unit {
+  margin-left: 0.25em;
+  font-size: var(--fs-14);
+  font-weight: 500;
+}
+.vw-stat2--amber .vw-stat2__num {
+  color: var(--amber);
+}
+.vw-stat2--mint .vw-stat2__num {
+  color: var(--mint-ink);
+}
+.vw-stat2--coral .vw-stat2__num {
+  color: var(--coral-ink);
+}
+.vw-stat2__none,
+.vw .rq-card__none {
+  color: var(--ink-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: -0.02em;
+}
+@container vw (max-width: 1100px) {
+  .vw-lead {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .vw-lead > .vw-hero {
+    grid-column: 1 / -1;
+  }
+}
+@container vw (max-width: 640px) {
+  .vw-lead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Runs and Requests keep their own grids: the hero takes the widest cell. */
+.vw .rn-insight {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+.vw .rq-bento {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--s-3);
+  margin-bottom: var(--s-6);
+}
+.vw .rn-card,
+.vw .rq-card {
+  gap: var(--s-2);
+  padding: var(--s-5) var(--s-6) var(--s-6);
+  border-color: var(--card-line);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw .rn-card--ring {
+  gap: var(--s-4);
+}
+/* The trend lines sit on the foot of their cards, so the three pictures share one baseline. */
+.vw .rn-insight > .rn-card:not(.rn-card--ring) {
+  display: flex;
+  flex-direction: column;
+}
+.vw .rn-insight > .rn-card:not(.rn-card--ring) > .spark,
+.vw .rn-insight > .rn-card--hero > .vw-hero__pic {
+  margin-top: auto;
+  padding-top: var(--s-3);
+}
+.vw .rn-card .spark {
+  height: 48px;
+  margin-top: auto;
+}
+.vw .rn-card:not(.rn-card--hero) .spark {
+  height: 40px;
+}
+/* The hero cells keep the hero size even inside the older card classes. */
+.vw .rn-insight > .rn-card--hero .vw-hero__num,
+.vw .rq-bento > .rq-card--hero .vw-hero__num {
+  color: var(--accent-ink);
+}
+.vw .rq-card--wide .strip {
+  margin-top: auto;
+}
+
+/* ---------------------------------------------------------------- filters, pills and the queue strip */
+
+.vw .vw-filterbar {
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+.vw .vw-select,
+.vw select.select {
+  height: 40px;
+  min-width: 148px;
+  padding-inline: 12px 32px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-14);
+}
+.rq-pills {
+  gap: var(--s-2);
+  margin-bottom: var(--s-4);
+}
+.vw .rq-pill {
+  position: relative;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.rq-pill__n {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small controls keep their look but answer a 44 px target: an invisible frame around them takes the pointer. */
+.vw :is(.rq-pill, .vw-group-toggle, .jobq__chip, .vw-acard__name, .vw-linkbtn),
+.toast__action,
+.segmented button {
+  position: relative;
+}
+.vw :is(.rq-pill, .jobq__chip, .vw-linkbtn)::before,
+.segmented button::before,
+.toast__action::before {
+  content: '';
+  position: absolute;
+  inset: -5px -2px;
+}
+.vw .vw-group-toggle::before {
+  content: '';
+  position: absolute;
+  inset: -14px -6px;
+}
+
+/* ---------------------------------------------------------------- tables: dense two-line rows on hairlines */
+
+.vw .vw-table-panel {
+  padding: var(--s-1) var(--s-2) var(--s-2);
+  border-color: var(--card-line);
+  border-radius: var(--r-lg);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw .vw-table {
+  font-size: var(--fs-14);
+}
+.vw .vw-table th {
+  height: 44px;
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.vw .vw-table td {
+  height: 56px;
+  padding: 6px var(--s-4);
+  border-top: 1px solid var(--line);
+}
+.vw .vw-table tbody tr:hover td {
+  background: var(--g-3);
+}
+.vw .vw-table tbody tr {
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.vw .vw-th-sort {
+  min-height: 44px;
+  margin: 0 -10px;
+  padding: 0 10px;
+  color: inherit;
+  font-family: var(--font-text);
+  font-size: var(--fs-12);
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.vw .vw-th-sort:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.vw .vw-rowlink {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.vw .vw-rowlink:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: rgb(var(--ink-rgb) / 0.3);
+  text-underline-offset: 3px;
+}
+.vw .vw-run-cell__meta,
+.vw .vw-cell-sub {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.vw .vw-run-cell__meta .vw-coral {
+  color: var(--coral-ink);
+}
+
+/* Runs: figures right-aligned in mono, each over a thin bar of its share of the largest on the page. */
+.vw .vw-rt .c-started {
+  width: 168px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.vw .vw-rt .c-duration,
+.vw .vw-rt .c-cost {
+  width: 116px;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.vw .vw-rt th.c-duration,
+.vw .vw-rt th.c-cost {
+  font-family: var(--font-text);
+  font-size: var(--fs-12);
+}
+.vw .vw-rt th.c-duration .vw-th-sort,
+.vw .vw-rt th.c-cost .vw-th-sort {
+  flex-direction: row-reverse;
+}
+.vw .vw-rt .c-status {
+  width: 132px;
+}
+.vw .vw-rt .c-go {
+  width: 40px;
+}
+.vw-meter {
+  display: inline-grid;
+  justify-items: end;
+  gap: 5px;
+  width: 100%;
+  max-width: 96px;
+  vertical-align: middle;
+}
+.vw-meter__val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vw-meter__bar {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(var(--ink-rgb) / 0.07);
+}
+.vw-meter__bar > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgb(var(--ink-rgb) / 0.42);
+  transform: scaleX(var(--m, 0));
+  transform-origin: right center;
+  transition: transform var(--t-slow) var(--ease-out);
+}
+.vw-meter--coral .vw-meter__bar > span {
+  background: var(--coral);
+}
+tr:hover .vw-meter__bar > span {
+  background: rgb(var(--ink-rgb) / 0.6);
+}
+.vw .vw-muted {
+  color: var(--ink-3);
+}
+.vw .vw-rt td.c-cost .vw-muted {
+  font-family: var(--font-text);
+  font-size: var(--fs-12);
+}
+.vw .vw-go {
+  color: var(--ink-3);
+  transition:
+    color var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+.vw tr:hover .vw-go {
+  color: var(--ink);
+  transform: translateX(2px);
+}
+.vw .vw-group-toggle {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.vw .vw-tt__foot {
+  padding-top: var(--s-2);
+}
+
+/* Row focus from J and K: the 2 px accent ring, inset so it never clips. */
+.vw .vw-rt tr[data-kn-row]:focus-visible,
+.vw .vw-tt tr[data-kn-row]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+/* Status badges: quiet tags, the state colour on its own wash, 12 px, never tracked capitals. */
+.vw-badge {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--r-xs);
+  font-family: var(--font-text);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------------------------------------------------------------- Requests rows */
+
+.vw .rq-list {
+  padding: var(--s-1) var(--s-2);
+  border-color: var(--card-line);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw .rq-item,
+.vw .rq-item:hover {
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  box-shadow: none;
+}
+.vw .rq-item + .rq-item {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.vw .rq-item.is-selected {
+  background: var(--tint);
+}
+.vw .rq-item.is-selected .rq-row:hover {
+  background: transparent;
+}
+.vw .rq-row {
+  min-height: 56px;
+  padding: 6px var(--s-4);
+  border-radius: var(--r-md);
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.vw .rq-row:hover {
+  background: var(--g-3);
+}
+.vw .rq-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.vw .rq-row__title {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.vw .rq-row__ref,
+.vw .rq-row__time {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.vw .rq-row__time {
+  text-align: right;
+}
+.vw .rq-row__who,
+.vw .rq-row__urgency {
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.vw .rq-row__urgency.is-blocking {
+  color: var(--amber-ink);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- Agents: denser tiles, the grid takes the width */
+
+.vw .vw-agrid {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--s-3);
+}
+.vw .vw-acard {
+  gap: var(--s-4);
+  padding: var(--s-5);
+  border-color: var(--card-line);
+  border-radius: var(--r-lg);
+  background: var(--g-2);
+  box-shadow: none;
+  cursor: pointer;
+}
+.vw .vw-acard__name {
+  font-family: var(--font-display);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.vw .vw-acard__brief {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.vw .vw-acard__model {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.vw .vw-acard__spec {
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+}
+.vw .vw-acard__spec dt {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.vw .vw-acard__spec dd {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-17);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.vw .vw-acard__spec dd .num__unit {
+  font-size: var(--fs-12);
+}
+.vw .vw-acard__none {
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: var(--fs-13);
+  font-weight: 400;
+}
+.vw .vw-acard:focus-visible,
+.vw .vw-acard[data-kn-row]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--sl-page), 0 0 0 4px var(--accent);
+}
+@media (min-width: 2560px) {
+  .vw .vw-agrid {
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  }
+}
+
+/* ---------------------------------------------------------------- Tasks: the board on the well, cards a step up */
+
+.vw .vw-board > .vw-col {
+  border-color: var(--card-line);
+  background: var(--g-0);
+}
+.vw .vw-col__name {
+  font-family: var(--font-text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.vw .vw-board .vw-task {
+  border-color: var(--card-line);
+  border-radius: var(--r-md);
+  background: var(--g-2);
+}
+.vw .vw-board .vw-task:hover {
+  background: var(--g-3);
+  border-color: var(--sl-border-hi);
+}
+.vw .vw-board .vw-task__title {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.vw .vw-task.is-picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* ---------------------------------------------------------------- Sessions and Settings panels */
+
+.vw .vw-panel {
+  border-color: var(--card-line);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw .vw-panel__title {
+  font-family: var(--font-display);
+  font-size: var(--fs-17);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.vw .vw-panel__count {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+/* A page note sits left with the page, not centred in the middle of the screen. */
+.vw .vw-notice {
+  justify-content: flex-start;
+  margin-bottom: var(--s-5);
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.vw.vw > .vw-notice {
+  width: 100%;
+}
+.vw .vw-notice > svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+.vw .vw-split {
+  gap: var(--s-3);
+}
+.vw .vw-stack {
+  gap: var(--s-3);
+}
+/* The ultrawide: a third column for the side panels on Sessions, so nothing stretches into a long band. */
+@media (min-width: 2560px) {
+  .vw .vw-split {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+/* The ultrawide, Runs and Requests: the figures move to a right-hand column beside the table (a bento, as on
+   rushlark), so the table keeps a readable width and the screen is used side to side instead of stretched. */
+@media (min-width: 2560px) {
+  .vw.vw-runs,
+  .vw.vw-requests {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(480px, 0.3fr);
+    grid-auto-rows: auto;
+    align-content: start;
+    column-gap: var(--s-6);
+    padding-inline: max(var(--vw-gut), calc((100% - 3200px) / 2));
+  }
+  .vw.vw-runs > *,
+  .vw.vw-requests > * {
+    grid-column: 1;
+    max-width: none;
+    margin-inline: 0;
+  }
+  .vw.vw-runs > .vw-head,
+  .vw.vw-requests > .vw-head {
+    grid-column: 1 / -1;
+  }
+  .vw.vw-runs > .rn-insight,
+  .vw.vw-requests > .rq-bento {
+    grid-column: 2;
+    grid-row: 2 / span 3;
+    align-self: start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vw.vw-requests > .rq-bento .rq-card--wide {
+    grid-column: auto;
+  }
+}
+
+/* Empty panels: a calm sentence centred in the card tone, the icon on a raised tile. */
+.vw .vw-empty-panel {
+  border-color: var(--card-line);
+  background: var(--g-2);
+}
+.empty__icon {
+  background: var(--g-4);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
+}
+.empty__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+/* Banners: a hairline card with the state colour on the icon only. */
+.vw .vw-banner {
+  border: 1px solid var(--line-2);
+  background: var(--g-2);
+  box-shadow: none;
+}
+.vw .vw-banner--coral {
+  border-color: color-mix(in srgb, var(--coral) 40%, transparent);
+}
+
+/* ---------------------------------------------------------------- focus, hover and press: one language */
+
+.vw :focus-visible,
+.drawer :focus-visible,
+.modal :focus-visible,
+.cmd :focus-visible,
+.toast :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.vw .input:focus-visible,
+.vw .select:focus-visible,
+.vw select:focus-visible,
+.cmd__input:focus-visible,
+.drawer .input:focus-visible,
+.drawer .textarea:focus-visible,
+.modal .input:focus-visible,
+.modal .textarea:focus-visible {
+  outline: none;
+}
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn:disabled,
+.icon-btn:disabled {
+  opacity: 0.5;
+}
+.btn,
+.icon-btn {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out),
+    opacity var(--t-fast) var(--ease-out);
+}
+.vw .btn {
+  height: 44px;
+  border-radius: var(--r-sm);
+}
+.vw .btn--sm {
+  height: 36px;
+}
+
+/* ---------------------------------------------------------------- floating surfaces */
+
+/* Drawers, dialogs, the command bar, menus and toasts: white, one hairline, one deep soft drop. */
+.drawer,
+.modal,
+.cmd,
+.toast,
+.vw-pop,
+.mc-pop,
+.bulk {
+  background: var(--glass-float);
+  border: 1px solid var(--line-2);
+  box-shadow:
+    0 0 0 0 transparent inset,
+    0 28px 64px -20px rgb(0 0 0 / 0.24),
+    0 2px 6px rgb(0 0 0 / 0.08);
+  backdrop-filter: none;
+}
+.drawer {
+  border-radius: var(--r-xl);
+}
+.modal {
+  border-radius: var(--r-xl);
+}
+.drawer__head {
+  border-bottom: 1px solid var(--line);
+}
+.drawer .dtitle__name,
+.vw-mhead__text h2,
+.vw-review__name {
+  font-family: var(--font-display);
+  font-size: var(--fs-22);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.drawer__foot,
+.drawer__footer {
+  border-top: 1px solid var(--line);
+  background: var(--glass-float);
+}
+/* Inside a floating surface the raised step is one tone higher, so controls still read as controls. */
+.drawer .btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost),
+.modal .btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost) {
+  --b-bg: var(--g-5);
+  --b-line: var(--line-2);
+}
+.drawer .btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost):hover,
+.modal .btn:not(.btn--primary, .btn--accent, .btn--mint, .btn--ghost):hover {
+  --b-bg: var(--sl-recess);
+}
+.drawer .input,
+.drawer .textarea,
+.modal .input,
+.modal .textarea,
+.modal .select {
+  background: var(--g-0);
+}
+
+/* The command bar. */
+.cmd {
+  border-radius: var(--r-xl);
+  overflow: hidden;
+}
+.cmd__input-row {
+  border-bottom: 1px solid var(--line);
+}
+.cmd__input {
+  font-family: var(--font-text);
+  font-size: var(--fs-17);
+}
+.cmd__search {
+  color: var(--accent-ink);
+}
+.cmd__list [role='option'] {
+  min-height: 44px;
+  border-radius: var(--r-md);
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.cmd__opt-bg {
+  border-radius: var(--r-md);
+  background: var(--g-5);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.cmd__opt-hint {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.cmd__opt-icon {
+  border-radius: var(--r-sm);
+}
+.cmd__foot {
+  border-top: 1px solid var(--line);
+  background: var(--g-3);
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+/* Toasts: the floating tone, the level on the icon and the draining line only, a clear Undo. */
+.toast {
+  border-radius: var(--r-md);
+  color: var(--ink);
+}
+.toast__text {
+  color: var(--ink);
+  font-size: var(--fs-14);
+}
+.toast__action {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--g-5);
+  color: var(--ink);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out);
+}
+.toast__action:hover {
+  background: var(--sl-recess);
+  border-color: rgb(var(--ink-rgb) / 0.22);
+}
+.toast__bar {
+  background: var(--edge, var(--ink-3));
+  opacity: 0.7;
+}
+
+/* Tooltips and popovers. */
+.vw-pop,
+.mc-pop {
+  border-radius: var(--r-md);
+}
+.vw-pop [role='menuitem'],
+.vw-pop [role='option'],
+.mc-pop [role='menuitem'] {
+  min-height: 40px;
+  border-radius: var(--r-sm);
+}
+
+/* ---------------------------------------------------------------- loading: skeletons and a shimmer line, never a spinner */
+
+/* The working indicator becomes a thin line with the signal sweeping across it (it sits where a spinner sat: buttons,
+   rows, panels). Transform only; reduced motion keeps it still (loading.css). */
+:root .spinner {
+  width: 28px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgb(var(--ink-rgb) / 0.14);
+}
+:root .spinner::after {
+  width: 10px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: ops-shimmer 1.1s var(--ease-in-out) infinite;
+}
+.btn--primary .spinner::after,
+.btn--accent .spinner::after {
+  background: var(--on-accent);
+}
+@keyframes ops-shimmer {
+  from {
+    transform: translateX(-10px);
+  }
+  to {
+    transform: translateX(28px);
+  }
+}
+.vw-skel,
+.skel {
+  background: var(--skel-fill);
+}
+
+/* Settings > Work days: keycap-like controls on the radius ladder (10), raised when off, the signal when on (the
+   accent marks selection). Before this they were caught by the card rule and lost their fill, so the chosen days read
+   as dark text on the panel. */
+.vw-days-pick {
+  gap: 6px;
+}
+.vw-day {
+  width: 44px;
+  height: 40px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--g-4);
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.vw-day:hover {
+  background: var(--g-5);
+  color: var(--ink);
+}
+.vw-day[aria-pressed='true'] {
+  border-color: var(--sl-accent);
+  background: var(--sl-accent);
+  color: var(--on-accent);
+}
+.vw-day[aria-pressed='true']:hover {
+  background: var(--sl-accent-hover);
+}
+.vw-day:focus-visible {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 2px;
+}
+
+/* Settings reads as label then control on one row, so the row is held to a width the eye can cross: on the ultrawide
+   the switches sat 2,800 px from their labels. */
+.vw.vw-settings > * {
+  max-width: 1200px;
+}
+@media (min-width: 2560px) {
+  .vw.vw-settings > * {
+    max-width: 1440px;
+  }
+}
+
+/* ---------------------------------------------------------------- Tasks board: roomy, and it scrolls sideways inside itself */
+
+/* The owner found the seven columns cramped (2 December 2026). Each column is 340 px (360 on the ultrawide); the lane
+   scrolls sideways inside itself with a snap per column, never the page. A column's head stays put while its cards
+   scroll under it. Empty columns and a folded Completed stay slim but still take a dropped card. */
+.vw .vw-board {
+  gap: 16px;
+  padding: 4px 4px 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 4px;
+}
+.vw .vw-board:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r-lg);
+}
+.vw .vw-board > .vw-col {
+  flex: 0 0 340px;
+  width: 340px;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-lg);
+  background: var(--sl-well);
+  scroll-snap-align: start;
+}
+.vw .vw-board > .vw-col > .vw-col__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  min-height: 52px;
+  margin: 0;
+  padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #ffffff;
+}
+.vw .vw-board .vw-col__name {
+  font-size: var(--fs-14);
+}
+.vw .vw-board .vw-col__body {
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+}
+.vw .vw-board .vw-task {
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+.vw .vw-board > .vw-col--empty,
+.vw .vw-board > .vw-col--collapsed {
+  flex: 0 0 236px;
+  width: 236px;
+  align-self: flex-start;
+}
+.vw .vw-board > .vw-col--empty.vw-col--over {
+  flex-basis: 340px;
+  width: 340px;
+}
+.vw .vw-board > .vw-col--collapsed .vw-col__toggle {
+  min-height: 52px;
+  padding: 0 14px 0 16px;
+  background: #ffffff;
+}
+@media (min-width: 2560px) {
+  .vw .vw-board > .vw-col {
+    flex-basis: 360px;
+    width: 360px;
+  }
+}
+
+/* The List view: grouped by status, each group under a quiet header row. */
+.vw-tt__grouprow th {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--sl-well);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-align: left;
+}
+.vw-tt__grouprow .vw-dot {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.vw-tt__groupn {
+  margin-left: 8px;
+  color: var(--ink-3);
+  font-weight: 500;
+}

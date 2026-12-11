@@ -1,0 +1,496 @@
+/* The Today strip on Home: three white
+   tiles in Dealwren's bento, 20 px corners and its soft drop, a quiet label, one big figure that rolls like an
+   odometer, and a line of detail. The agent time figure is the bright orange while a turn is working (large text, so
+   3.05:1 on white is enough); the rest is ink. The limit bars fill orange, amber near the limit, red at it. */
+
+.td {
+  grid-area: today;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: var(--gap, 16px);
+  min-width: 0;
+}
+.td-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 22px 18px;
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-lg);
+  background: var(--g-2);
+  box-shadow: var(--shadow-1);
+}
+.td-tile__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.td-tile__label svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-2);
+}
+.td-tile__hint {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+.td-tile__big {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(36px, 2.9vw, 56px);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+.td-tile__big .num {
+  font-family: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+.td-tile__big.is-live {
+  color: var(--accent);
+}
+.td-tile__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.td-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.td-live__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--sl-accent-soft);
+  animation: td-breathe 2.4s var(--ease-out) infinite;
+}
+@keyframes td-breathe {
+  50% {
+    box-shadow: 0 0 0 5px var(--sl-accent-wash);
+  }
+}
+.td-link {
+  position: relative;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--sl-accent-edge);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.td-link::after {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+.td-link:disabled {
+  color: var(--ink-3);
+  text-decoration: none;
+  cursor: default;
+}
+.td-split > span {
+  white-space: nowrap;
+}
+.td-split__k {
+  color: var(--ink-3);
+}
+.td-split .mono {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* By agent: a small card under the tile. */
+.td-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(420px, 92vw);
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: #ffffff;
+  box-shadow: var(--shadow-3);
+}
+.td-pop__head {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+.td-pop__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.td-pop__row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 8rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.td-pop__name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.td-pop__bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sl-recess);
+}
+.td-pop__bar > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left center;
+}
+.td-pop__val {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.td-pop__note {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+/* The Claude plan limits: one bar per window. */
+.td-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+.td-limit {
+  display: grid;
+  gap: 5px;
+}
+.td-limit__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.td-limit__name {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.td-limit__pct {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+  font-variant-numeric: tabular-nums;
+}
+.td-limit__bar {
+  position: relative;
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sl-recess);
+}
+.td-limit__bar > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--t-slow) var(--ease-out);
+}
+.td-limit__bar.is-unknown {
+  background: repeating-linear-gradient(135deg, var(--sl-recess) 0 6px, var(--sl-well) 6px 12px);
+}
+.td-limit.is-near .td-limit__bar > span {
+  background: var(--amber);
+}
+.td-limit.is-near .td-limit__pct,
+.td-limit.is-near .td-limit__text {
+  color: var(--amber-ink);
+}
+.td-limit.is-at .td-limit__bar > span {
+  background: var(--coral);
+}
+.td-limit.is-at .td-limit__pct,
+.td-limit.is-at .td-limit__text {
+  color: var(--coral-ink);
+}
+.td-limit__text {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.td-limit__age {
+  color: var(--ink-3);
+}
+
+/* The refresh button beside "Updated 2 min ago": a quiet round icon button, the icon turns while asking. */
+.td-refresh {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -6px -8px -6px 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: background var(--t-fast, 120ms) var(--ease-out);
+}
+.td-refresh::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.td-refresh:hover:not(:disabled) {
+  background: var(--sl-recess);
+  color: var(--ink);
+}
+.td-refresh:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.td-refresh:disabled {
+  color: var(--ink-3);
+  cursor: default;
+}
+.td-tile__label .td-refresh svg {
+  width: 15px;
+  height: 15px;
+  color: inherit;
+}
+.td-refresh.is-spinning svg {
+  animation: td-spin 0.9s linear infinite;
+}
+@keyframes td-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Per-model weekly windows: one compact line each, under the two main bars. */
+.td-minis {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--card-line);
+  list-style: none;
+}
+.td-mini {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 3.2rem;
+  align-items: center;
+  gap: 10px;
+}
+.td-mini__name {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.td-mini__bar {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sl-recess);
+}
+.td-mini__bar > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform var(--t-slow) var(--ease-out);
+}
+.td-mini.is-near .td-mini__bar > span {
+  background: var(--amber);
+}
+.td-mini.is-at .td-mini__bar > span {
+  background: var(--coral);
+}
+.td-mini__pct {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.td-mini.is-near .td-mini__pct {
+  color: var(--amber-ink);
+}
+.td-mini.is-at .td-mini__pct {
+  color: var(--coral-ink);
+}
+.td-limit__note {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+}
+/* On the phone (web/src/phone): 15 px text and a 44 px target, like the rest of the phone layout. */
+.hm--phone .td-refresh {
+  width: 44px;
+  height: 44px;
+  margin: -12px -12px -12px 0;
+}
+.hm--phone .td-limit__note,
+.hm--phone .td-mini__name,
+.hm--phone .td-mini__pct {
+  font-size: 15px;
+}
+.hm--phone .td-mini {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 5rem) 3.4rem;
+}
+
+@media (max-width: 1179.98px) {
+  .td {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .td-tile--limits {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 2400px) {
+  .td-tile {
+    padding: 20px 28px;
+  }
+  .td-limits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 28px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .td-live__dot,
+  .td-refresh.is-spinning svg {
+    animation: none;
+  }
+}
+
+/* The lower half of the orange and black tiles (2026-12-03, "too much unused space"): the top three agents for that
+   figure, a bar each, pinned to the tile's foot; and on the token tile a split bar of cache, input and output. */
+.td-lead {
+  display: grid;
+  gap: 8px;
+  margin: auto 0 0;
+  padding: 10px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.td-lead--empty {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.td-lead__row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 9rem) minmax(0, 1fr) 4.4rem;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-13);
+}
+.td-lead__name {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.td-lead__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--chart-ghost, var(--line));
+}
+.td-lead__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink);
+  transform-origin: left center;
+}
+.tone-black .td-lead__bar > span {
+  background: var(--coral);
+}
+.td-lead__val {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.td-mix {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+  margin-top: 4px;
+}
+.td-mix__seg {
+  min-width: 4px;
+  border-radius: 999px;
+  background: var(--ink-4);
+}
+.td-mix__seg.is-in {
+  background: var(--ink);
+}
+.td-mix__seg.is-out {
+  background: var(--coral);
+}
+/* The split line doubles as the bar's key: a dot in each segment's colour. */
+.td-split__k:is(.is-in, .is-out, .is-cache)::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ink-4);
+  vertical-align: 1px;
+}
+.td-split__k.is-in::before {
+  background: var(--ink);
+}
+.td-split__k.is-out::before {
+  background: var(--coral);
+}
+@media (min-width: 2400px) {
+  .td-lead__row {
+    grid-template-columns: 22px minmax(0, 11rem) minmax(0, 1fr) 4.8rem;
+  }
+}

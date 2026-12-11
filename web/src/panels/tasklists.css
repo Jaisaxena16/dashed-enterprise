@@ -1,0 +1,249 @@
+/* Settings: Task lists and Notion. Tokens only. */
+.tl-note {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.tl-groups {
+  display: grid;
+  gap: var(--s-6);
+}
+.tl-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.tl-group__head h3,
+.tl-mapping h3,
+.tl-roles h3 {
+  margin: 0;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: var(--fs-17);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.tl-group__count {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.tl-group__lead {
+  margin: 2px 0 var(--s-3);
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+.tl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+/* One clean line per value: the name edits in place, with hairlines between rows. */
+.tl-row {
+  overflow: hidden;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.tl-row__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 52px;
+}
+.tl-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.tl-row__name {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--s-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-15, var(--fs-14));
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.tl-row__name:hover:not(:disabled) {
+  background: var(--well);
+}
+.tl-row__name:focus,
+.tl-row__name:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--well);
+  box-shadow: 0 0 0 3px var(--sl-accent-wash);
+}
+.tl-row__name:disabled {
+  color: var(--ink-2);
+}
+.tl-row__role {
+  flex: 0 1 190px;
+  min-width: 150px;
+}
+.tl-row__use {
+  flex: none;
+  min-width: 64px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-align: right;
+}
+.tl-row__order {
+  display: inline-flex;
+  gap: 2px;
+}
+.tl-move {
+  overflow: hidden;
+  padding: 0 var(--s-3);
+  background: var(--well);
+}
+.tl-move p {
+  margin: var(--s-3) 0 var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.tl-move__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  padding-bottom: var(--s-3);
+}
+.tl-move__row label {
+  font-family: var(--font-display, var(--font-sans));
+  font-size: var(--fs-13);
+  color: var(--ink-2);
+}
+.tl-move__row .sel {
+  width: auto;
+  min-width: 180px;
+}
+.tl-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+.tl-add .input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.tl-empty,
+.tl-error {
+  margin: var(--s-2) 0 0;
+  font-size: var(--fs-14);
+}
+.tl-empty {
+  color: var(--ink-3);
+}
+.tl-error {
+  color: var(--coral-ink);
+}
+
+/* Notion */
+.tl-quiet {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+}
+.tl-quiet__text strong {
+  font-weight: 600;
+}
+.tl-quiet__text p {
+  margin: 2px 0 0;
+  max-width: 70ch;
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+.tl-notion {
+  display: grid;
+  gap: var(--s-2);
+}
+.tl-notion__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.tl-notion__name {
+  font-size: var(--fs-17);
+  font-weight: 600;
+}
+.tl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+.tl-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.tl-pick,
+.tl-map {
+  margin-top: var(--s-3);
+  padding: var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--well);
+}
+.tl-mapping__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--s-5);
+}
+.tl-roles {
+  margin-top: var(--s-4);
+}
+.tl-roles__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.tl-roles__row .sel {
+  width: 220px;
+  max-width: 55%;
+}
+@media (max-width: 760px) {
+  .tl-mapping__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tl-row__line {
+    flex-wrap: wrap;
+  }
+  .tl-row__name {
+    flex-basis: 100%;
+  }
+  .tl-row__role {
+    flex: 1 1 160px;
+  }
+}
+
+.tl-warn {
+  margin: 0 0 var(--s-4);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--well);
+  color: var(--coral-ink);
+  font-size: var(--fs-14);
+}

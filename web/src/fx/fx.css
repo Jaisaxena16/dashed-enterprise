@@ -1,0 +1,32 @@
+/* The 2D effect layer (FxLayer.tsx): one fixed full-viewport layer above the whole app.
+   It never takes a click, a key or a touch: pointer-events is off for the layer and everything in it. */
+.fx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.fx-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Visually hidden, still read aloud by screen readers. */
+.fx-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

@@ -1,0 +1,12 @@
+worker.glb
+==========
+
+The worker figure on the Dashed floor is the mannequin and a selection of its animations from the
+"Universal Animation Library [Standard]" by Quaternius (https://quaternius.com).
+
+License: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Clips kept: Idle_Loop, Idle_Talking_Loop, Walk_Loop, Walk_Formal_Loop, Sitting_Enter, Sitting_Idle_Loop, Sitting_Talking_Loop, Sitting_Exit, Interact, PickUp_Table.
+Built by scripts/build-models.mjs (resampled, pruned, deduplicated and quantized with gltf-transform).
+Thank you, Quaternius.

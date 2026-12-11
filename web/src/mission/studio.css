@@ -1,0 +1,812 @@
+/* The studio: Home's figures. The 3D canvas fills the studio behind everything; each
+   figure's cell is laid over it at the same place (mission/figure.ts studioLayout): a transparent button over the
+   figure, a bubble over the head, the name with its state lamp and one line below. No boxes around figures: the
+   figures stand on a light stage: a soft warm floor band under each row and a gentle contact shadow. One accent (the
+   bright orange) marks live work; amber needs you, green finished, red stopped, grey free. */
+
+.st-wall {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ---------------------------------------------------------------- the head: narration, flow, sound */
+
+.st-head {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 40px;
+  padding: 0 2px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.st-head .narr {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.st-head .narr__who {
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.st-head .narr__line {
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.st-flow {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 18px;
+  margin: 0;
+}
+.st-flow__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0;
+}
+.st-flow__item dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.st-flow__item dt::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp-idle);
+}
+.st-flow__item.is-live.has-some dt::before {
+  background: var(--accent);
+}
+.st-flow__item.is-needs.has-some dt::before {
+  background: var(--amber);
+}
+.st-flow__item.is-done.has-some dt::before {
+  background: var(--mint);
+}
+.st-flow__item dd {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-14);
+  font-variant-numeric: tabular-nums;
+}
+.st-flow__item.is-needs.has-some dd {
+  color: var(--amber-ink);
+}
+.st-sound {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.st-sound::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.st-sound:hover {
+  background: var(--hover-tint);
+  color: var(--ink);
+}
+.st-sound svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------------------------------------------------------------- the stage */
+
+.st {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+/* A soft floor under each row: a faint lit band the figures stand on, so a row reads as one stage. */
+.st-floor {
+  position: absolute;
+  left: 2%;
+  right: 2%;
+  z-index: -1;
+  translate: 0 -50%;
+  background: radial-gradient(50% 50% at 50% 50%, rgb(var(--ink-rgb) / 0.06), rgb(var(--ink-rgb) / 0.025) 55%, transparent 100%);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.st > div:first-child:not(.st-cell),
+.st-canvas {
+  position: absolute !important;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.st-cell {
+  position: absolute;
+  z-index: 1;
+}
+.st-fig {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.st-fig:hover,
+.st-cell.is-hot .st-fig {
+  background: radial-gradient(closest-side at 50% 62%, rgb(var(--ink-rgb) / 0.05), transparent);
+}
+.st-fig:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.st-cell.is-drop .st-fig {
+  background: radial-gradient(closest-side at 50% 62%, var(--sl-accent-wash), transparent);
+  box-shadow: inset 0 0 0 1px var(--sl-accent-edge);
+}
+.st-fig__head {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+/* A short accent ring when the narration points at a figure. */
+.st-lit {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  margin: -60px 0 0 -60px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: st-lit 1.6s var(--ease-out) both;
+}
+@keyframes st-lit {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- bubbles over the head */
+
+.st-bubble {
+  position: absolute;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.st-bubble--needs,
+.st-bubble--done,
+.st-bubble--failed {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+.st-bubble svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 3;
+}
+.st-bubble--needs {
+  background: var(--amber);
+}
+/* The amber lamp breathes once every 2.4 s, never faster. */
+.st-bubble--needs::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--amber);
+  border-radius: 50%;
+  animation: st-ask 2.4s var(--ease-out) infinite;
+}
+.st-bubble--needs.is-still::after {
+  animation: none;
+  opacity: 0;
+}
+@keyframes st-ask {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  70%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.st-bubble--done {
+  background: var(--mint);
+}
+.st-bubble--failed {
+  background: var(--coral);
+  color: #ffffff;
+}
+.st-bubble--brief {
+  translate: -50% -100%;
+  max-width: 240px;
+  padding: 5px 10px;
+  overflow: hidden;
+  border: 1px solid var(--sl-accent-edge);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-2);
+}
+
+/* ---------------------------------------------------------------- the caption: name, lamp, line */
+
+.st-cap {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-top: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+.st-cap > * {
+  max-width: 100%;
+}
+.st-cap__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.st-cap__text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-lamp {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lamp-idle);
+}
+/* Each lit lamp carries a thin rim in its own deep tone, so it holds 3:1 on white and on the warm stage alike. */
+.st-lamp.is-working {
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--accent-ink), 0 0 0 4px var(--sl-accent-wash);
+}
+.st-lamp.is-needs {
+  background: var(--amber);
+  box-shadow: 0 0 0 1.5px var(--amber-ink), 0 0 0 4px var(--amber-wash);
+}
+.st-lamp.is-done {
+  background: var(--mint);
+}
+.st-lamp.is-failed {
+  background: var(--coral);
+}
+.st-cap__line {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.35;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-cap__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.st-cap__clock {
+  flex: none;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.st-cell.is-working .st-cap__clock {
+  color: var(--accent-ink);
+}
+.st-cap__line.is-live {
+  color: var(--ink-2);
+}
+.st-cell.is-needs .st-cap__line {
+  color: var(--amber-ink);
+}
+.st-cell.is-finished .st-cap__line {
+  color: var(--mint-ink);
+}
+.st-cell.is-failed .st-cap__line {
+  color: var(--coral-ink);
+}
+.st-cap__queue {
+  position: relative;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  line-height: 20px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.st-cap__queue::after {
+  content: '';
+  position: absolute;
+  inset: -10px -4px;
+}
+.st-cap__queue:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------------------------------------------------------------- the tooltip */
+
+.st-tip {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: #ffffff;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  box-shadow: var(--shadow-3);
+  pointer-events: none;
+}
+.st-tip__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.st-tip__name {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.st-tip__state {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+.st-tip__state.is-working {
+  color: var(--accent-ink);
+}
+.st-tip__state.is-needs {
+  color: var(--amber-ink);
+}
+.st-tip__state.is-done {
+  color: var(--mint-ink);
+}
+.st-tip__state.is-failed {
+  color: var(--coral-ink);
+}
+.st-tip__title {
+  color: var(--ink);
+  font-weight: 500;
+}
+.st-tip__step {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.st-tip__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ink-3);
+}
+.st-tip__row .mono {
+  color: var(--ink);
+  font-family: var(--font-mono);
+}
+.st-tip__last {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.st-tip__label {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.st-tip__hint {
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+
+/* ---------------------------------------------------------------- the 2D figure (no WebGL) */
+
+.st-fig__flat {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+/* Sized like the 3D figure: wide, its feet near the foot of the stage. */
+.st-flat {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.st-flat * {
+  transform-box: fill-box;
+}
+.st-flat__shadow {
+  fill: rgb(13 12 10 / 0.14);
+}
+.st-flat__clay {
+  fill: var(--clay);
+}
+.st-flat__ac {
+  fill: var(--ac);
+}
+.st-flat__frame {
+  fill: none;
+  stroke: var(--ac);
+  stroke-width: 0.4;
+}
+.st-flat__spark {
+  fill: #f7f6f3;
+}
+.st-flat__fig,
+.st-flat__body,
+.st-flat__laptop {
+  transform-origin: 50% 100%;
+  transition:
+    transform 0.4s var(--ease-out),
+    opacity 0.3s var(--ease-out),
+    filter 0.4s var(--ease-out);
+}
+.st-flat__eyes {
+  transform-origin: 50% 50%;
+  animation: st-blink 5.2s steps(1) infinite;
+}
+@keyframes st-blink {
+  0%,
+  96% {
+    transform: none;
+  }
+  97% {
+    transform: scaleY(0.2);
+  }
+}
+.st-flat__arm {
+  transition: transform 0.4s var(--ease-out);
+}
+.st-flat__arm--l {
+  transform-origin: 100% 50%;
+}
+.st-flat__arm--r {
+  transform-origin: 0% 50%;
+}
+.st-flat__laptop {
+  opacity: 0;
+  transform: translateY(0.6px) scale(0.6);
+}
+.st-flat__screen {
+  fill: color-mix(in srgb, var(--ac) 45%, #5c5a57);
+}
+.st-flat__dots {
+  fill: var(--ac);
+  opacity: 0;
+}
+
+/* Free: sitting still with a slow bob, no laptop. */
+.st-flat.is-idle .st-flat__body {
+  animation: st-bob 3.6s ease-in-out infinite;
+}
+@keyframes st-bob {
+  50% {
+    transform: translateY(-0.12px);
+  }
+}
+/* Working: the only state with the laptop out, its screen in the agent's colour; arms tapping, thinking dots. */
+.st-flat.is-working .st-flat__laptop {
+  opacity: 1;
+  transform: none;
+}
+.st-flat.is-working .st-flat__dots {
+  opacity: 1;
+}
+.st-flat.is-working .st-flat__dots rect {
+  animation: st-dot 1.4s steps(2) infinite;
+}
+.st-flat.is-working .st-flat__dots rect:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.st-flat.is-working .st-flat__dots rect:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes st-dot {
+  50% {
+    translate: 0 -0.4px;
+  }
+}
+.st-flat.is-working .st-flat__arm--l {
+  animation: st-tap 0.42s steps(2) infinite;
+}
+.st-flat.is-working .st-flat__arm--r {
+  animation: st-tap 0.42s steps(2) infinite 0.21s;
+}
+@keyframes st-tap {
+  50% {
+    translate: 0 0.35px;
+  }
+}
+.st-flat.is-needs .st-flat__fig {
+  transform: translateY(-0.4px);
+}
+.st-flat.is-needs .st-flat__arm--r {
+  transform: rotate(-55deg);
+}
+.st-flat.is-finished .st-flat__fig {
+  animation: st-hop 0.5s var(--ease-out) 2;
+}
+.st-flat.is-finished .st-flat__arm--l {
+  transform: rotate(50deg);
+}
+.st-flat.is-finished .st-flat__arm--r {
+  transform: rotate(-50deg);
+}
+@keyframes st-hop {
+  50% {
+    transform: translateY(-1.2px);
+  }
+}
+/* Stopped: a small slump, greyed, eyes half shut; the face stays in view. */
+.st-flat.is-failed .st-flat__body {
+  transform: translateY(0.3px) scaleY(0.96) rotate(2deg);
+}
+.st-flat.is-failed .st-flat__fig {
+  filter: saturate(0.4) brightness(0.92);
+}
+.st-flat.is-failed .st-flat__eyes {
+  animation: none;
+  transform: scaleY(0.5) translateY(0.5px);
+}
+.st-flat.is-failed .st-flat__arm--l {
+  transform: rotate(-30deg);
+}
+.st-flat.is-failed .st-flat__arm--r {
+  transform: rotate(30deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-flat *,
+  .st-flat__dots rect,
+  .st-bubble--needs::after,
+  .st-lit {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 1400px) {
+  .st-flow {
+    gap: 12px;
+  }
+  .st-flow__item dt {
+    font-size: var(--fs-12);
+  }
+}
+
+/* ---------------------------------------------------------------- chains: a line from figure to figure */
+
+/* A running chain draws a thin orange line along the floor from figure to figure (
+   Home"): the steps done are solid, the hop to the step at work carries a slow moving dash, the rest are faint dashes.
+   Numbered dots sit under the figures; the step at work is the filled orange one. */
+.st-chains {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+/* The lines sit under the canvas (the figures stand in front of them); the numbered dots sit in front, at the feet. */
+.st-chains--lines {
+  z-index: -1;
+}
+.st-chain__seg {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.st-chain__seg.is-done {
+  opacity: 0.55;
+}
+.st-chain__seg.is-now {
+  stroke-width: 2.5;
+  stroke-dasharray: 8 6;
+  animation: st-chain-flow 1.2s linear infinite;
+}
+.st-chain__seg.is-todo {
+  opacity: 0.35;
+  stroke-dasharray: 3 6;
+}
+.st-chain.is-paused .st-chain__seg.is-now,
+.st-chain.is-waiting .st-chain__seg.is-now,
+.st-chain.is-stopped .st-chain__seg.is-now,
+.st-chains.is-still .st-chain__seg.is-now {
+  animation: none;
+}
+@keyframes st-chain-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+.st-chain__dot {
+  fill: #ffffff;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.st-chain__n {
+  fill: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+.st-chain__node.is-done .st-chain__dot {
+  fill: var(--ink);
+  stroke: var(--ink);
+}
+.st-chain__node.is-done .st-chain__n {
+  fill: #ffffff;
+}
+.st-chain__node.is-now .st-chain__dot {
+  fill: var(--accent);
+}
+.st-chain__node.is-now .st-chain__n {
+  fill: var(--on-accent);
+}
+.st-chain.is-waiting .st-chain__node.is-now .st-chain__dot {
+  fill: var(--amber);
+  stroke: var(--amber);
+}
+.st-chain.is-stopped .st-chain__node.is-now .st-chain__dot {
+  fill: var(--coral);
+  stroke: var(--coral);
+}
+.st-chain.is-stopped .st-chain__node.is-now .st-chain__n,
+.st-chain.is-waiting .st-chain__node.is-now .st-chain__n {
+  fill: #ffffff;
+}
+.st-chain__pulse {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: st-chain-pulse 2.4s var(--ease-out) infinite;
+}
+.st-chains.is-still .st-chain__pulse {
+  animation: none;
+  opacity: 0;
+}
+@keyframes st-chain-pulse {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+/* One agent, several tasks at once (2026-12-04): the count beside the name, and what the copies are doing in the tip. */
+.st-cap__copies {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--g-2, #ffffff);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  animation: st-copies-in 320ms var(--ease-out, ease-out) both;
+}
+@keyframes st-copies-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.st-tip__also {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+.st-tip__also-row {
+  overflow: hidden;
+  color: var(--ink-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.st-tip__also-row::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-cap__copies {
+    animation: none;
+  }
+}

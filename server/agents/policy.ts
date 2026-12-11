@@ -1,0 +1,1362 @@
+// Dashed policy: one verdict (allow, ask or deny) for EVERY tool call an agent makes.
+// It runs in the SDK PreToolUse hook and again in canUseTool.
+// Order inside check(): hard denies (live Stripe keys, hidden Unicode, credential files, protected
+// folders, dangerous commands, Dashed's own ports) always win; then the tool's own rule; an "ask" is
+// upgraded to "allow" only by a standing grant or an "allow for this run" that matches exactly.
+// Web tools never reach private addresses; a browser tool may open pages on this computer (never Dashed's ports), and
+// only an agent with web access may open public pages. Built-in tools Dashed does not know are denied; an MCP tool it
+// cannot place as a read asks. A send, post or share on a messaging server always asks, one action at a time.
+// check() never throws: any failure is a deny.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
+import { PORT, PORT_DEFAULT, REQUEST_DESK_PORT_DEFAULT, requestDeskPortFor } from '../../shared/api.ts';
+import type { AgentDef, Grant } from '../../shared/types.ts';
+import type { CreatePolicy, Policy, PolicyVerdict, ToolContext } from '../contracts.ts';
+import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, sameOrInside } from '../paths.ts';
+import { hasHiddenUnicode, redact, truncate } from '../redact.ts';
+import {
+  DASHED_ALL_TOOL_NAMES,
+  DASHED_READ_ONLY_TOOL_NAMES,
+  DASHED_TOOL_PREFIX,
+  SESSION_REPORT_TOOL,
+  dashedToolGroup,
+  npmLifecycleScripts,
+  npmScriptCommand,
+  roleToolOwner,
+} from './dashed-tools.ts';
+
+type Input = Record<string, unknown>;
+type Ask = Extract<PolicyVerdict, { decision: 'ask' }>;
+
+const BUILTIN = new Set<string>(BUILTIN_TOOL_NAMES);
+
+const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
+const WRITE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+/** Background shell helpers (KillShell and KillBash are now TaskStop; BashOutput was removed). */
+const SHELL_HELPERS = new Set(['BashOutput', 'KillShell', 'KillBash', 'TaskStop']);
+const PLAIN_ALLOW = new Set(['TodoWrite', 'Skill', 'ToolSearch', 'StructuredOutput', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']);
+const SUBAGENT_TOOLS = new Set(['Agent', 'Task']);
+
+/** Folders whose files are keys or credentials wherever they are. */
+const CREDENTIAL_FOLDERS = new Set(['.ssh', '.aws', '.azure', '.gnupg', '.docker', '.kube']);
+/** Folders agents never write into, wherever they are (repository internals and editor or agent settings). */
+const PROTECTED_SEGMENTS = new Set(['.git', '.github', '.vscode', '.claude']);
+const HERMES_ENV = path.join(APP_DATA_BASE, 'hermes', '.env');
+/** Ports Dashed itself listens on (API, Vite HMR, the request desk). Agents must never reach them. */
+export const DASHED_PORTS = new Set(
+  [PORT_DEFAULT, PORT_DEFAULT + 1, PORT_DEFAULT + 2, REQUEST_DESK_PORT_DEFAULT, PORT, PORT + 1, PORT + 2, requestDeskPortFor(PORT)].map(String),
+);
+/**
+ * The request desk port can be changed in Settings, so it is read when a command is checked instead of being fixed at
+ * start-up. The app registers the getter once; without one (tests of other parts) only the fixed ports above are blocked.
+ */
+let extraPorts: () => readonly number[] = () => [];
+export function setDashedPortSource(fn: () => readonly number[]): void {
+  extraPorts = fn;
+}
+function blockedPorts(): Set<string> {
+  const out = new Set(DASHED_PORTS);
+  try {
+    for (const p of extraPorts()) if (Number.isInteger(p) && p > 0) out.add(String(p));
+  } catch {
+    /* keep the fixed ports */
+  }
+  return out;
+}
+const portPatterns = new Map<string, RegExp>();
+/** A shell command that names one of Dashed's own ports, with or without a host in front. */
+function dashedPortInCommand(): RegExp {
+  const alt = [...blockedPorts()].sort().join('|');
+  let re = portPatterns.get(alt);
+  if (!re) {
+    re = new RegExp(String.raw`(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?|0\.0\.0\.0)\s*:\s*(${alt})\b|:(${alt})\b`, 'i');
+    portPatterns.clear();
+    portPatterns.set(alt, re);
+  }
+  return re;
+}
+
+// ---------------------------------------------------------------- small helpers
+
+const isRecord = (v: unknown): v is Input => !!v && typeof v === 'object' && !Array.isArray(v);
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+function allow(why: string): PolicyVerdict {
+  return { decision: 'allow', why };
+}
+function deny(reason: string): PolicyVerdict {
+  return { decision: 'deny', reason };
+}
+function ask(a: Omit<Ask, 'decision' | 'action'> & { action: string }): Ask {
+  return { decision: 'ask', ...a, action: truncate(redact(a.action), 400) };
+}
+
+/** Windows ignores NTFS stream suffixes for the name and trailing dots and spaces. */
+function cleanName(name: string): string {
+  let n = name;
+  const colon = n.indexOf(':');
+  if (colon >= 0) n = n.slice(0, colon);
+  return n.replace(/[. ]+$/, '').toLowerCase();
+}
+
+/** Credential file names (already cleaned, lowercase). */
+export function isCredentialName(rawName: string): boolean {
+  const n = cleanName(rawName);
+  if (!n) return false;
+  return (
+    n === '.env' ||
+    n.startsWith('.env.') ||
+    n.endsWith('.env') ||
+    n === '.envrc' ||
+    n === '.credentials.json' ||
+    n === 'credentials.json' ||
+    n === 'token.json' ||
+    n === '.mcp.json' ||
+    n.startsWith('.mcp.json.bak') ||
+    (n.startsWith('client_secret') && n.endsWith('.json')) ||
+    n.endsWith('.tfvars') ||
+    n.startsWith('.claude.json') ||
+    n.endsWith('.pem') ||
+    n.endsWith('.key') ||
+    n.endsWith('.pfx') ||
+    n.endsWith('.p12') ||
+    n.startsWith('id_rsa') ||
+    n.startsWith('id_dsa') ||
+    n.startsWith('id_ecdsa') ||
+    n.startsWith('id_ed25519') ||
+    n === '.npmrc' ||
+    n === '.git-credentials' ||
+    n === '.netrc' ||
+    n === '_netrc' ||
+    n === '.pypirc' ||
+    n === 'subscriptions.md' ||
+    n === 'session.token' ||
+    n === 'hook.token' ||
+    n === 'stop.token'
+  );
+}
+
+function segments(abs: string): string[] {
+  return abs.split(/[\\/]+/).filter(Boolean).map(cleanName);
+}
+
+function isAbsoluteLike(p: string): boolean {
+  return /^[a-zA-Z]:[\\/]/.test(p) || /^\/[a-zA-Z](\/|$)/.test(p) || p.startsWith('~') || p.startsWith('/') || p.startsWith('\\');
+}
+
+/** UNC and device paths (\\server\share, //server/share, \\.\pipe). Long-path prefixes are not network paths. */
+function isNetworkPath(p: string): boolean {
+  if (/^[\\/]{2}\?[\\/]/.test(p)) return /^[\\/]{2}\?[\\/]unc[\\/]/i.test(p);
+  return /^[\\/]{2}[^\\/]/.test(p);
+}
+
+function stripLongPrefix(p: string): string {
+  return p.replace(/^[\\/]{2}\?[\\/](?=[a-zA-Z]:)/, '');
+}
+
+function envValue(name: string): string | undefined {
+  if (name.toUpperCase() === 'HOME') return HOME;
+  const key = Object.keys(process.env).find((k) => k.toLowerCase() === name.toLowerCase());
+  return key ? process.env[key] : undefined;
+}
+
+/** Expand the variables an agent might use in a path: $env:X, %X%, ${X}, $X and ~. */
+export function expandVars(s: string): string {
+  return s
+    .replace(/\$env:([A-Za-z_][A-Za-z0-9_]*)/gi, (m, k: string) => envValue(k) ?? m)
+    .replace(/%([A-Za-z_][A-Za-z0-9_()]*)%/g, (m, k: string) => envValue(k) ?? m)
+    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, k: string) => envValue(k) ?? m)
+    .replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, k: string) => envValue(k) ?? m);
+}
+
+/** Where relative paths resolve: the agent's Claude Code working folder. */
+function cwdOf(ctx: ToolContext): string {
+  return ctx.run.worktree || ctx.run.folder;
+}
+
+/** Canonical absolute form of a path an agent gave, resolved against its working folder. */
+function resolveAgentPath(raw: string, ctx: ToolContext): string {
+  let s = stripLongPrefix(expandVars(raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')));
+  if (!isAbsoluteLike(s)) s = path.resolve(cwdOf(ctx), s);
+  return canonical(s);
+}
+
+function inAny(abs: string, dirs: (string | undefined)[]): boolean {
+  return dirs.some((d) => !!d && sameOrInside(abs, d));
+}
+
+/** The folders a path is "owned" by for this run (output folder and private worktree). */
+function ownDirs(ctx: ToolContext): string[] {
+  return [ctx.run.outputDir, ctx.run.worktree].filter((d): d is string => !!d);
+}
+
+/** Folders this agent may read without asking. */
+function readableDirs(ctx: ToolContext): string[] {
+  return [...ctx.roots, ctx.run.folder, ctx.run.worktree, ctx.run.outputDir, ...ctx.readRoots].filter((d): d is string => !!d);
+}
+
+/** The agent's own Claude Code session files (large tool results are saved there and read back). */
+function ownSessionFile(abs: string, ctx: ToolContext): boolean {
+  const sid = ctx.run.sessionId?.toLowerCase();
+  if (!sid || !/^[0-9a-f-]{8,}$/.test(sid)) return false;
+  const inside = sameOrInside(abs, path.join(CLAUDE_DIR, 'projects')) || sameOrInside(abs, path.join(os.tmpdir(), 'claude'));
+  return inside && segments(abs).includes(sid);
+}
+
+/** Why reading or writing this path is never allowed, or null. */
+function credentialReason(abs: string, ctx: ToolContext): string | null {
+  const name = path.basename(abs);
+  if (isCredentialName(name)) return `${name} is a credential file. Dashed never lets agents read or change credential files.`;
+  const segs = segments(abs);
+  if (segs.some((s) => CREDENTIAL_FOLDERS.has(s))) return 'That folder holds keys and credentials. Dashed never lets agents into it.';
+  if (segs.length >= 2 && segs[segs.length - 1] === 'config' && segs[segs.length - 2] === '.git') {
+    return 'A git config file can hold access tokens, so agents never read it. Use the Dashed git tools instead.';
+  }
+  if (sameOrInside(abs, HERMES_ENV) || sameOrInside(abs, CLAUDE_JSON)) return 'That file holds secrets. Dashed never lets agents read it.';
+  if (sameOrInside(abs, DATA_DIR) && !inAny(abs, ownDirs(ctx))) {
+    return "The Dashed data folder holds Dashed's own keys and other runs. Agents may only use their own output folder there.";
+  }
+  return null;
+}
+
+/** Why writing here is never allowed (beyond credential files), or null. */
+function protectedWriteReason(abs: string, ctx: ToolContext): string | null {
+  if (sameOrInside(abs, CLAUDE_DIR)) return 'Agents never write inside Claude Code settings (~/.claude).';
+  if (sameOrInside(abs, PROJECT_DIR) && !inAny(abs, ownDirs(ctx))) return 'Agents never change the Dashed project itself.';
+  const segs = segments(abs);
+  const hit = segs.find((s) => PROTECTED_SEGMENTS.has(s));
+  if (hit) return `Agents never write inside ${hit} folders (repository internals, CI, editor or agent settings).`;
+  if (cleanName(path.basename(abs)) === '.mcp.json') return 'Agents never change MCP server settings (.mcp.json).';
+  return null;
+}
+
+/** A path is a strict parent of a sensitive folder (a search there would cover credentials). */
+function coversSensitive(dir: string): boolean {
+  const sensitive = [DATA_DIR, CLAUDE_DIR, path.dirname(HERMES_ENV), ...[...CREDENTIAL_FOLDERS].map((f) => path.join(HOME, f))];
+  return sensitive.some((s) => sameOrInside(s, dir) && !sameOrInside(dir, s));
+}
+
+/** Plain-English place for a title: the project folder's name when the path is in the run folder. */
+function placeName(abs: string, ctx: ToolContext): string {
+  if (sameOrInside(abs, ctx.run.folder) || (ctx.run.worktree && sameOrInside(abs, ctx.run.worktree))) return path.basename(ctx.run.folder) || ctx.run.folder;
+  const parent = path.basename(path.dirname(abs));
+  return parent || abs;
+}
+
+function runFolderName(ctx: ToolContext): string {
+  return path.basename(ctx.run.folder) || ctx.run.folder;
+}
+
+// ---------------------------------------------------------------- global hard denies
+
+const LIVE_STRIPE = /\b(?:sk|rk)_live_[A-Za-z0-9]{8,}/;
+
+function globalDeny(toolName: string, input: Input): string | null {
+  let json = '';
+  try {
+    json = JSON.stringify(input) ?? '';
+  } catch {
+    return 'Dashed could not read this request.';
+  }
+  if (LIVE_STRIPE.test(json)) return 'This contains a live Stripe key. Dashed never lets agents handle live Stripe keys.';
+  if (SHELL_TOOLS.has(toolName) && hasHiddenUnicode(str(input.command))) {
+    return 'This command contains hidden Unicode characters that can disguise what it does.';
+  }
+  for (const k of ['file_path', 'path', 'notebook_path', 'pattern']) {
+    if (hasHiddenUnicode(str(input[k]))) return 'This path contains hidden Unicode characters.';
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- reads
+
+function globBase(pattern: string, base: string): string {
+  const parts = pattern.replace(/\\/g, '/').split('/');
+  const fixed: string[] = [];
+  for (const part of parts) {
+    if (/[*?[\]{}]/.test(part)) break;
+    fixed.push(part);
+  }
+  if (fixed.length === parts.length) fixed.pop(); // no wildcard: the last part is a name, not a folder
+  const prefix = fixed.join('/');
+  if (!prefix) return base;
+  if (/^[a-zA-Z]:$/.test(prefix)) return `${prefix}/`;
+  return isAbsoluteLike(prefix) ? prefix : path.join(base, prefix);
+}
+
+const CREDENTIAL_GLOB = /\.env\b|\.pem\b|\.key\b|\.pfx\b|\.p12\b|credentials|id_rsa|id_ed25519|\.npmrc|\.netrc|\.git-credentials|subscriptions\.md|\.ssh\b|\.claude\.json|\.mcp\.json|client_secret|token\.json|\.tfvars\b/i;
+
+// A content search over a folder that holds credential files could print a secret to the agent.
+const SCAN_TTL_MS = 60_000;
+const SCAN_MAX_DEPTH = 3;
+const SCAN_MAX_ENTRIES = 4000;
+const SCAN_SKIP = new Set(['node_modules', '.git']);
+const scanCache = new Map<string, { at: number; names: string[] }>();
+/** Grep file types that never include credential files. */
+const SAFE_GREP_TYPES = new Set(['ts', 'tsx', 'js', 'jsx', 'py', 'rust', 'go', 'java', 'css', 'html', 'md', 'markdown', 'cs', 'cpp', 'c', 'ruby', 'php', 'sql', 'swift', 'kotlin']);
+
+/** Names of credential files and folders in dir, down to three levels deep. Cached per folder for 60 seconds. */
+function credentialNamesUnder(dir: string): string[] {
+  const cacheKey = dir.toLowerCase();
+  const hit = scanCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < SCAN_TTL_MS) return hit.names;
+  const names: string[] = [];
+  let budget = SCAN_MAX_ENTRIES;
+  const walk = (d: string, depth: number): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (budget-- <= 0) return;
+      const n = cleanName(e.name);
+      if (e.isDirectory()) {
+        if (CREDENTIAL_FOLDERS.has(n)) names.push(e.name);
+        else if (depth < SCAN_MAX_DEPTH && !SCAN_SKIP.has(n)) walk(path.join(d, e.name), depth + 1);
+      } else if (isCredentialName(e.name)) names.push(e.name);
+    }
+  };
+  walk(dir, 1);
+  scanCache.set(cacheKey, { at: Date.now(), names });
+  return names;
+}
+
+/** A simple glob (*, **, ?, {a,b}) as a case-insensitive regular expression for one file name. */
+function globToRegExp(glob: string): RegExp {
+  let re = '';
+  let braces = 0;
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') i++;
+      re += '.*';
+    } else if (c === '?') re += '.';
+    else if (c === '{') {
+      braces++;
+      re += '(?:';
+    } else if (c === '}' && braces > 0) {
+      braces--;
+      re += ')';
+    } else if (c === ',' && braces > 0) re += '|';
+    else re += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`, 'i');
+}
+
+/** True when a Grep over this folder could reach a credential file because no glob or type rules them out. */
+function searchReachesCredentials(abs: string, input: Input): boolean {
+  const names = credentialNamesUnder(abs);
+  if (!names.length) return false;
+  if (SAFE_GREP_TYPES.has(str(input.type).trim().toLowerCase())) return false;
+  const glob = str(input.glob).trim();
+  if (!glob || glob.startsWith('!')) return true;
+  const last = glob.replace(/\\/g, '/').split('/').pop() ?? '';
+  let re: RegExp;
+  try {
+    re = globToRegExp(last);
+  } catch {
+    return true;
+  }
+  return names.some((n) => re.test(n));
+}
+
+function checkRead(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  const cwd = cwdOf(ctx);
+  let target: string;
+  let isDir = false;
+  if (toolName === 'Read') {
+    target = str(input.file_path);
+    if (!target) return deny('Read needs a file path.');
+  } else if (toolName === 'Glob') {
+    const pattern = str(input.pattern);
+    const lastPart = pattern.replace(/\\/g, '/').split('/').pop() ?? '';
+    if (CREDENTIAL_GLOB.test(lastPart)) return deny('That search looks for credential files, which agents never read.');
+    const base = str(input.path) || cwd;
+    if (isNetworkPath(base) || isNetworkPath(pattern)) return deny('Network paths are not allowed.');
+    target = globBase(pattern, isAbsoluteLike(base) ? base : path.join(cwd, base));
+    isDir = true;
+  } else {
+    // Grep and LS
+    target = str(input.path) || cwd;
+    isDir = toolName === 'LS';
+    if (toolName === 'Grep' && CREDENTIAL_GLOB.test(str(input.glob))) return deny('That search looks inside credential files, which agents never read.');
+  }
+  if (isNetworkPath(target)) return deny('Network paths are not allowed.');
+  const abs = resolveAgentPath(target, ctx);
+  const cred = credentialReason(abs, ctx);
+  if (cred) return deny(cred);
+  if (toolName === 'Grep') {
+    try {
+      isDir = fs.statSync(abs).isDirectory();
+    } catch {
+      isDir = true;
+    }
+  }
+  const inside = inAny(abs, readableDirs(ctx)) || ownSessionFile(abs, ctx);
+  const covers = isDir && coversSensitive(abs);
+  const credFolder = toolName === 'Grep' && isDir && searchReachesCredentials(abs, input);
+  if (inside && !covers && !credFolder) return allow('Inside the folders this agent may read.');
+  const what = toolName === 'Read' ? 'read a file' : toolName === 'LS' ? 'list a folder' : 'search';
+  return ask({
+    risk: 'low',
+    title: credFolder && inside && !covers ? `${ctx.agent.name} wants to search a folder that holds credential files` : `${ctx.agent.name} wants to ${what} outside its folders`,
+    action: abs,
+    reason: covers
+      ? 'This search would cover a folder that holds credentials, so it waits for you.'
+      : credFolder
+        ? 'This folder holds credential files; searching all of it could show a secret to the agent.'
+        : 'This is outside the folders this agent works in.',
+    canAllowForRun: !credFolder,
+    canGrant: false,
+  });
+}
+
+// ---------------------------------------------------------------- writes
+
+function writeTarget(toolName: string, input: Input): string {
+  return toolName === 'NotebookEdit' ? str(input.notebook_path) : str(input.file_path);
+}
+
+function checkWrite(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  const target = writeTarget(toolName, input);
+  if (!target) return deny(`${toolName} needs a file path.`);
+  if (isNetworkPath(target)) return deny('Network paths are not allowed.');
+  const abs = resolveAgentPath(target, ctx);
+  const cred = credentialReason(abs, ctx);
+  if (cred) return deny(cred);
+  const prot = protectedWriteReason(abs, ctx);
+  if (prot) return deny(prot);
+  if (sameOrInside(abs, ctx.run.outputDir)) return allow("Inside the run's output folder.");
+  if (ctx.agent.level !== 'change') return deny('Read agents may write files only to their own output folder.');
+  if (ctx.run.worktree && sameOrInside(abs, ctx.run.worktree)) return allow("Inside the agent's private worktree.");
+  if (!inAny(abs, ctx.roots)) return deny('That file is outside the folders agents may work in.');
+  const verb = toolName === 'Write' ? 'write' : 'edit';
+  return ask({
+    risk: 'medium',
+    title: `${ctx.agent.name} wants to ${verb} ${path.basename(abs)} in ${placeName(abs, ctx)}`,
+    action: abs,
+    reason: ctx.run.worktree
+      ? "This file is outside the agent's private copy of the project, so the change would land in your own folder."
+      : 'This folder has no private git copy for the agent, so each change to your files waits for you.',
+    canAllowForRun: true,
+    canGrant: true,
+  });
+}
+
+// ---------------------------------------------------------------- shell
+
+const SHELL_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'call', 'start', 'start-process', 'xargs']);
+const SHELL_HOSTS = new Set(['cmd', 'bash', 'sh', 'zsh', 'dash', 'powershell', 'pwsh', 'wsl']);
+const DELETE_WORDS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'unlink', 'shred', 'srm']);
+const NET_WORDS = new Set([
+  'curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'ssh', 'scp', 'sftp', 'ftp', 'tftp', 'telnet', 'nc', 'ncat', 'netcat',
+  'start-bitstransfer', 'gh', 'az', 'aws', 'gcloud', 'vercel', 'netlify', 'wrangler', 'firebase', 'heroku', 'fly', 'flyctl', 'rsync',
+  'test-netconnection', 'tnc', 'ping', 'nslookup', 'resolve-dnsname', 'certutil', 'bitsadmin',
+]);
+const DISK_WORDS = new Set(['diskpart', 'format', 'format-volume', 'clear-disk', 'initialize-disk', 'remove-partition', 'bcdedit', 'vssadmin', 'wbadmin', 'cipher']);
+const POWER_WORDS = new Set(['shutdown', 'stop-computer', 'restart-computer', 'reboot', 'poweroff', 'halt', 'logoff']);
+const SECURITY_WORDS = new Set(['set-mppreference', 'add-mppreference', 'remove-mppreference', 'set-executionpolicy', 'netsh', 'regedit', 'regedt32', 'regini', 'takeown']);
+const HIDDEN_RUN_WORDS = new Set(['iex', 'invoke-expression', 'eval']);
+
+export interface ShellInfo {
+  deny?: string;
+  network: boolean;
+  push: boolean;
+  install: boolean;
+  remove: boolean;
+  compound: boolean;
+  /** A token uses a wildcard or variable, so the files it touches cannot be seen in advance. */
+  dynamic: boolean;
+}
+
+/** Name fragments that mark a credential, wherever they appear in a wildcard or variable token. */
+const CREDENTIAL_FRAGMENT = /\.claude\.json|credentials|\.env|token|\.pem|\.key|id_rsa|subscriptions|\.ssh|\.aws|\.azure/i;
+/** Names a wildcard in the first folder level could expand to. */
+const SENSITIVE_TOP_NAMES = ['.claude', '.claude.json', '.ssh', '.aws', '.azure', '.gnupg', '.docker', '.kube', '.npmrc', '.git-credentials'];
+
+function isDynamicToken(t: string): boolean {
+  return /[*?$]/.test(t) || /%[^%\s]+%/.test(t);
+}
+
+/** Why a wildcard or variable token must never run, or null. Judged by its fixed start and its name fragments. */
+function dynamicTokenDeny(expanded: string, ctx: ToolContext): string | null {
+  if (CREDENTIAL_FRAGMENT.test(expanded)) return 'This command uses a wildcard or variable that could reach a credential file, so it is never allowed.';
+  const cut = expanded.search(/[*?$%]/);
+  const prefix = cut >= 0 ? expanded.slice(0, cut) : expanded;
+  if (!prefix) return null;
+  const sepAt = Math.max(prefix.lastIndexOf('/'), prefix.lastIndexOf('\\'));
+  const dirPart = sepAt >= 0 ? prefix.slice(0, sepAt + 1) : '';
+  const partial = prefix.slice(sepAt + 1).toLowerCase();
+  const abs = resolveAgentPath(dirPart || prefix, ctx);
+  const cred = credentialReason(abs, ctx);
+  if (cred) return cred;
+  if (sameOrInside(abs, CLAUDE_DIR) || sameOrInside(abs, DATA_DIR) || sameOrInside(abs, path.dirname(HERMES_ENV))) {
+    if (!inAny(abs, [...ownDirs(ctx), ...ctx.readRoots])) return 'This command uses a wildcard or variable inside a folder that holds keys or settings, so it is never allowed.';
+  }
+  if (partial.startsWith('.') && cut >= 0) {
+    const re = globToRegExp(expanded.slice(sepAt + 1).split(/[\\/]/)[0].replace(/\$[A-Za-z_:{}][\w:{}]*|%[^%]*%/g, '*'));
+    if (SENSITIVE_TOP_NAMES.some((n) => re.test(n)) && (dirPart === '' || abs === canonical(HOME))) {
+      return 'This command uses a wildcard that could reach a credential folder, so it is never allowed.';
+    }
+  }
+  return null;
+}
+
+/** Split into words, keeping quoted strings together (quotes removed). Best effort, not a parser. */
+function words(segment: string): string[] {
+  const out: string[] = [];
+  const re = /"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(segment))) out.push(m[1] ?? m[2] ?? m[3] ?? '');
+  return out;
+}
+
+/** Tokens for path and credential checks: words split further on = , and redirects. */
+function pathTokens(command: string): string[] {
+  const out: string[] = [];
+  for (const w of words(command.replace(/[|&;<>()`{}]/g, ' '))) {
+    for (const part of w.split(/[=,]/)) if (part.trim()) out.push(part.trim());
+  }
+  return out;
+}
+
+function commandWord(w: string): string {
+  const base = w.replace(/^["']|["']$/g, '').split(/[\\/]/).pop() ?? '';
+  return base.toLowerCase().replace(/\.(exe|com|cmd|bat|ps1)$/, '');
+}
+
+function splitSegments(command: string): string[] {
+  return command
+    .split(/\r?\n|&&|\|\||[;|&]|\$\(|`|[(){}]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function gitSub(args: string[]): { sub: string; rest: string[] } {
+  let i = 0;
+  while (i < args.length && args[i].startsWith('-')) {
+    i += ['-c', '-C', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1;
+  }
+  return { sub: (args[i] ?? '').toLowerCase(), rest: args.slice(i + 1) };
+}
+
+function isFlag(a: string, word: string): boolean {
+  if (a.startsWith('-')) return true;
+  // cmd.exe style switches (/s /q) for its built-in commands; POSIX paths start with / too.
+  return ['rd', 'rmdir', 'del', 'erase'].includes(word) && /^\/[a-z?]$/i.test(a);
+}
+
+function isRootOrHome(abs: string): boolean {
+  const parsed = path.parse(abs);
+  if (abs === parsed.root || /^[a-zA-Z]:\\?$/.test(abs)) return true;
+  return sameOrInside(HOME, abs); // the user folder itself or one of its parents
+}
+
+/** Analyse a shell command: hard denies and the categories that set risk and rememberability. */
+export function analyseShell(command: string, ctx: ToolContext, depth = 0): ShellInfo {
+  const info: ShellInfo = { network: false, push: false, install: false, remove: false, dynamic: false, compound: /[;&|`\n<>]|\$\(/.test(command) };
+  const lower = command.toLowerCase();
+  const set = (reason: string): ShellInfo => ({ ...info, deny: reason });
+
+  // Whole-command nets (catch what segment splitting could miss).
+  if (/\bgit\b[^\n]*\bpush\b[^\n]*(\s--force|\s--mirror|\s-[a-z]*f\b|\s\+\S)/i.test(command)) return set('Force pushes (and mirror pushes) are never allowed.');
+  if (/\b(curl|wget|iwr|invoke-webrequest|irm|invoke-restmethod)\b[^\n]*\|\s*(sudo\s+)?(sh|bash|zsh|dash|pwsh|powershell|python3?|node|perl|ruby|cmd|iex|invoke-expression)\b/i.test(command)) {
+    return set('Downloading a script and running it straight away is never allowed.');
+  }
+  if (/(<|\$)\(\s*(curl|wget|iwr|irm)\b/i.test(command)) return set('Running downloaded text as a command is never allowed.');
+  if (/\bbase64\b[^\n]*(-d|--decode)[^\n]*\|\s*(sh|bash|zsh|pwsh|powershell|iex)\b/i.test(command)) return set('Decoding hidden text and running it is never allowed.');
+  if (/frombase64string/i.test(command) && /\b(iex|invoke-expression|invoke-command|start-process)\b/i.test(command)) return set('Decoding hidden text and running it is never allowed.');
+  if (dashedPortInCommand().test(command)) return set('Agents may never reach Dashed itself.');
+  if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
+
+  for (const segment of splitSegments(command)) {
+    let ws = words(segment);
+    while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1); // VAR=value prefixes
+    while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) ws = ws.slice(1);
+    if (!ws.length) continue;
+    const word = commandWord(ws[0]);
+    const args = ws.slice(1);
+    const largs = args.map((a) => a.toLowerCase());
+
+    // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
+    if (SHELL_HOSTS.has(word)) {
+      if ((word === 'powershell' || word === 'pwsh') && largs.some((a) => /^-(e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)$/.test(a))) {
+        return set('Encoded PowerShell commands hide what they do, so they are never allowed.');
+      }
+      info.compound = true;
+      if (depth >= 3) return set('That command nests too many shells to check.');
+      const i = largs.findIndex((a) => ['/c', '/k', '/r', '-c', '-command', '-commandwithargs'].includes(a));
+      let inner: string[] = [];
+      if (i >= 0) inner = args.slice(i + 1);
+      else {
+        const j = args.findIndex((a) => !a.startsWith('-') && !a.startsWith('/'));
+        if (j >= 0) inner = args.slice(j);
+      }
+      if (inner.length) {
+        const sub = analyseShell(inner.join(' '), ctx, depth + 1);
+        if (sub.deny) return set(sub.deny);
+        info.network ||= sub.network;
+        info.push ||= sub.push;
+        info.install ||= sub.install;
+        info.remove ||= sub.remove;
+        info.dynamic ||= sub.dynamic;
+      }
+      continue;
+    }
+
+    if (DISK_WORDS.has(word)) return set('Disk and system recovery tools are never allowed.');
+    if (POWER_WORDS.has(word)) return set('Shutting down or restarting the computer is never allowed.');
+    if (SECURITY_WORDS.has(word)) return set('Security, registry and network settings are never changed by agents.');
+    if (HIDDEN_RUN_WORDS.has(word)) return set('Commands that run text as code hide what they do, so they are never allowed.');
+    if (word === 'reg' && ['add', 'delete', 'import', 'restore', 'load', 'unload', 'copy', 'save'].includes(largs[0] ?? '')) {
+      return set('Registry changes are never allowed.');
+    }
+    if (/^(set|new|remove|rename|clear|copy|move)-item(property)?$/.test(word) && largs.some((a) => /^(-path:)?(hklm|hkcu|hkcr|hku|hkcc|registry)::?/.test(a) || a.startsWith('hkey_'))) {
+      return set('Registry changes are never allowed.');
+    }
+    if (word === 'schtasks' && largs.some((a) => /^\/(create|delete|change|run)$/.test(a))) return set('Scheduled tasks are never changed by agents.');
+    if (word === 'sc' && ['create', 'delete', 'config', 'stop', 'start', 'failure', 'sdset'].includes(largs[0] ?? '')) return set('Windows services are never changed by agents.');
+
+    // Publishing.
+    if (['npm', 'pnpm', 'yarn', 'bun'].includes(word) && largs.some((a) => a === 'publish' || a === 'unpublish')) return set('Publishing packages is never allowed.');
+    if ((word === 'cargo' || word === 'poetry') && largs[0] === 'publish') return set('Publishing packages is never allowed.');
+    if (word === 'twine' && largs[0] === 'upload') return set('Publishing packages is never allowed.');
+    if (word === 'gem' && largs[0] === 'push') return set('Publishing packages is never allowed.');
+    if (word === 'dotnet' && largs[0] === 'nuget' && largs[1] === 'push') return set('Publishing packages is never allowed.');
+    if (word === 'gh' && largs[0] === 'repo' && largs[1] === 'delete') return set('Deleting GitHub repositories is never allowed.');
+
+    // Git.
+    if (word === 'git') {
+      const { sub, rest } = gitSub(args);
+      const lrest = rest.map((r) => r.toLowerCase());
+      if (sub === 'push') {
+        if (lrest.some((a) => a.startsWith('--force') || a === '--mirror' || /^-[a-z]*f[a-z]*$/.test(a) || a.startsWith('+'))) return set('Force pushes (and mirror pushes) are never allowed.');
+        info.push = true;
+        info.network = true;
+      }
+      if (sub === 'clean') {
+        if (lrest.some((a) => /^-[a-z]*x/i.test(a))) return set('git clean that removes ignored files (such as .env and node_modules) is never allowed.');
+        info.remove = true;
+      }
+      if (sub === 'rm' || (sub === 'reset' && lrest.includes('--hard'))) info.remove = true;
+      if (sub === 'checkout' && (lrest.includes('--') || lrest.includes('.'))) info.remove = true;
+      if (['fetch', 'pull', 'clone', 'ls-remote', 'submodule', 'remote'].includes(sub)) info.network = true;
+      if (sub === 'config' && lrest.some((a) => a === '--global' || a === '--system')) return set('Agents never change your global git settings.');
+    }
+
+    // Network and installs.
+    if (NET_WORDS.has(word)) info.network = true;
+    if (['npm', 'pnpm', 'yarn', 'bun'].includes(word)) {
+      const sub = largs[0] ?? '';
+      if (['i', 'install', 'add', 'ci', 'update', 'up', 'upgrade', 'dlx', 'x', 'exec', 'create', 'init'].includes(sub) || (word === 'yarn' && !sub)) info.install = true;
+    }
+    if (['npx', 'pnpx', 'bunx'].includes(word)) info.install = true;
+    if (['pip', 'pip3', 'uv', 'poetry', 'pipx', 'conda'].includes(word) && ['install', 'add', 'sync', 'pip', 'download'].includes(largs[0] ?? '')) info.install = true;
+    if (['python', 'python3', 'py'].includes(word) && largs[0] === '-m' && ['pip', 'ensurepip'].includes(largs[1] ?? '')) info.install = true;
+    if (['cargo', 'go', 'gem', 'choco', 'winget', 'scoop', 'brew'].includes(word) && ['install', 'add', 'get', 'upgrade'].includes(largs[0] ?? '')) info.install = true;
+    if (word === 'dotnet' && (largs[0] === 'add' || (largs[0] === 'tool' && largs[1] === 'install'))) info.install = true;
+    if (/^install-(module|package|script)$/.test(word)) info.install = true;
+
+    // Deletes: never a drive, the user folder, or anything outside the run's own folders.
+    if (DELETE_WORDS.has(word)) {
+      info.remove = true;
+      for (const t of args.filter((a) => !isFlag(a, word))) {
+        const expanded = expandVars(t);
+        if (/[$%]/.test(expanded)) continue; // cannot resolve: it still asks, at high risk
+        if (isNetworkPath(expanded)) return set('Deleting on a network path is never allowed.');
+        const abs = resolveAgentPath(expanded, ctx);
+        if (isRootOrHome(abs)) return set('Deleting a whole drive or your user folder is never allowed.');
+        if (!inAny(abs, [ctx.run.folder, ctx.run.worktree, ctx.run.outputDir])) {
+          return set('Agents may only delete files inside their own working folder.');
+        }
+      }
+    }
+  }
+
+  // Every token: credential files and protected areas are never touched by a command.
+  for (const token of pathTokens(command)) {
+    const expanded = expandVars(token);
+    const name = expanded.split(/[\\/]/).pop() ?? '';
+    if (isCredentialName(name)) return set(`This command touches ${name}, a credential file. Dashed never lets agents near credential files.`);
+    if (isDynamicToken(expanded)) {
+      // Wildcards and variables cannot be resolved here: high risk, never remembered, denied near credentials.
+      info.dynamic = true;
+      if (isNetworkPath(expanded)) return set('Network paths are not allowed.');
+      const why = dynamicTokenDeny(expanded, ctx);
+      if (why) return set(why);
+      continue;
+    }
+    const pathish = /[\\/]/.test(expanded) || expanded.startsWith('~') || expanded.startsWith('.') || /^[a-zA-Z]:/.test(expanded);
+    if (!pathish) continue;
+    if (isNetworkPath(expanded)) return set('Network paths are not allowed.');
+    const abs = resolveAgentPath(expanded, ctx);
+    const cred = credentialReason(abs, ctx);
+    if (cred) return set(cred);
+    if (sameOrInside(abs, CLAUDE_DIR) && !inAny(abs, ctx.readRoots)) return set('Agents never touch Claude Code settings (~/.claude) from a command.');
+  }
+
+  if (/https?:\/\/|\bftp:\/\//i.test(command) || /net\.webclient|downloadstring|downloadfile/i.test(command)) info.network = true;
+  return info;
+}
+
+/** Interpreters and script runners: what they do depends on a file or script, so a command is never remembered. */
+const SHELL_KEY_BLOCKED = new Set([
+  'node', 'python', 'py', 'python3', 'npm', 'npx', 'pnpm', 'yarn', 'bun', 'deno', 'tsx', 'ts-node', 'powershell', 'pwsh', 'cmd', 'bash', 'sh', 'wsl',
+]);
+/** Real git subcommands. Anything else may be an alias that runs another program. */
+const GIT_SUBCOMMANDS = new Set([
+  'status', 'diff', 'log', 'show', 'branch', 'rev-parse', 'rev-list', 'ls-files', 'ls-tree', 'blame', 'describe', 'shortlog', 'tag', 'add', 'commit',
+  'checkout', 'switch', 'restore', 'merge', 'rebase', 'stash', 'reset', 'cherry-pick', 'revert', 'mv', 'rm', 'grep', 'cat-file', 'whatchanged', 'reflog',
+]);
+
+/** The command's own words with VAR=value prefixes and wrappers (env, time, sudo ...) removed. */
+function commandWords(command: string): string[] {
+  let ws = words(command.trim());
+  while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1);
+  while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) ws = ws.slice(1);
+  return ws;
+}
+
+/** One command, whitespace squeezed and lower-cased: what a grant or an "allow for this run" matches. */
+export function normalCommand(command: string): string {
+  return command.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * "shell|<the exact command>" for simple, low-impact commands; null when it must never be remembered.
+ * Interpreters and script runners (node, python, npm, powershell ...), git with -c or an alias, wildcards and
+ * variables, and anything compound, networked, installing or deleting are never remembered.
+ */
+function shellKey(command: string, info: ShellInfo): string | null {
+  if (info.deny || info.network || info.push || info.install || info.remove || info.compound || info.dynamic) return null;
+  const ws = commandWords(command);
+  if (!ws.length || !ws[0]) return null;
+  const word = commandWord(ws[0]);
+  if (SHELL_KEY_BLOCKED.has(word) || /\.(ps1|bat|cmd|sh|js|mjs|cjs|py)["']?$/i.test(ws[0])) return null;
+  if (word === 'git') {
+    const args = ws.slice(1);
+    if (args.some((a) => /^(-c|--config-env)\b/i.test(a) || /^-c./.test(a))) return null;
+    if (!GIT_SUBCOMMANDS.has(gitSub(args).sub)) return null;
+  }
+  const exact = normalCommand(command);
+  return exact ? `shell|${exact}` : null;
+}
+
+/** The start of a command for a title: up to three words, stopping at the first shell operator. */
+function shortCommand(command: string): string {
+  const first = command.trim().split(/\r?\n/)[0] ?? '';
+  const all = first.split(/\s+/).filter(Boolean);
+  const kept: string[] = [];
+  for (const w of all) {
+    if (/^(&&|\|\||\||;|&|>>?|<|2>&1)$/.test(w) || kept.length === 3) break;
+    kept.push(w);
+  }
+  const text = kept.join(' ');
+  return truncate(kept.length < all.length || first !== command.trim() ? `${text} …` : text, 60);
+}
+
+function checkShell(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (!ctx.agent.allowShell) return deny('This agent is not allowed to run commands.');
+  const command = str(input.command);
+  if (!command.trim()) return deny('That command is empty.');
+  const info = analyseShell(command, ctx);
+  if (info.deny) return deny(info.deny);
+  const key = shellKey(command, info);
+  const high = info.network || info.push || info.install || info.remove || info.dynamic;
+  const reason = info.push
+    ? 'Pushing sends code to GitHub. Dashed never pushes on its own.'
+    : info.install
+      ? 'Installing packages runs code from the internet on this computer.'
+      : info.network
+        ? 'This command reaches the internet or another computer.'
+        : info.remove
+          ? 'This command deletes or discards files.'
+          : info.dynamic
+            ? 'This command uses wildcards or variables, so Dashed cannot see exactly which files it touches.'
+            : 'Commands can change files on this computer, so each one waits for you unless you have allowed it.';
+  return ask({
+    risk: high ? 'high' : 'medium',
+    title: `${ctx.agent.name} wants to run ${shortCommand(command)} in ${runFolderName(ctx)}`,
+    action: command,
+    reason,
+    canAllowForRun: key !== null,
+    canGrant: key !== null,
+  });
+}
+
+// ---------------------------------------------------------------- web
+
+function ipv4Private(h: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    a >= 224
+  );
+}
+
+/** True for this computer, the local network and names that point at them. */
+export function isPrivateHost(hostname: string): boolean {
+  let h = hostname.toLowerCase().replace(/\.$/, '');
+  if (h.startsWith('[') && h.endsWith(']')) h = h.slice(1, -1);
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') || h.endsWith('.home.arpa')) return true;
+  if (h.startsWith('localhost.') || WILDCARD_DNS_DOMAINS.some((d) => h === d || h.endsWith(`.${d}`))) return true;
+  if (ipv4Private(h)) return true;
+  if (h.includes(':')) {
+    if (h === '::1' || h === '::' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h)) return true;
+    const mapped = /^::ffff:(.+)$/.exec(h);
+    if (mapped) {
+      const tail = mapped[1];
+      if (tail.includes('.')) return ipv4Private(tail);
+      const g = tail.split(':');
+      if (g.length === 2) {
+        const n = (parseInt(g[0], 16) << 16) + parseInt(g[1], 16);
+        return ipv4Private([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'));
+      }
+      return true;
+    }
+    return false;
+  }
+  // Wildcard DNS names that embed a private address, such as 127.0.0.1.nip.io or 10-0-0-1.sslip.io.
+  if (/(^|[.-])(127|10|0)[.-]\d{1,3}[.-]\d{1,3}[.-]\d{1,3}([.-]|$)/.test(h) || /(^|[.-])192[.-]168[.-]/.test(h) || /(^|[.-])169[.-]254[.-]/.test(h)) return true;
+  if (/(^|[.-])172[.-](1[6-9]|2\d|3[01])[.-]/.test(h)) return true;
+  return false;
+}
+
+const WILDCARD_DNS_DOMAINS = ['nip.io', 'sslip.io', 'xip.io', 'localtest.me', 'lvh.me', 'vcap.me', 'lacolhost.com'];
+
+/** Well-known DNS names that point at private or loopback addresses. Checks here are synchronous, so the whole name is refused. */
+function isWildcardDnsHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/\.$/, '');
+  return h.endsWith('.localhost') || h.startsWith('localhost.') || WILDCARD_DNS_DOMAINS.some((d) => h === d || h.endsWith(`.${d}`));
+}
+
+function checkUrl(raw: string, opts: { allowLocal: boolean }): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return 'That is not a valid web address.';
+  }
+  if (u.protocol === 'about:' && u.href === 'about:blank') return null;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'Only http and https web addresses are allowed.';
+  const host = u.hostname;
+  const lowerHost = host.toLowerCase().replace(/\.$/, '');
+  if (isWildcardDnsHost(host)) return 'That address uses a wildcard DNS name that can point at this computer or the local network, so it is not allowed.';
+  const local = isPrivateHost(host);
+  if (!local && u.port && u.port !== '80' && u.port !== '443') return 'Web addresses with an unusual port number are not allowed.';
+  if (local && blockedPorts().has(u.port || (u.protocol === 'https:' ? '443' : '80'))) return 'Agents may never reach Dashed itself.';
+  if (local && !opts.allowLocal) return 'Agents may not reach this computer or the local network from the web tools.';
+  return null;
+}
+
+function checkWeb(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (!ctx.agent.allowWeb) return deny('This agent is not allowed to use the web.');
+  if (toolName === 'WebSearch') return allow('Web search is on for this agent.');
+  const why = checkUrl(str(input.url), { allowLocal: false });
+  return why ? deny(why) : allow('Public web page.');
+}
+
+// ---------------------------------------------------------------- MCP
+
+function splitMcp(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__(.+?)__(.+)$/.exec(name);
+  return m ? { server: m[1], tool: m[2] } : null;
+}
+
+/** Words in a tool name: get_records, getRecords, API-post-search, notion-fetch. */
+function toolWords(tool: string): string[] {
+  return tool
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+const MCP_DENY_VERBS = new Set([
+  'send', 'post', 'publish', 'activate', 'deactivate', 'delete', 'execute', 'exec', 'trigger', 'merge', 'push', 'reply', 'forward', 'invite',
+  'broadcast', 'tweet', 'notify', 'pay', 'purchase', 'buy', 'charge', 'refund', 'transfer', 'trade', 'destroy', 'drop', 'trash', 'wipe', 'purge',
+]);
+const MCP_WRITE_VERBS = new Set([
+  'create', 'update', 'set', 'add', 'edit', 'write', 'upsert', 'insert', 'modify', 'patch', 'put', 'move', 'rename', 'upload', 'import', 'convert',
+  'apply', 'save', 'enable', 'disable', 'assign', 'complete', 'mark', 'label', 'tag', 'approve', 'schedule', 'book', 'cancel', 'restore', 'copy',
+  'duplicate', 'remove', 'archive', 'run', 'start', 'stop', 'submit', 'share', 'sync', 'deploy', 'install', 'reset', 'revoke', 'grant', 'login',
+]);
+const MCP_READ_VERBS = new Set(['get', 'list', 'search', 'read', 'query', 'fetch', 'find', 'describe', 'status', 'show', 'retrieve']);
+
+/** MCP servers that drive a web browser (Playwright, Puppeteer, Chrome DevTools, browser-use and the like). */
+export const isBrowserServer = (server: string): boolean => /playwright|puppeteer|browser|chrom(e|ium)|selenium|webdriver/i.test(server);
+
+/** This computer only: localhost, 127.x.x.x and ::1 (not the local network). */
+function isLoopbackHost(hostname: string): boolean {
+  let h = hostname.toLowerCase().replace(/\.$/, '');
+  if (h.startsWith('[') && h.endsWith(']')) h = h.slice(1, -1);
+  if (h === 'localhost' || h === '::1') return true;
+  const v4 = /^(?:::ffff:)?(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.exec(h);
+  return !!v4 && Number(v4[1]) === 127;
+}
+
+/** Argument names that carry a web address to a browser tool: url, href, uri, their plurals, and any name ending in "url". */
+const isBrowserUrlKey = (k: string): boolean => /^(url|href|uri)s?$/i.test(k) || /url$/i.test(k);
+
+/** Every web address a browser tool was given, nested objects and lists included (a few levels deep). */
+function browserUrls(input: Input): string[] {
+  const out: string[] = [];
+  const visit = (v: unknown, named: boolean, depth: number): void => {
+    if (depth > 4 || out.length > 50) return;
+    if (typeof v === 'string') {
+      if (named && v.trim()) out.push(v.trim());
+    } else if (Array.isArray(v)) v.slice(0, 50).forEach((x) => visit(x, named, depth + 1));
+    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) visit(x, isBrowserUrlKey(k), depth + 1);
+  };
+  visit(input, false, 0);
+  return out;
+}
+
+/**
+ * Where a browser may go. Never Dashed itself. An agent with web access may open public pages and local dev servers.
+ * An agent without web access may open pages on this computer only, so text it was given cannot send it to a public site.
+ */
+function browserUrlReason(raw: string, ctx: ToolContext): string | null {
+  const why = checkUrl(raw, { allowLocal: true });
+  if (why) return why;
+  if (ctx.agent.allowWeb) return null;
+  const u = new URL(raw); // checkUrl has parsed it already
+  if (u.protocol === 'about:') return null;
+  return isLoopbackHost(u.hostname) ? null : 'This agent is not allowed to use the web, so its browser may only open pages on this computer.';
+}
+
+function checkPlaywright(tool: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (tool === 'browser_run_code_unsafe') return deny('Running unrestricted code in the browser is never allowed.');
+  for (const u of browserUrls(input)) {
+    const why = browserUrlReason(u, ctx);
+    if (why) return deny(why);
+  }
+  if (tool === 'browser_file_upload') {
+    const paths = Array.isArray(input.paths) ? input.paths.filter((p): p is string => typeof p === 'string') : [];
+    for (const p of paths) {
+      if (isNetworkPath(p)) return deny('Network paths are not allowed.');
+      const abs = resolveAgentPath(p, ctx);
+      const cred = credentialReason(abs, ctx);
+      if (cred) return deny(cred);
+    }
+    return ask({
+      risk: 'high',
+      title: `${ctx.agent.name} wants to upload ${paths.length === 1 ? 'a file' : `${paths.length} files`} in the browser`,
+      action: paths.length ? paths.join('\n') : 'browser_file_upload',
+      reason: 'Uploading sends files from this computer to a website.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  if (tool === 'browser_evaluate') {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants to run JavaScript in the browser`,
+      action: str(input.function) || str(input.expression) || JSON.stringify(input),
+      reason: ctx.agent.allowWeb
+        ? 'Scripts in the page can read or change what the page shows and sends.'
+        : 'Scripts in the page can read or change what the page shows and sends, and could reach the web, which this agent may not use.',
+      // Without web access each script is checked by you, so a script cannot quietly send data to a public site.
+      canAllowForRun: ctx.agent.allowWeb,
+      canGrant: false,
+    });
+  }
+  return allow('Browser automation.');
+}
+
+function checkDashedTool(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (name === SESSION_REPORT_TOOL) {
+    // It only tells Dashed the goal is done or that the owner is needed; it changes nothing.
+    return ctx.run.keepWorking === true ? allow('Reports to Dashed; changes nothing.') : deny('Only keep-working sessions report this way. Put your answer in your final message.');
+  }
+  // Role tools belong to one built-in agent by id. Their own server code is the guard:
+  // dispatch decides what starts and what waits for the owner.
+  const owner = roleToolOwner(name);
+  if (owner) {
+    if (ctx.agent.id !== owner) return deny('Only the Chief of Staff dispatches work to other agents.');
+    return allow('Chief of Staff dispatch: Dashed decides what starts and what waits for the person you work for.');
+  }
+  if (!DASHED_ALL_TOOL_NAMES.includes(name)) return deny('Dashed does not have that tool.');
+  const group = dashedToolGroup(name);
+  if (!group || !ctx.agent.dashedTools.includes(group)) return deny(`This agent does not have the Dashed ${group ?? 'tool'} tools.`);
+  if (DASHED_READ_ONLY_TOOL_NAMES.includes(name)) return allow('Read-only Dashed tool.');
+  const short = name.slice(DASHED_TOOL_PREFIX.length);
+  const folderName = runFolderName(ctx);
+  if (short === 'run_tests') {
+    const script = str(input.script) || 'test';
+    const shown = script === 'test' ? 'npm test' : `npm run ${script}`;
+    const cmd = npmScriptCommand(cwdOf(ctx), script);
+    const hooks = npmLifecycleScripts(cwdOf(ctx), script);
+    const skipped = hooks.length ? `\nThese also exist but will NOT run: ${hooks.map((h) => `${h.name} (${h.command})`).join(', ')}` : '';
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants to run ${shown} in ${folderName}`,
+      action: `${cmd ? `${shown}  (runs: ${cmd})` : shown}${skipped}`,
+      reason: hooks.length
+        ? `Tests run the project's own scripts on this computer, and the agent may have changed them. This project also has ${hooks.map((h) => h.name).join(' and ')}, which Dashed will not run.`
+        : "Tests run the project's own scripts on this computer, and the agent may have changed them.",
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  if (short === 'notion_add_comment') {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants to comment on a task`,
+      action: `Task ${str(input.id)}: ${str(input.text)}`,
+      reason: 'This adds a comment to the task tracker, where anyone who can see the tracker can read it.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  if (short === 'notion_set_status') {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants to change a task's status`,
+      action: `Task ${str(input.id)}: set status to "${str(input.status)}"`,
+      reason: 'This changes the task tracker, where anyone who can see the tracker can see the new status.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  return deny('Dashed does not allow that tool.');
+}
+
+/** Argument names that carry a file path, a file address or a web address to an MCP tool. */
+const MCP_PATH_KEYS = new Set(['uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris']);
+
+interface McpArgs {
+  deny?: string;
+  /** A file path or file:// address outside the folders this agent may read. */
+  outside: boolean;
+  /** A web address argument (already checked as public). */
+  hasUrl: boolean;
+  /** Any path or address argument at all. */
+  any: boolean;
+}
+
+/** Look at the string arguments that name files or addresses: credentials and local addresses are denied. */
+function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
+  const res: McpArgs = { outside: false, hasUrl: false, any: false };
+  const values: string[] = [];
+  const visit = (v: unknown): void => {
+    if (typeof v === 'string') {
+      if (v.trim()) values.push(v.trim());
+    } else if (Array.isArray(v)) v.slice(0, 50).forEach(visit);
+  };
+  for (const [k, v] of Object.entries(input)) if (MCP_PATH_KEYS.has(k.toLowerCase())) visit(v);
+  for (const raw of values) {
+    res.any = true;
+    if (hasHiddenUnicode(raw)) return { ...res, deny: 'An argument contains hidden Unicode characters.' };
+    if (/^https?:\/\//i.test(raw)) {
+      res.hasUrl = true;
+      const why = checkUrl(raw, { allowLocal: false });
+      if (why) return { ...res, deny: why };
+      continue;
+    }
+    let p = raw;
+    if (/^file:/i.test(raw)) {
+      try {
+        p = fileURLToPath(raw);
+      } catch {
+        return { ...res, deny: 'That file address is not valid.' };
+      }
+    }
+    if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
+    const abs = resolveAgentPath(p, ctx);
+    const cred = credentialReason(abs, ctx);
+    if (cred) return { ...res, deny: cred };
+    if (!(inAny(abs, readableDirs(ctx)) || ownSessionFile(abs, ctx))) res.outside = true;
+  }
+  return res;
+}
+
+/** Converters read whatever file or address they are given, so an approval is never reused. */
+const isConverterServer = (server: string): boolean => /markitdown/i.test(server);
+
+/**
+ * Name segments of servers (or tools) that carry messages to other people: mail, chat, SMS, calendars and support desks.
+ * Names are cut into words (help-desk, google-calendar, conversationsAddMessage) and each word is compared whole, so
+ * "desktop" or "composite" never count. Any word holding "mail" counts (gmail, email, mailchimp).
+ */
+const MESSAGING_WORDS = new Set(['gmail', 'outlook', 'slack', 'teams', 'discord', 'telegram', 'whatsapp', 'sms', 'twilio', 'chat', 'message', 'messaging', 'intercom', 'zendesk', 'calendar', 'desk', 'ticket']);
+/** On a messaging server, a tool whose name holds one of these (as whole words, in this order) reaches other people. */
+const MESSAGING_SEND_PARTS = ['send', 'post', 'reply', 'forward', 'publish', 'create_message', 'add_message', 'create_draft', 'comment', 'invite', 'share'].map((p) => p.split('_'));
+
+/** A word, or the same word without a plural s (tickets, comments, chats). */
+const sameWord = (w: string, want: string): boolean => w === want || w === `${want}s`;
+
+const isMessagingName = (name: string): boolean =>
+  toolWords(name).some((w) => w.includes('mail') || [...MESSAGING_WORDS].some((m) => sameWord(w, m)));
+
+/** True when this MCP call could send, post or share something to other people through a messaging server. */
+export function isMessagingSend(server: string, tool: string): boolean {
+  if (!isMessagingName(server) && !isMessagingName(tool)) return false;
+  const ws = toolWords(tool);
+  return MESSAGING_SEND_PARTS.some((part) => ws.some((_, i) => part.every((p, j) => i + j < ws.length && sameWord(ws[i + j], p))));
+}
+
+/** A tool on a browser server that runs a script in the page (browser_evaluate, javascript_tool, run_code, evaluate). */
+export function isBrowserScriptTool(server: string, tool: string): boolean {
+  if (!isBrowserServer(server)) return false;
+  const ws = toolWords(tool);
+  return ws.some((w) => ['evaluate', 'eval', 'javascript', 'js', 'script', 'scripts'].includes(w)) || (ws.includes('run') && ws.includes('code'));
+}
+
+function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (name.startsWith(DASHED_TOOL_PREFIX)) return checkDashedTool(name, input, ctx);
+  const parts = splitMcp(name);
+  if (!parts) return deny('Dashed does not allow that tool.');
+  const { server, tool } = parts;
+  if (!ctx.allowUnpickedMcp && !ctx.run.pick.mcpServers.includes(server)) return deny(`The ${server} MCP server was not given to this run.`);
+  if (/playwright/i.test(server)) return checkPlaywright(tool, input, ctx);
+  if (isBrowserServer(server)) {
+    for (const u of browserUrls(input)) {
+      const why = browserUrlReason(u, ctx);
+      if (why) return deny(why);
+    }
+  }
+  const args = inspectMcpArgs(input, ctx);
+  if (args.deny) return deny(args.deny);
+  const ws = toolWords(tool);
+  if (ws.some((w) => MCP_DENY_VERBS.has(w))) return deny('Agents never send, post, publish, delete, execute, trigger, merge, push or pay through MCP tools.');
+  if (isBrowserScriptTool(server, tool)) {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants to run a script in the browser`,
+      action: `${server}: ${tool} ${JSON.stringify(input)}`,
+      reason: ctx.agent.allowWeb
+        ? 'Scripts in the page can read or change what the page shows and sends.'
+        : 'Scripts in the page can read or change what the page shows and sends, and could reach the web, which this agent may not use.',
+      // The same rule as browser_evaluate: without web access you check each script.
+      canAllowForRun: ctx.agent.allowWeb,
+      canGrant: false,
+    });
+  }
+  if (isMessagingSend(server, tool)) {
+    // A draft, a comment or an added message reaches other people. You see each one; it is never allowed for the whole run.
+    return ask({
+      risk: 'high',
+      title: `${ctx.agent.name} wants to use ${tool} on ${server}`,
+      action: `${server}: ${tool} ${JSON.stringify(input)}`,
+      reason: `This could send, post or share something to other people through ${server}, so you decide each time.`,
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  const converter = isConverterServer(server);
+  const readOnly = !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
+  if (readOnly && !converter && !args.outside && !args.hasUrl) return allow('Read-only MCP tool.');
+  if (readOnly) {
+    return ask({
+      risk: 'low',
+      title: `${ctx.agent.name} wants to use ${tool} on ${server} with ${args.outside ? 'a file outside its folders' : 'a web address or file'}`,
+      action: `${server}: ${tool} ${JSON.stringify(input)}`,
+      reason: args.outside ? 'This tool would read a file outside the folders this agent works in.' : 'This tool would fetch a web address or file, so it waits for you.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  return ask({
+    risk: 'medium',
+    title: `${ctx.agent.name} wants to use ${tool} on ${server}`,
+    action: `${server}: ${tool} ${JSON.stringify(input)}`,
+    reason: args.outside ? `This tool can change things in ${server}, and it names a file outside the folders this agent works in.` : `This tool can change things in ${server}.`,
+    canAllowForRun: !converter && !args.outside && !args.hasUrl,
+    canGrant: false,
+  });
+}
+
+// ---------------------------------------------------------------- one tool call
+
+function evaluate(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (READ_TOOLS.has(toolName)) return checkRead(toolName, input, ctx);
+  if (WRITE_TOOLS.has(toolName)) return checkWrite(toolName, input, ctx);
+  if (SHELL_TOOLS.has(toolName)) return checkShell(toolName, input, ctx);
+  if (toolName === 'WebFetch' || toolName === 'WebSearch') return checkWeb(toolName, input, ctx);
+  if (toolName.startsWith('mcp__')) return checkMcp(toolName, input, ctx);
+  if (PLAIN_ALLOW.has(toolName)) return allow('Planning and lookup tools are always allowed.');
+  if (SHELL_HELPERS.has(toolName)) return ctx.agent.allowShell ? allow("Manages the agent's own background commands.") : deny('This agent has no shell.');
+  if (SUBAGENT_TOOLS.has(toolName)) return deny('Dashed agents do not start sub-agents. Do the work yourself.');
+  if (toolName === 'AskUserQuestion') {
+    return ctx.run.keepWorking === true
+      ? deny('Ask the owner with mcp__dashed__session_report (status needs_owner, your question), then end your turn.')
+      : deny('Nobody can answer questions during a Dashed run. Make a sensible choice and say what you assumed.');
+  }
+  return deny(`Dashed does not allow the ${toolName} tool.`);
+}
+
+// ---------------------------------------------------------------- remembering approvals
+
+function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null {
+  if (WRITE_TOOLS.has(toolName)) {
+    const target = writeTarget(toolName, input);
+    if (!target || isNetworkPath(target)) return null;
+    return `write|${path.dirname(resolveAgentPath(target, ctx))}`;
+  }
+  if (SHELL_TOOLS.has(toolName)) {
+    const command = str(input.command);
+    if (!command.trim()) return null;
+    return shellKey(command, analyseShell(command, ctx));
+  }
+  if (READ_TOOLS.has(toolName)) {
+    const raw = toolName === 'Read' ? str(input.file_path) : toolName === 'Glob' ? globBase(str(input.pattern), str(input.path) || cwdOf(ctx)) : str(input.path) || cwdOf(ctx);
+    if (!raw || isNetworkPath(raw)) return null;
+    const abs = resolveAgentPath(raw, ctx);
+    // A search that waits because its folder holds credential files is never remembered.
+    if (toolName === 'Grep' && searchReachesCredentials(abs, input) && safeIsDir(abs)) return null;
+    // A single file outside the roots is remembered by its exact path, never by its folder.
+    return `read|${abs}`;
+  }
+  if (toolName.startsWith(DASHED_TOOL_PREFIX)) return null;
+  const parts = splitMcp(toolName);
+  if (parts) {
+    if (/playwright/i.test(parts.server) && parts.tool === 'browser_file_upload') return null;
+    if (isConverterServer(parts.server)) return null;
+    if (isMessagingSend(parts.server, parts.tool)) return null; // never remembered, not even for this run
+    // A browser script from an agent without web access is checked by you every time.
+    if (!ctx.agent.allowWeb && (isBrowserScriptTool(parts.server, parts.tool) || (/playwright/i.test(parts.server) && parts.tool === 'browser_evaluate'))) return null;
+    const args = inspectMcpArgs(input, ctx);
+    if (args.deny || args.outside || args.hasUrl) return null;
+    return `mcp|${parts.server}|${parts.tool}`;
+  }
+  return null;
+}
+
+function safeIsDir(abs: string): boolean {
+  try {
+    return fs.statSync(abs).isDirectory();
+  } catch {
+    return true; // unknown: treat as a folder, which is the cautious reading
+  }
+}
+
+function keyCovers(allowed: string, key: string): boolean {
+  const [ak, ...arest] = allowed.split('|');
+  const [k, ...rest] = key.split('|');
+  if (ak !== k) return false;
+  if (k === 'write' || k === 'read') return sameOrInside(rest.join('|'), arest.join('|'));
+  return allowed.toLowerCase() === key.toLowerCase();
+}
+
+/** A standing grant or an "allow for this run" that covers this exact call, or null. */
+export function standingAllow(toolName: string, input: Input, ctx: ToolContext): string | null {
+  const key = keyFor(toolName, input, ctx);
+  if (!key) return null;
+  if (ctx.runAllows.some((ra) => keyCovers(ra.key, key))) return 'You allowed this for the rest of the run.';
+  for (const g of ctx.grants) {
+    if (g.agentId !== ctx.agent.id) continue;
+    if (WRITE_TOOLS.has(toolName) && (g.tool === 'Edit' || g.tool === 'Write')) {
+      const abs = resolveAgentPath(writeTarget(toolName, input), ctx);
+      if (sameOrInside(abs, g.folder)) return 'Allowed by your standing permission for this folder.';
+    }
+    if (SHELL_TOOLS.has(toolName) && g.tool === 'Bash' && g.commandPrefix) {
+      // A grant names one exact command (older grants named two words, so they now match only that exact text).
+      if (normalCommand(str(input.command)) === normalCommand(g.commandPrefix) && sameOrInside(ctx.run.folder, g.folder)) {
+        return 'Allowed by your standing permission for this command.';
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The grant "Always allow here" creates for this call, or null when it cannot be granted.
+ * Edit and Write: the run's project folder when the file is in it, else the file's folder.
+ * Bash and PowerShell: the exact command (never a prefix), in the run's project folder.
+ */
+export function grantFor(toolName: string, input: Input, ctx: ToolContext): Omit<Grant, 'id' | 'createdAt'> | null {
+  const key = keyFor(toolName, input, ctx);
+  if (!key) return null;
+  if (WRITE_TOOLS.has(toolName)) {
+    const abs = resolveAgentPath(writeTarget(toolName, input), ctx);
+    const folder = sameOrInside(abs, ctx.run.folder) ? canonical(ctx.run.folder) : path.dirname(abs);
+    return { agentId: ctx.agent.id, tool: toolName === 'Write' ? 'Write' : 'Edit', folder };
+  }
+  if (SHELL_TOOLS.has(toolName)) {
+    const prefix = str(input.command).trim().replace(/\s+/g, ' ');
+    return prefix ? { agentId: ctx.agent.id, tool: 'Bash', folder: canonical(ctx.run.folder), commandPrefix: prefix } : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the policy
+
+export const createPolicy: CreatePolicy = (): Policy => ({
+  check(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): PolicyVerdict {
+    try {
+      const input = isRecord(rawInput) ? rawInput : {};
+      const hard = globalDeny(toolName, input);
+      if (hard) return deny(hard);
+      const verdict = evaluate(toolName, input, ctx);
+      if (verdict.decision !== 'ask') return verdict;
+      const standing = standingAllow(toolName, input, ctx);
+      return standing ? allow(standing) : verdict;
+    } catch {
+      return deny('Dashed could not check this action, so it was refused.');
+    }
+  },
+
+  allowKey(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): string | null {
+    try {
+      return keyFor(toolName, isRecord(rawInput) ? rawInput : {}, ctx);
+    } catch {
+      return null;
+    }
+  },
+
+  disallowedTools(agent: AgentDef): string[] {
+    const out = [
+      'Agent',
+      'Task',
+      'Read(**/.env)',
+      'Read(**/.env.*)',
+      'Read(**/*.env)',
+      'Read(**/*.pem)',
+      'Read(**/*.key)',
+      'Read(**/id_rsa*)',
+      'Read(**/.credentials.json)',
+      'Read(**/.claude.json)',
+      'Read(**/.mcp.json)',
+      'Read(**/.mcp.json.bak*)',
+      'Read(**/credentials.json)',
+      'Read(**/client_secret*.json)',
+      'Read(**/token.json)',
+      'Read(**/*.tfvars)',
+      'Read(**/.npmrc)',
+      'Read(**/.git-credentials)',
+      'Read(**/Subscriptions.md)',
+      'Read(**/.ssh/**)',
+      'Bash(git push --force*)',
+      'Bash(git push -f*)',
+      'Bash(git push --mirror*)',
+      'Bash(npm publish*)',
+    ];
+    if (!agent.allowShell) out.push('Bash', 'PowerShell');
+    if (!agent.allowWeb) out.push('WebFetch', 'WebSearch');
+    return out;
+  },
+
+  builtinTools(agent: AgentDef): string[] {
+    const tools = ['Read', 'Grep', 'Glob', 'TodoWrite', 'Skill', 'Write'];
+    if (agent.allowWeb) tools.push('WebSearch', 'WebFetch');
+    if (agent.level === 'change') tools.push('Edit', 'NotebookEdit');
+    if (agent.allowShell) tools.push('Bash', 'PowerShell', 'TaskStop');
+    return tools.filter((t) => BUILTIN.has(t));
+  },
+});

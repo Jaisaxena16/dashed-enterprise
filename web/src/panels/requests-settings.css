@@ -1,0 +1,68 @@
+/* Settings, Requests. Rows come from views.css (.vw-set) and the area list from tasklists.css (.tl-*). */
+.rs-row .rs-control {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.rs-narrow {
+  width: 120px;
+}
+.rs-wide {
+  width: min(440px, 100%);
+}
+.rs-domains {
+  display: grid;
+  gap: var(--s-3);
+  justify-items: end;
+  min-width: 0;
+}
+.rs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--raised);
+  font-size: var(--fs-14);
+}
+.rs-add {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.rs-areas {
+  padding: var(--s-4) 0 0;
+  border-top: 1px solid var(--line);
+}
+.rs-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-3);
+  margin-top: var(--s-5);
+  padding-top: var(--s-4);
+  border-top: 1px solid var(--line);
+}
+.rs-save__text {
+  margin-right: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+@media (max-width: 720px) {
+  .rs-row .rs-control,
+  .rs-domains,
+  .rs-chips {
+    justify-content: flex-start;
+    justify-items: start;
+  }
+}

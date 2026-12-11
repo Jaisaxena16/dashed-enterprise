@@ -1,0 +1,173 @@
+/* Agent answers rendered from markdown: calm reading type (Dashed Studio), a 68ch measure, tokens from theme.css.
+   .md--read is the chat reading size (16 px, roomier spacing) used for agent replies, files and questions. */
+.md {
+  font-size: var(--fs-15);
+  line-height: 1.6;
+  color: var(--ink);
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+.md--read {
+  max-width: none;
+  font-size: 1rem;
+  line-height: 1.62;
+}
+/* Margins sit at zero specificity (:where) so the flow spacing below always wins. */
+.md :where(p, ul, ol, pre, blockquote, h4, h5, hr, table) {
+  margin: 0;
+}
+.md > * + * {
+  margin-top: 0.85em;
+}
+/* Reading width: 60 to 75 characters a line for text; tables and code may use the full card. */
+.md--read > :where(p, ul, ol, blockquote, h4, h5) {
+  max-width: 60ch;
+}
+.md h4,
+.md h5 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.md > h4,
+.md > h5 {
+  margin-top: 1.4em;
+}
+.md > h4:first-child,
+.md > h5:first-child {
+  margin-top: 0;
+}
+.md h4 {
+  font-size: 1.1em;
+}
+.md h4.md-h1 {
+  font-size: 1.25em;
+  letter-spacing: -0.02em;
+}
+.md h5 {
+  font-size: 1em;
+}
+.md > h4 + *,
+.md > h5 + * {
+  margin-top: 0.45em;
+}
+.md ul,
+.md ol {
+  padding-left: 1.3em;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li > ul,
+.md li > ol {
+  margin-top: 0.35em;
+}
+.md li {
+  padding-left: 0.15em;
+}
+.md li + li {
+  margin-top: 0.35em;
+}
+.md li::marker {
+  color: var(--ink-3);
+}
+.md strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.md em {
+  font-style: italic;
+}
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.md pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  overflow: auto;
+  max-height: 420px;
+}
+.md pre code {
+  padding: 0;
+  background: none;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  white-space: pre;
+}
+.md a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.md a:hover {
+  text-decoration-color: var(--ink);
+}
+.md blockquote {
+  margin-inline: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--line-2);
+  color: var(--ink-2);
+}
+.md blockquote p + p {
+  margin-top: 0.5em;
+}
+.md hr {
+  height: 1px;
+  border: 0;
+  background: var(--line);
+  margin-block: 1.2em;
+}
+
+/* Tables scroll inside their own box, never the drawer. */
+.md .md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+}
+.md .md-table:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.md table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.md th,
+.md td {
+  max-width: 34ch;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.md th {
+  background: var(--bg-2);
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.md tbody tr:last-child td {
+  border-bottom: 0;
+}

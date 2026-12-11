@@ -1,0 +1,423 @@
+/* Task, run, agent and command animations, recoloured for Dashed Studio: agent-colour
+   rings and soft shadows on white, no neon glow. Transform and opacity only.
+   Every one-shot is replayed by a React key; every loop is static under reduced motion
+   (the system setting or Dashed's own switch, which sets <html data-motion="reduced">). */
+
+/* ---------------------------------------------------------------- live ring
+   A comet of the agent's colour circling the edge of a card, chip or avatar. The clipper keeps only a
+   2 px band (mask) and never moves; the oversized conic square inside it turns. */
+
+.fx-ring {
+  --fx-w: 2px;
+  position: absolute;
+  inset: calc(var(--fx-w) * -1);
+  padding: var(--fx-w);
+  border-radius: var(--fx-r, 12px);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+  background: color-mix(in srgb, var(--fx-c, #191919) 24%, transparent);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+.fx-ring--card {
+  --fx-r: calc(var(--r-md, 16px) + 2px);
+}
+.fx-ring--chip {
+  --fx-r: calc(var(--r-lg, 24px) + 2px);
+}
+.fx-ring--avatar {
+  --fx-w: 2.5px;
+  --fx-r: 34%;
+}
+/* the agent tile squircle (23 percent radius, plus the ring) */
+.fx-ring--tile {
+  --fx-w: 3px;
+  --fx-r: 27%;
+  inset: -6px;
+}
+.fx-ring__spin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 320%;
+  aspect-ratio: 1;
+  margin-left: -160%;
+  margin-top: -160%;
+  background: conic-gradient(from 0deg, transparent 0 58%, var(--fx-c, #191919) 92%, transparent 100%);
+  animation: fx-spin 2.4s linear infinite;
+  will-change: transform;
+}
+.fx-ring--avatar .fx-ring__spin {
+  width: 220%;
+  margin-left: -110%;
+  margin-top: -110%;
+  animation-duration: 1.6s;
+}
+@keyframes fx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Reduced motion: a still ring in the agent's colour, no turning. */
+@media (prefers-reduced-motion: reduce) {
+  .fx-ring__spin {
+    animation: none;
+    width: 100%;
+    margin: 0;
+    left: 0;
+    top: 0;
+    height: 100%;
+    background: var(--fx-c, #191919);
+    opacity: 0.8;
+    will-change: auto;
+  }
+}
+html[data-motion='reduced'] .fx-ring__spin {
+  animation: none;
+  width: 100%;
+  margin: 0;
+  left: 0;
+  top: 0;
+  height: 100%;
+  background: var(--fx-c, #191919);
+  opacity: 0.8;
+  will-change: auto;
+}
+
+/* ---------------------------------------------------------------- task cards */
+
+.vw-task.fx-task {
+  position: relative;
+}
+
+/* one light band crossing a card that has just been created */
+.fx-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+.fx-sweep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 60%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgb(var(--ink-rgb) / 0.025) 30%,
+    rgb(var(--ink-rgb) / 0.06) 50%,
+    rgb(var(--ink-rgb) / 0.025) 66%,
+    transparent 100%
+  );
+  transform: translateX(-120%);
+  animation: fx-sweep 0.9s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.12s 1 both;
+}
+@keyframes fx-sweep {
+  to {
+    transform: translateX(260%);
+  }
+}
+
+/* the agent's avatar popping onto a card */
+.fx-pop {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.fx-pop__ring {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--fx-c, #191919);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: fx-ring-out 0.7s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+@keyframes fx-ring-out {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+
+/* a row or card that is new, in the table views */
+.fx-row-in {
+  animation: fx-row-in 0.42s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+@keyframes fx-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* a new agent in the roster materialises: scale 0.94 to 1, rise 8 px, fade in */
+.fx-materialise {
+  position: relative;
+  animation: fx-materialise 0.4s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+@keyframes fx-materialise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fx-materialise > .fx-sweep {
+  border-radius: var(--r-md, 10px);
+}
+
+/* status dots and pills */
+.fx-swap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.fx-swap__item {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+}
+.fx-popchange {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* rolling numbers */
+.fx-roll {
+  position: relative;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+.fx-roll__n {
+  display: inline-block;
+}
+
+/* ---------------------------------------------------------------- dock chips */
+
+.fx-chipfx {
+  position: relative;
+  display: block;
+  border-radius: var(--r-lg, 14px);
+}
+.fx-tilt {
+  position: relative;
+  display: block;
+  border-radius: var(--r-lg, 14px);
+  transition: transform 0.2s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.agent-chip.fx-chip {
+  position: relative;
+}
+.fx-steproll {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-steproll__line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* a one-shot flash over a chip: mint when a run is done, coral when it fails, amber for a need */
+.fx-flash {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-lg, 14px);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  border: 2px solid var(--fx-flash, var(--mint));
+  background: color-mix(in srgb, var(--fx-flash, var(--mint)) 14%, transparent);
+  animation: fx-flash 0.9s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+.fx-flash--mint {
+  --fx-flash: var(--mint);
+}
+.fx-flash--coral {
+  --fx-flash: var(--coral);
+}
+.fx-flash--amber {
+  --fx-flash: var(--amber);
+}
+@keyframes fx-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.025);
+  }
+}
+
+/* ---------------------------------------------------------------- run drawer */
+
+.fx-tick {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--live);
+  color: var(--on-fill);
+}
+.fx-tick svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fx-tick__ring {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--mint);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: fx-ring-out 0.9s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.15s 1 both;
+}
+.fx-bloom {
+  position: relative;
+}
+/* a coral edge that appears around a failed outcome and settles to a faint outline */
+.fx-fail {
+  position: relative;
+}
+.fx-fail::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--coral);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.4;
+  animation: fx-edge 1.4s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+@keyframes fx-edge {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.4;
+  }
+}
+/* the newest step's icon spins once */
+.step__icon.fx-spin svg {
+  animation: fx-spin-once 0.65s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 1 both;
+}
+@keyframes fx-spin-once {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------- avatars with a live ring */
+
+.fx-av {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+}
+
+/* ---------------------------------------------------------------- reduced motion for one-shots
+   Movement and scaling are dropped; a short colour or opacity cross-fade stays. */
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-sweep {
+    display: none;
+  }
+  .fx-row-in,
+  .fx-materialise {
+    animation: fx-soft 0.25s linear 1 both;
+  }
+  .fx-pop__ring,
+  .fx-tick__ring {
+    animation: fx-soft-out 0.5s linear 1 both;
+  }
+  .fx-flash {
+    animation: fx-soft-out 0.6s linear 1 both;
+  }
+  .step__icon.fx-spin svg {
+    animation: none;
+  }
+}
+html[data-motion='reduced'] .fx-sweep {
+  display: none;
+}
+html[data-motion='reduced'] .fx-row-in,
+html[data-motion='reduced'] .fx-materialise {
+  animation: fx-soft 0.25s linear 1 both;
+}
+html[data-motion='reduced'] .fx-pop__ring,
+html[data-motion='reduced'] .fx-tick__ring {
+  animation: fx-soft-out 0.5s linear 1 both;
+}
+html[data-motion='reduced'] .fx-flash {
+  animation: fx-soft-out 0.6s linear 1 both;
+}
+html[data-motion='reduced'] .step__icon.fx-spin svg {
+  animation: none;
+}
+@keyframes fx-soft {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fx-soft-out {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+  }
+}

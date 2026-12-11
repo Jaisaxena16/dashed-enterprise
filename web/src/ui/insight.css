@@ -1,0 +1,480 @@
+/* Trends, deltas, rings, the bulk bar and the shortcut hint. Studio rules: white ground,
+   one ink colour, grey metadata, tabular numbers, colour only for state. Motion is transform, opacity and SVG
+   stroke only; reduced motion (the system setting or Settings > Motion) stops all of it at the end of this file. */
+
+/* ---------------------------------------------------------------- figures with a unit and a quiet decimal */
+
+.num__unit {
+  margin-left: 0.28em;
+  color: var(--ink-3);
+  font-family: var(--font-text);
+  font-size: max(0.4em, var(--fs-12));
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.num__dim,
+.odo__dim {
+  color: var(--ink-3);
+}
+
+/* ---------------------------------------------------------------- delta pill */
+
+.delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.delta svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+}
+.delta .num {
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- sparkline */
+
+.spark {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 72px;
+  max-width: 100%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.spark svg {
+  display: block;
+  overflow: visible;
+}
+.spark__line {
+  fill: none;
+  stroke: var(--azure);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: d 300ms var(--ease-out);
+  animation: spark-draw 700ms var(--ease-out) both;
+}
+.spark__area {
+  fill: var(--azure);
+  opacity: 0.1;
+  transition: d 300ms var(--ease-out);
+  animation: spark-fade 700ms var(--ease-out) both;
+}
+@keyframes spark-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes spark-fade {
+  from {
+    opacity: 0;
+  }
+}
+.spark__dot {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 50%;
+  background: var(--azure);
+  box-shadow: 0 0 0 2px var(--panel);
+  pointer-events: none;
+  animation: spark-fade 500ms 500ms var(--ease-out) both;
+}
+.spark__dot--hover {
+  animation: none;
+}
+.spark__tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  background: var(--dark);
+  color: var(--on-dark);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.spark__tip .num {
+  font-weight: 500;
+}
+.trend-empty {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------- ring */
+
+.ring {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.ring__track {
+  fill: none;
+  stroke: var(--line-2);
+}
+.ring__fill {
+  fill: none;
+  transition: stroke-dasharray 520ms var(--ease-out);
+}
+.ring__mid {
+  position: relative;
+  color: var(--ink);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* ---------------------------------------------------------------- floating bulk bar */
+
+.bulk {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 20px;
+  margin-left: calc(var(--rail-w) / 2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-3);
+  translate: -50% 0;
+}
+.bulk__count {
+  color: var(--ink);
+  font-size: var(--fs-15);
+  white-space: nowrap;
+}
+.bulk__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.bulk__clear {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.bulk__clear:hover {
+  background: var(--bg-2);
+  color: var(--ink);
+}
+.bulk__clear svg {
+  width: 18px;
+  height: 18px;
+}
+.bulk__note {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+
+/* ---------------------------------------------------------------- toast action (Undo) */
+
+.toast__action {
+  flex: none;
+  align-self: center;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--shadow-1);
+}
+.toast__action:hover {
+  background: var(--bg-2);
+}
+
+/* ---------------------------------------------------------------- the one-line shortcut hint */
+
+.key-hint {
+  flex: none;
+  width: 100%;
+  max-width: calc(var(--content-max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: var(--s-2) var(--gutter) var(--s-3) calc(var(--gutter) + 8px);
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-align: left;
+}
+
+/* ---------------------------------------------------------------- the row a key press lands on */
+
+[data-kn-row]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+html[data-motion='reduced'] .spark__line,
+html[data-motion='reduced'] .spark__area,
+html[data-motion='reduced'] .spark__dot {
+  animation: none;
+}
+html[data-motion='reduced'] .spark__line,
+html[data-motion='reduced'] .spark__area,
+html[data-motion='reduced'] .ring__fill {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spark__line,
+  .spark__area,
+  .spark__dot {
+    animation: none;
+  }
+  .spark__line,
+  .spark__area,
+  .ring__fill {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- Home: the line under each spec number */
+
+.spec__foot {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.spec__vs {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.35;
+}
+.spec__delta {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+/* ---------------------------------------------------------------- Home: the briefing held to two lines */
+
+.brief__sentence-wrap {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: 34em;
+}
+.brief__sentence-wrap .brief__sentence {
+  position: relative;
+  max-width: none;
+}
+.brief__sentence.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.brief__probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  visibility: hidden;
+  pointer-events: none;
+}
+.brief__more {
+  font-size: var(--fs-13);
+}
+
+/* ---------------------------------------------------------------- inner pages: the page fills the view, the hint sits under it */
+
+.view--page {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.view--page > .vw {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.pop {
+  display: inline-flex;
+  transform-origin: center;
+}
+
+/* ---------------------------------------------------------------- strip of days */
+
+.strip-wrap {
+  display: grid;
+  gap: 6px;
+}
+.strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.strip__day {
+  display: flex;
+  flex: 0 0 12px;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+}
+.strip__bar {
+  display: block;
+  width: 12px;
+  border-radius: 2px;
+  background: var(--ink-3);
+  transform-origin: bottom;
+  animation: strip-rise 520ms var(--ease-out) both;
+}
+.strip__day.is-zero .strip__bar {
+  width: 4px;
+  background: var(--line-2);
+}
+/* One accent per chart: today, the bar that matters. */
+.strip__day:last-child:not(.is-zero) .strip__bar {
+  background: var(--azure);
+}
+.strip__day:hover .strip__bar {
+  background: var(--ink);
+}
+.strip__axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  /* At least wide enough for two short dates side by side, so a 2-day strip never squashes its labels. */
+  max-width: max(calc(var(--strip-n, 14) * 20px - 8px), 15rem);
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+@keyframes strip-rise {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+}
+
+/* ---------------------------------------------------------------- the round select box */
+
+.sel-check {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--line-2);
+  border-radius: 50%;
+  background: var(--panel-solid);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), opacity 140ms var(--ease-out);
+}
+.sel-check::after {
+  content: '';
+  position: absolute;
+  left: 5.5px;
+  top: 3px;
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform 160ms var(--ease-out);
+}
+.sel-check:hover {
+  border-color: var(--ink-3);
+}
+.sel-check:checked {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.sel-check:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+.sel-check:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+/* Hidden until the row is hovered or focused, then always there once something is selected. */
+.sel-check--reveal {
+  opacity: 0;
+}
+.has-selection .sel-check--reveal,
+*:hover > .sel-check--reveal,
+*:focus-within > .sel-check--reveal,
+.sel-check--reveal:checked,
+.sel-check--reveal:focus-visible {
+  opacity: 1;
+}
+
+html[data-motion='reduced'] .strip__bar {
+  animation: none;
+}
+html[data-motion='reduced'] .sel-check,
+html[data-motion='reduced'] .sel-check::after {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip__bar {
+    animation: none;
+  }
+  .sel-check,
+  .sel-check::after {
+    transition: none;
+  }
+}
+
+/* The run drawer's header clock. */
+.rd-now__time {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-variant-numeric: tabular-nums;
+}
+.today__ring { align-self: center; }

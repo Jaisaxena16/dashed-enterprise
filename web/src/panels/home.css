@@ -1,0 +1,1279 @@
+/* Home, Night shift look: graphite cards one step above the page. Top: the date as the
+   page title with one live line and the briefing sentence. Left column: four spec tiles (two by two), Needs you and
+   Today, each a card. Right: the mission control wall (web/src/mission/wall.css), the one view of the agents. The 3D floor and the
+   agent dock are no longer on Home. Designed at 1600 x 980 and 3840 x 1080, and down to 1280 x 800. */
+
+/* ---------------------------------------------------------------- grid */
+
+.view--home {
+  overflow-y: auto;
+}
+
+.home {
+  --home-side: clamp(21rem, 23vw, 30rem);
+  display: grid;
+  grid-template-columns: var(--home-side) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    'top top'
+    'side wall';
+  column-gap: 20px;
+  row-gap: 20px;
+  min-height: 100%;
+  padding: 8px var(--gutter) 28px calc(var(--gutter) - 8px);
+}
+.home__top {
+  grid-area: top;
+  min-width: 0;
+}
+.home__side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.home__wall {
+  grid-area: wall;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- the head: greeting, live line, briefing sentence */
+
+.brief {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 32px;
+}
+.brief__text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.brief__greeting {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 1.9vw, 2.125rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.brief__word-wrap,
+.brief__word {
+  display: inline-block;
+}
+.brief__stamp {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-14);
+}
+.brief__say {
+  min-width: 0;
+  padding: 0 0 2px 24px;
+  border-left: 1px solid var(--line-2);
+}
+.brief__sentence {
+  margin: 0;
+  max-width: 62em;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.brief__meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 2px;
+}
+/* The Chief of Staff's narration: one calm line under the greeting, the last five sentences behind "Earlier". */
+.brief__narr {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.narr {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px 0 16px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+}
+/* The Chief of Staff's lamp (the signature): steady green while it talks about live work, dim when quiet. */
+.narr__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lamp-idle);
+  transition: background-color var(--t-med) var(--ease-out);
+}
+.narr__dot.is-live {
+  background: var(--live);
+}
+.narr__who {
+  flex: none;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.narr__line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.narr__line--link {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.narr__line--link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.narr__more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease-out);
+}
+.narr__more:hover {
+  background: var(--raised-hi);
+}
+.narr__chev {
+  width: 14px;
+  height: 14px;
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.narr__chev.is-open {
+  transform: rotate(180deg);
+}
+.narr__history {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  width: min(36rem, 100%);
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow-3);
+  transform-origin: top right;
+}
+.narr__item {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink);
+  font-size: var(--fs-14);
+  text-align: left;
+  cursor: pointer;
+}
+.narr__item:hover:not(:disabled) {
+  background: var(--hover-tint);
+}
+.narr__item:disabled {
+  cursor: default;
+}
+.narr__time {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 1279.98px) {
+  .brief {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .brief__say {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- spec tiles (two by two): a label, a figure, a change */
+
+.spec-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.spec {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 16px 16px 12px;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+  color: var(--ink);
+  text-align: left;
+  transition: box-shadow var(--t-fast) var(--ease-out), transform var(--t-fast) var(--ease-out);
+}
+.spec--button {
+  cursor: pointer;
+}
+.spec--button:hover {
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.spec--button:active {
+  transform: scale(0.98);
+}
+.spec__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.spec__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--ink-2);
+}
+/* Stat cards are numbers: a label, a figure and a change. The icon was decoration, so it goes. */
+.spec .spec__icon {
+  display: none;
+}
+.spec__icon svg {
+  width: 14px;
+  height: 14px;
+}
+.spec__label {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color var(--t-fast) var(--ease-out);
+}
+.spec--button:hover .spec__label {
+  color: var(--ink);
+}
+.spec__value-wrap {
+  position: relative;
+  display: inline-flex;
+  width: fit-content;
+}
+.spec__value {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 1.8vw, 2.25rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--ink);
+}
+.spec__value.is-amber {
+  color: var(--amber-ink);
+}
+.spec__value.is-azure {
+  color: var(--live-ink);
+}
+
+/* Needs you and Today sit in the side column as cards. */
+.home__side > .needs,
+.home__side > .home-list {
+  padding: 16px 16px 16px;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--card-line);
+}
+
+/* ---------------------------------------------------------------- the floor stage (the hero) */
+
+.floor-stage {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: clamp(26rem, calc(100dvh - var(--topbar-h) - var(--home-dock-h) - 6rem), 70rem);
+  border-radius: var(--r-xl);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-3);
+  overflow: hidden;
+  isolation: isolate;
+}
+.floor-stage__canvas {
+  position: absolute;
+  inset: 0;
+}
+.floor-stage__canvas > * {
+  width: 100%;
+  height: 100%;
+}
+
+/* fallback grid (also the loading state) */
+.floor-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s-4);
+  padding: var(--s-8);
+  overflow: auto;
+  border-radius: var(--r-xl);
+  background: var(--bg-2);
+}
+.floor-fallback.is-loading .ff-grid {
+  opacity: 0.6;
+}
+.ff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity var(--t-slow) var(--ease-out);
+}
+.ff-tile {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  width: 100%;
+  min-height: 168px;
+  padding: var(--s-5) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--t-fast) var(--ease-out),
+    box-shadow var(--t-med) var(--ease-out),
+    transform var(--t-med) var(--ease-out);
+}
+.ff-tile:hover {
+  box-shadow: var(--shadow-3);
+  transform: translateY(-2px);
+}
+.ff-tile:active {
+  transform: translateY(0) scale(0.97);
+}
+.ff-tile.is-selected {
+  border-color: var(--ink);
+}
+.ff-tile.is-drop {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgb(var(--shade-rgb) / 0.1), var(--shadow-2);
+  transform: translateY(-3px);
+}
+.ff-tile__name {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+}
+.ff-tile__label {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ff-tile.is-drop .ff-tile__label {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ff-note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- the agent tiles (the signature) */
+
+.dock {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-4) var(--s-3);
+  margin: 0;
+  padding: var(--s-2) 0 0;
+  list-style: none;
+}
+.dock__item {
+  display: flex;
+  flex: 0 0 auto;
+}
+.agent-tile {
+  --tile: clamp(3.5rem, 3.4vw, 4.75rem);
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  width: calc(var(--tile) + 2rem);
+  min-height: 44px;
+  padding: 6px 0 2px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.agent-tile:focus-visible {
+  outline: none;
+}
+.agent-tile:focus-visible .agent-tile__portrait {
+  box-shadow: var(--focus-ring), var(--tile-shadow);
+}
+.agent-tile__wrap {
+  position: relative;
+  display: block;
+  width: var(--tile);
+  height: var(--tile);
+}
+/*
+ * The portrait tile: a calm card in a very soft tint of the agent's colour, a hairline and a long soft shadow, with
+ * the agent's own worker figure rendered in it like a product shot (web/src/ui/AgentPortrait.tsx).
+ */
+.agent-tile__portrait {
+  --tile-shadow: 0 1px 2px rgb(var(--shade-rgb) / 0.06), 0 10px 20px -10px rgb(var(--shade-rgb) / 0.22), 0 26px 40px -26px rgb(var(--shade-rgb) / 0.28);
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--tile-r);
+  background: color-mix(in srgb, var(--tile-c, var(--ink)) 14%, var(--panel));
+  box-shadow: var(--tile-shadow);
+  transition: box-shadow var(--t-med) var(--ease-out);
+}
+.agent-tile:hover .agent-tile__portrait {
+  --tile-shadow: 0 2px 4px rgb(var(--shade-rgb) / 0.07), 0 16px 28px -12px rgb(var(--shade-rgb) / 0.26), 0 36px 56px -30px rgb(var(--shade-rgb) / 0.32);
+}
+.agent-tile.is-selected .agent-tile__portrait {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--focus), var(--tile-shadow);
+}
+.agent-tile.is-drop .agent-tile__portrait {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--focus), var(--tile-shadow);
+  transform: scale(1.04);
+}
+/* Working: a faint ring in the agent's colour breathing out from the tile. */
+.agent-tile__pulse {
+  position: absolute;
+  inset: -5px;
+  border-radius: calc(var(--tile-r) + 2%);
+  border: 2px solid var(--tile-c, var(--ink));
+  opacity: 0.4;
+  pointer-events: none;
+  display: none; /* the lamp says working; no pulse */
+}
+@keyframes agent-tile-pulse {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-tile__pulse {
+    animation: none;
+    opacity: 0.35;
+  }
+}
+html[data-motion='reduced'] .agent-tile__pulse {
+  animation: none;
+  opacity: 0.35;
+}
+/* The iOS badge: open sessions, red when one needs you, ink otherwise. */
+.agent-tile__badge {
+  position: absolute;
+  z-index: 3;
+  top: -7px;
+  right: -9px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--ink);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  line-height: 1;
+}
+.agent-tile__badge.is-red {
+  background: var(--badge-red);
+}
+.agent-tile__flash {
+  border-radius: var(--tile-r);
+}
+.agent-tile__name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-tile__state {
+  display: block;
+  max-width: 100%;
+  min-height: 1.1em;
+  margin-top: -4px;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  line-height: 1.1;
+  text-align: center;
+}
+.agent-tile__state.is-needs {
+  color: var(--coral-ink);
+}
+
+/* ---------------------------------------------------------------- Home lists: Today, At work, Waiting */
+
+.home-list {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.list-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.list-head h2,
+.needs__head h2 {
+  font-size: var(--fs-17);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.list-head__count {
+  color: var(--ink-3);
+  font-size: var(--fs-15);
+}
+.list-head__meta {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  white-space: nowrap;
+}
+.home-list__quiet {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-15);
+  line-height: 1.5;
+}
+
+/* Today */
+.today-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.top-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-4);
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--line);
+  cursor: grab;
+}
+.today-list > li:first-child .top-item {
+  border-top: 0;
+  padding-top: var(--s-2);
+}
+.top-item:active {
+  cursor: grabbing;
+}
+.top-item__rank {
+  color: var(--ink-4);
+  font-family: var(--font-serif);
+  font-size: var(--fs-32);
+  font-weight: 400;
+  line-height: 0.9;
+}
+.top-item__main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.top-item__title {
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.top-item__why {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.top-item__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin-top: 4px;
+}
+.top-item__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+}
+.top-item__agent--none {
+  color: var(--ink-3);
+}
+
+/* At work: each agent's sessions grouped under it */
+.atwork__groups,
+.atwork__rows,
+.wait-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.atwork__groups {
+  gap: var(--s-5);
+}
+.atwork__agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.atwork__name {
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+}
+.atwork__count {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.atwork__count::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--ink-4);
+}
+.atwork__rows {
+  margin-top: 4px;
+  padding-left: 34px;
+}
+.atwork__sub {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: var(--s-4);
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+}
+.atwork__sub-count {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+
+.work-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+}
+.atwork__rows > .work-row:first-child {
+  border-top: 0;
+}
+.work-row__open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 8px 6px 8px 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.work-row__open:hover .work-row__title {
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.work-row__mark {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+.work-row__mark.is-info {
+  background: var(--live);
+}
+.work-row__mark.is-warning {
+  background: var(--amber);
+}
+.work-row__text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.work-row__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.work-row__title {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-row__step {
+  display: block;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-row__step.is-waiting {
+  color: var(--amber-ink);
+}
+.work-row__time {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.work-row__stop {
+  flex: none;
+  color: var(--ink-3);
+}
+.work-row__stop:hover {
+  color: var(--coral-ink);
+  background: var(--coral-wash);
+}
+.work-row__stop:disabled {
+  opacity: 0.35;
+}
+
+/* Waiting on others */
+.wait-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  cursor: grab;
+}
+.wait-list > li:first-child .wait-item {
+  border-top: 0;
+}
+.wait-item:active {
+  cursor: grabbing;
+}
+.wait-item__main {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.wait-item__title {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wait-item__who {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wait-item__on {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- Needs you */
+
+.needs {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+}
+.needs__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* The section label needs no icon of its own. */
+.needs__head .needs__bell {
+  display: none;
+}
+.needs__bell {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 30%;
+  background: var(--amber-wash);
+  color: var(--amber-ink);
+}
+.needs__bell svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.5;
+}
+.needs__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--amber-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-15);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.needs__body {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.needs__list {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  outline: none;
+}
+.needs__list:empty {
+  display: none;
+}
+
+/* "Nothing needs you." One line with a small green tick, never a tall empty panel. */
+.needs-clear {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-15);
+}
+
+.need {
+  position: relative;
+  padding: var(--s-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--well);
+  box-shadow: none;
+  outline: none;
+  transition: background var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.need:hover {
+  background: var(--raised);
+}
+.need:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.need--high::before {
+  /* high risk: a coral hairline around the card, not a side bar */
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid color-mix(in srgb, var(--coral) 55%, transparent);
+  pointer-events: none;
+}
+.need__top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.need__head {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.need__title {
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.need__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.need__keys {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+.need:focus-visible .need__keys {
+  display: inline-flex;
+}
+.need__action {
+  display: block;
+  margin-top: var(--s-3);
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.need__reason {
+  margin: var(--s-3) 0 0;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.need__note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.need__note--error {
+  color: var(--coral-ink);
+}
+.need-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--s-4);
+}
+.need-deny {
+  display: grid;
+  gap: 0;
+  margin-top: var(--s-3);
+}
+.need-deny .need-actions {
+  margin-top: var(--s-3);
+}
+.need-more {
+  margin-top: var(--s-3);
+}
+.need-more__toggle,
+.need-diff__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+  cursor: pointer;
+}
+.need-more__toggle:hover,
+.need-diff__toggle:hover {
+  color: var(--ink);
+}
+.need-more__toggle .chev {
+  width: 14px;
+  height: 14px;
+}
+.need-diff {
+  margin-top: var(--s-3);
+}
+.need-diff__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.need-diff__toggle > svg:first-child {
+  width: 15px;
+  height: 15px;
+  color: var(--ink-3);
+}
+.need-diff__toggle span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.need-diff__view {
+  margin-top: var(--s-2);
+}
+.need-diff__view .diff {
+  max-height: 320px;
+}
+.need-proposal {
+  display: grid;
+  gap: 6px;
+  margin-top: var(--s-3);
+}
+.need-proposal__who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.need-proposal__prompt {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--bg-2);
+  color: var(--ink-2);
+  font-size: var(--fs-13);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.need-session {
+  margin-top: var(--s-3);
+}
+.need-session__where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.need-session__msg,
+.need-question {
+  margin: var(--s-3) 0 0;
+  padding: 0 0 0 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: var(--fs-20);
+  line-height: 1.35;
+  letter-spacing: var(--track-serif);
+  white-space: pre-wrap;
+}
+.need-reply {
+  display: grid;
+  margin-top: var(--s-3);
+}
+.need-reply__box {
+  min-height: 64px;
+}
+.need-reply .need-actions {
+  margin-top: var(--s-3);
+}
+.need-reply__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.need-statuses {
+  margin-top: var(--s-3);
+  overflow-x: auto;
+}
+.need-statuses table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-13);
+}
+.need-statuses th {
+  padding: 0 8px 6px 0;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  text-align: left;
+}
+.need-statuses td {
+  padding: 8px 8px 8px 0;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.need-statuses tr:first-child td {
+  border-top: 0;
+}
+.need-statuses__title {
+  color: var(--ink);
+  font-weight: 500;
+}
+.need-statuses__why {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+}
+.need-statuses__change {
+  white-space: nowrap;
+}
+.need-statuses__change svg {
+  width: 13px;
+  height: 13px;
+  margin: 0 6px;
+  vertical-align: -2px;
+  color: var(--ink-4);
+}
+.need-statuses__from {
+  color: var(--ink-3);
+}
+
+/* drawer variant (below 1024 px) */
+.needs--drawer .needs__list {
+  gap: var(--s-3);
+}
+.needs--drawer .need {
+  box-shadow: var(--shadow-1);
+}
+
+/* the button that opens it on narrow screens */
+.needs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 44px;
+  padding: 0 8px 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  cursor: pointer;
+}
+.needs-badge:hover {
+  box-shadow: var(--shadow-2);
+}
+.needs-badge svg {
+  width: 16px;
+  height: 16px;
+  color: var(--amber-ink);
+}
+.needs-badge__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--badge-red);
+  color: var(--on-accent);
+  font-size: var(--fs-12);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- responsive Home */
+
+@media (max-width: 1023.98px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'top'
+      'wall'
+      'side';
+    padding: var(--s-2) var(--s-4) var(--s-8);
+  }
+}
+
+/* Agent text inside Needs you (a session's question, a decision pack): the chat reading style, not a quote. */
+.need-text {
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md) var(--r-md) var(--r-md) var(--r-sm);
+  background: var(--panel-solid);
+  max-height: 420px;
+  overflow: auto;
+}
+.need-text.need-question {
+  font-family: var(--font-text);
+  font-size: inherit;
+  letter-spacing: 0;
+  line-height: inherit;
+  white-space: normal;
+}
+
+.brief__say .brief__sentence-wrap {
+  max-width: none;
+}
