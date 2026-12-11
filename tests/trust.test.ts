@@ -18,8 +18,12 @@ function dir(...parts: string[]): string {
 const json = (file: string, v: unknown) => fs.writeFileSync(file, JSON.stringify(v));
 
 test('trustKey: slashes, trailing slash and (on Windows) case do not matter', () => {
-  assert.equal(trustKey('C:\\Work\\App\\', true), 'c:/work/app');
-  assert.equal(trustKey('C:/work/app', true), 'c:/work/app');
+  if (process.platform === 'win32') {
+    assert.equal(trustKey('C:\\Work\\App\\', true), 'c:/work/app');
+    assert.equal(trustKey('C:/work/app', true), 'c:/work/app');
+  } else {
+    assert.equal(trustKey('/Work/App/', true), '/work/app');
+  }
   assert.notEqual(trustKey('/Work/App', false), trustKey('/work/app', false));
 });
 

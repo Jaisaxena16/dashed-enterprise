@@ -382,10 +382,14 @@ const WAITING_WORDS: Record<WaitingOn, string> = {
   nobody: 'nobody',
 };
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 function localDate(iso: string | undefined): string | undefined {
   const t = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(t)) return undefined;
-  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', year: 'numeric' }).format(t);
+  // Day, month name, year in every locale, so the comment reads the same to everyone who opens the task.
+  const d = new Date(t);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 function sentence(s: string): string {

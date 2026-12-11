@@ -319,7 +319,7 @@ describe('installing the hook', () => {
     assert.deepEqual(next.hooks.Stop, [...ORIGINAL.hooks.Stop, OURS]);
     assert.deepEqual(next.hooks.Notification, [OURS]);
     assert.deepEqual(next.hooks.UserPromptSubmit, [OURS]);
-    assert.equal(OURS.hooks[0].command, `node "${SCRIPT}"`);
+    assert.equal(OURS.hooks[0].command, process.platform === 'win32' ? `node "${SCRIPT}"` : `'${process.execPath}' '${SCRIPT}'`);
     assert.equal(sessions.hookStatus().installed, true);
     assert.equal(fs.readFileSync(hookTokenFile, 'utf8'), TOKEN, 'the hook script can find the token');
 

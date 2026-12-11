@@ -72,9 +72,14 @@ before(async () => {
   throw new Error('the server did not start');
 });
 
-after(() => {
-  child?.kill();
-  fs.rmSync(tmp, { recursive: true, force: true });
+after(async () => {
+  // Wait for the server to exit before removing its folder: on a Mac it is still writing while it shuts down.
+  if (child && child.exitCode === null) {
+    const exited = new Promise((r) => child!.once('exit', r));
+    child.kill();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 test('bad request desk settings are refused with 400 and a plain sentence, and nothing is saved', async () => {
