@@ -25,7 +25,7 @@ jobs:
         include:
           # The oldest Node that package.json "engines" allows.
           - os: ubuntu-latest
-            node: '20.19'
+            node: '22.15'
     defaults:
       run:
         shell: bash

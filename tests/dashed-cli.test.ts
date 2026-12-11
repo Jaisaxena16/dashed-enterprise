@@ -84,13 +84,15 @@ test('parseArgs: an unknown command, option or extra word is an error, never ign
   assert.match(parseArgs(['start', 'stop']).errors[0], /Unexpected extra word "stop"/);
 });
 
-test('nodeIsSupported: 20.19 and newer, the same value as engines in package.json', () => {
+test('nodeIsSupported: 22.15 and newer, the same value as engines in package.json', () => {
   assert.equal(nodeIsSupported('24.1.0'), true);
-  assert.equal(nodeIsSupported('20.19.0'), true);
+  assert.equal(nodeIsSupported('22.15.0'), true);
+  assert.equal(nodeIsSupported('22.14.9'), false);
+  assert.equal(nodeIsSupported('20.19.0'), false);
   assert.equal(nodeIsSupported('20.18.9'), false);
   assert.equal(nodeIsSupported('20.0.0'), false);
   assert.equal(nodeIsSupported('18.19.0'), false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node, '>=20.19');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.node, '>=22.15');
   assert.equal(nodeIsSupported('banana'), false);
 });
 

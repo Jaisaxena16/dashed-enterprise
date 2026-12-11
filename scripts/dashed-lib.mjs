@@ -48,8 +48,8 @@ export function windowsArgs(base, carried) {
 export function encodePowerShell(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
-/** The oldest Node Dashed supports: vite 8 needs 20.19 and the Agent SDK needs 18.14. Matches "engines" in package.json. */
-export const NODE_MIN = '20.19';
+/** The oldest Node Dashed supports: the tests use node:module registerHooks, and Node 20 reached end of life in April 2026. Matches "engines" in package.json. */
+export const NODE_MIN = '22.15';
 
 // ---------------------------------------------------------------- arguments
 

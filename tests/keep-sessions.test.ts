@@ -733,8 +733,11 @@ test('recover(): working keep runs park and resume, idle stays idle, parked keep
   // Four open sessions of one agent: allow them all (the cap is tested above).
   const h = harness({ storeDir, settings: { perAgentSessions: 5 }, script: () => ({ report: { status: 'done', message: 'Recovered.' } }) });
   await h.runner.recover();
-  assert.equal(h.runner.get('run-k-working')?.status, 'parked');
-  assert.equal(h.runner.get('run-k-working')?.parkReason, 'restart');
+  // The resume is queued at once, so on a fast machine the run may already be working again or done; the resume itself is
+  // proven by the waits below. While it is still parked, the reason must be the restart.
+  const w = h.runner.get('run-k-working');
+  assert.ok(['parked', 'working', 'idle'].includes(String(w?.status)), `unexpected status ${w?.status}`);
+  if (w?.status === 'parked') assert.equal(w.parkReason, 'restart');
   assert.equal(h.runner.get('run-k-idle')?.status, 'idle');
   assert.equal(h.runner.get('run-k-parked')?.parkedUntil, later);
   const status = (id: string) => h.runner.needs().find((n) => n.id === id)?.status;
