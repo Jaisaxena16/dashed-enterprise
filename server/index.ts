@@ -633,6 +633,12 @@ api
     next.welcomeDone = typeof next.welcomeDone === 'boolean' ? next.welcomeDone : settings.welcomeDone;
     // Only true and false switch these: the text "false" must never turn Autopilot on.
     next.autopilot = typeof next.autopilot === 'boolean' ? next.autopilot : settings.autopilot;
+    // Switching Autopilot on never runs anything at once: remember when, so the scheduler does not catch up a slot that had already passed.
+    delete next.autopilotOnAt;
+    if (next.autopilot) {
+      if (!prev.autopilot) next.autopilotOnAt = new Date().toISOString();
+      else if (prev.autopilotOnAt) next.autopilotOnAt = prev.autopilotOnAt;
+    }
     next.notifications = typeof next.notifications === 'boolean' ? next.notifications : settings.notifications;
     next.notifyRuns = typeof next.notifyRuns === 'boolean' ? next.notifyRuns : settings.notifyRuns === true;
     next.workDays = Array.isArray(next.workDays)

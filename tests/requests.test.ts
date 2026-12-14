@@ -309,6 +309,14 @@ function desk(rows: (Partial<NewRequest> | undefined)[] | number, triageValue: R
       needs.push(need);
       return need;
     },
+    needs: () => needs,
+    decide: async (id: string, decision: string, note?: string) => {
+      const need = needs.find((n) => n.id === id);
+      if (!need) throw new Error('No such item');
+      need.status = decision === 'dismiss' ? 'dismissed' : 'allowed';
+      if (note) need.note = note;
+      return need;
+    },
     claudeStatus: () => ({ state: 'ok', ...(limit ? { rateLimit: { status: limit } } : {}) }),
     onFinished: (fn: (run: Run) => void) => void finished.push(fn),
   } as unknown as Runner;
@@ -390,6 +398,24 @@ describe('service desk', () => {
     assert.equal(result.triage?.needId, 'need-1');
     assert.equal(d.requests.get(1)?.status, 'Waiting on you');
     assert.equal(d.timeline(1)?.at(-1), TIMELINE_SENTENCES.waiting);
+  });
+
+  test('F-02: closing or deleting a request takes its waiting dispatch item out of Needs you', async () => {
+    const d = desk(3, {}, changeAgent);
+    await d.sd.triage(1);
+    await d.sd.triage(2);
+    await d.sd.triage(3);
+    assert.deepEqual(d.needs.map((n) => n.status), ['pending', 'pending', 'pending']);
+    await d.requests.update(1, { status: 'Done' });
+    await until(() => d.needs[0].status !== 'pending');
+    assert.equal(d.needs[0].status, 'dismissed', 'Done resolves it');
+    assert.equal(d.needs[1].status, 'pending', 'another request is untouched');
+    await d.requests.update(2, { status: "Won't do" });
+    await until(() => d.needs[1].status !== 'pending');
+    assert.equal(d.needs[1].status, 'dismissed', "Won't do resolves it");
+    d.requests.remove(3);
+    await until(() => d.needs[2].status !== 'pending');
+    assert.equal(d.needs[2].status, 'dismissed', 'a deleted request resolves it');
   });
 
   test('a read agent near the usage limit waits for the owner instead of starting', async () => {

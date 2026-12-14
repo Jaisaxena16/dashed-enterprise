@@ -241,7 +241,28 @@ const MIME: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
 };
 
-function serveStatic(dir: string, pathname: string, res: ServerResponse): void {
+/**
+ * Which pre-compressed copy to send. The build writes name.br and name.gz next to each text asset (scripts/precompress.mjs);
+ * brotli wins when the browser accepts it, then gzip, otherwise the plain file. A "q=0" entry means "not accepted".
+ */
+export function pickEncoding(acceptEncoding: string | undefined, have: { br: boolean; gzip: boolean }): 'br' | 'gzip' | null {
+  const accepted = new Set<string>();
+  for (const part of String(acceptEncoding ?? '').split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    if (!name) continue;
+    const q = params.map((p) => /^\s*q=([\d.]+)/.exec(p)?.[1]).find((v) => v !== undefined);
+    if (q !== undefined && !(Number(q) > 0)) continue;
+    accepted.add(name.trim());
+  }
+  if (have.br && accepted.has('br')) return 'br';
+  if (have.gzip && (accepted.has('gzip') || accepted.has('x-gzip'))) return 'gzip';
+  return null;
+}
+
+/** Text assets the build pre-compresses; everything else (fonts, images) is already compressed. */
+export const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
+
+export function serveStatic(dir: string, pathname: string, req: Pick<IncomingMessage, 'headers'>, res: ServerResponse): void {
   const root = path.resolve(dir);
   let decoded = '/';
   try {
@@ -262,8 +283,23 @@ function serveStatic(dir: string, pathname: string, res: ServerResponse): void {
     'Content-Type': MIME[ext] ?? 'application/octet-stream',
     'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=31536000, immutable',
   };
+  let send = file;
+  if (COMPRESSIBLE.has(ext)) {
+    // A cache must keep one copy per encoding, so Vary is sent whether or not this answer was compressed.
+    headers.Vary = 'Accept-Encoding';
+    const enc = pickEncoding(req.headers['accept-encoding'] as string | undefined, { br: fs.existsSync(`${file}.br`), gzip: fs.existsSync(`${file}.gz`) });
+    if (enc) {
+      send = `${file}${enc === 'br' ? '.br' : '.gz'}`;
+      headers['Content-Encoding'] = enc;
+    }
+  }
+  try {
+    headers['Content-Length'] = String(fs.statSync(send).size);
+  } catch {
+    /* the stream below reports a missing file */
+  }
   res.writeHead(200, headers);
-  const stream = fs.createReadStream(file);
+  const stream = fs.createReadStream(send);
   stream.on('error', () => {
     res.end();
   });
@@ -341,7 +377,7 @@ export function createApp(opts: AppOptions): http.Server {
       return;
     }
     if (opts.staticDir && fs.existsSync(opts.staticDir)) {
-      serveStatic(opts.staticDir, url.pathname, res);
+      serveStatic(opts.staticDir, url.pathname, req, res);
       return;
     }
     res.writeHead(503, { 'Content-Type': 'text/plain' });

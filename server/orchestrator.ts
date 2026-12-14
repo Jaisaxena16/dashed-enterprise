@@ -299,7 +299,7 @@ export interface ScheduleMemory {
  */
 export function scheduleDecision(
   now: Date,
-  settings: Pick<Settings, 'autopilot' | 'workDays' | 'triageTime'> & Partial<Pick<Settings, 'taskStatuses'>>,
+  settings: Pick<Settings, 'autopilot' | 'workDays' | 'triageTime'> & Partial<Pick<Settings, 'taskStatuses' | 'autopilotOnAt'>>,
   memory: ScheduleMemory,
 ): { run: boolean; why: string } {
   if (!settings.autopilot) return { run: false, why: 'Autopilot is off.' };
@@ -308,6 +308,12 @@ export function scheduleDecision(
   const workDays = new Set((settings.workDays ?? []).map((d) => (Number(d) === 0 ? 7 : Number(d))));
   if (!workDays.has(today.weekday)) return { run: false, why: 'Today is not a work day.' };
   if (today.minutes < triageMinutes(settings.triageTime)) return { run: false, why: 'It is not triage time yet.' };
+  // Autopilot switched on after today's slot: that slot is not caught up (a catch-up is for a slot missed while it was already on).
+  const switchedOn = toDate(settings.autopilotOnAt);
+  if (switchedOn) {
+    const at = localParts(switchedOn);
+    if (at.date === today.date && at.minutes > triageMinutes(settings.triageTime)) return { run: false, why: "Autopilot was switched on after today's triage time, so the first briefing is the next work day." };
+  }
   if (memory.lastTriageAt && localDay(memory.lastTriageAt) === today.date) return { run: false, why: 'Triage has already run today.' };
   if (memory.attemptDay === today.date) {
     if ((memory.attempts ?? 0) >= SCHEDULE_MAX_ATTEMPTS) return { run: false, why: 'The morning triage has failed too often today.' };

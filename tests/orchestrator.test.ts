@@ -869,6 +869,19 @@ describe('schedule logic', () => {
     assert.equal(scheduleDecision(new Date('2026-11-21T22:00:00.000Z'), { ...ON, workDays: [7] }, {}).run, true, 'Sunday as 7');
   });
 
+  test('F-06: switching Autopilot on after the triage time does not run it; before the time or on an earlier day it does', () => {
+    // TUE_0900 is 09:00 local. Switched on at 08:50 (after the 08:30 slot): no catch-up today.
+    const late = scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T21:50:00.000Z' }, {});
+    assert.equal(late.run, false);
+    assert.match(late.why, /switched on after today's triage time/);
+    // Switched on at 07:00, before the slot: the slot still runs.
+    assert.equal(scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T20:00:00.000Z' }, {}).run, true);
+    // Switched on yesterday evening: it was already on when today's slot came, so it catches up.
+    assert.equal(scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-15T22:00:00.000Z' }, {}).run, true);
+    // Already on, never switched in this version: unchanged.
+    assert.equal(scheduleDecision(TUE_0900, ON, {}).run, true);
+  });
+
   test('runs once per local day, even when the UTC date differs', () => {
     assert.equal(scheduleDecision(TUE_0900, ON, { lastTriageAt: '2026-11-16T21:45:00.000Z' }).run, false);
     assert.equal(scheduleDecision(TUE_0900, ON, { lastTriageAt: '2026-11-16T12:00:00.000Z' }).run, true);

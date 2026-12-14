@@ -609,6 +609,8 @@ export type { RequestDeskSettings };
 
 export interface Settings {
   autopilot: boolean;
+  /** When Autopilot was last switched on (set by the server, never by the client). A morning slot that had already passed then is not caught up. */
+  autopilotOnAt?: string;
   triageTime: string; // "08:30", local time
   workDays: number[]; // 1 = Monday … 5 = Friday
   concurrency: number; // Claude Code processes at once (idle, parked and waiting sessions hold none)

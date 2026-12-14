@@ -41,3 +41,9 @@ export const VIEW_GO_KEYS: Record<string, ViewId> = Object.fromEntries(
 ) as Record<string, ViewId>;
 
 export const isViewId = (v: unknown): v is ViewId => typeof v === 'string' && (VIEW_IDS as readonly string[]).includes(v);
+
+/** "H, T, A, R, Q or S": the letters that work after G, in rail order. The one source for every hint that names them. */
+export const GO_KEYS_TEXT: string = (() => {
+  const letters = VIEWS.flatMap((v) => (v.goKey ? [v.goKey.toUpperCase()] : []));
+  return letters.length < 2 ? letters.join('') : `${letters.slice(0, -1).join(', ')} or ${letters[letters.length - 1]}`;
+})();

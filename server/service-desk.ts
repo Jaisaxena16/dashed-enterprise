@@ -30,7 +30,7 @@ const FALLBACK_AGENT = 'builder';
 const MAX_TEXT = 1500;
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 // Candidates only; a candidate is removed when it holds 9 to 15 digits, so dates and amounts survive.
-const PHONE_CANDIDATES = [/\+\d[\d\s().-]{7,}\d/g, /\(\d{2,4}\)[\s-]?\d[\d\s-]{5,}\d/g, /0\d[\d\s-]{7,}\d/g];
+const PHONE_CANDIDATES = [/\+\d[\d\s().-]{7,}\d/g, /\(\d{2,4}\)[\s-]?\d[\d\s-]{5,}\d/g, /0\d[\d\s-]{7,}\d/g];
 
 /** Removes email addresses and phone numbers, then secrets, then caps the length. Used on every piece of request text a model sees or an update stores. */
 export function cleanText(text: unknown, max = MAX_TEXT): string {
@@ -323,15 +323,37 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
     }
   }
 
+  // ---------------------------------------------------------------- a request that closes takes its waiting item with it
+
+  /** Dismisses the dispatch item for a request that no longer needs one. A decided or missing item is left alone. */
+  function dropDispatch(needId: string | undefined, why: string): void {
+    if (!needId || !runner.needs().some((n) => n.id === needId && n.status === 'pending')) return;
+    runner.decide(needId, 'dismiss', why).catch((err) => log.warn('Service Desk could not clear a waiting item', err));
+  }
+
+  /** Clears the waiting item of every request that is Done, Won't do or deleted. The item's title carries the request's reference. */
+  function sweepDispatches(): void {
+    for (const n of runner.needs()) {
+      if (n.status !== 'pending' || n.kind !== 'dispatch' || n.agentId !== SERVICE_DESK_ID || n.jobId) continue;
+      const ref = /REQ-(\d+)/.exec(n.title)?.[1];
+      if (!ref) continue;
+      const r = requests.get(Number(ref));
+      if (!r || CLOSED.has(r.status)) dropDispatch(n.id, 'The request is closed, so this is not needed any more.');
+    }
+  }
+
   return {
     start() {
       if (started) return;
       started = true;
       requests.onPending(onPending);
+      sweepDispatches();
       runner.onFinished((run) => {
         runFinished(run).catch((err) => log.warn('Service Desk could not record a finished run', err));
       });
       bus.on((e) => {
+        if (e.t === 'request' && CLOSED.has(e.request.status)) dropDispatch(e.request.triage?.needId, 'The request is closed, so this is not needed any more.');
+        else if (e.t === 'requests') sweepDispatches();
         if (e.t === 'run') adoptRun(e.run).catch((err) => log.warn('Service Desk could not link a started run', err));
       });
     },
