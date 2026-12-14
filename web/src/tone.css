@@ -17,6 +17,7 @@
 /* ---------------------------------------------------------------- the orange card */
 
 .tone-orange {
+  --check-fill: #0d0c0a; /* ink on the orange card: 6.4:1 */
   --tone-bg: #fd6029;
   --ink: #0d0c0a;
   --ink-2: #0d0c0a;
@@ -71,6 +72,7 @@
 /* ---------------------------------------------------------------- the black card */
 
 .tone-black {
+  --check-fill: #fd6029; /* the orange on the black card: 5.5:1 */
   --tone-bg: #1d1d1f;
   --ink: #ffffff;
   --ink-2: rgb(255 255 255 / 0.84);

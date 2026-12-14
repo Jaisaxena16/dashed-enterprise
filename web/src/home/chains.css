@@ -507,7 +507,7 @@
 .cb-check input {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  accent-color: var(--check-fill);
 }
 .cb-more {
   display: flex;

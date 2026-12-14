@@ -127,6 +127,7 @@
   --tint: var(--sl-accent-wash);
   --focus: #0d0c0a; /* the ring is ink: 16:1 on the page, 3:1 or more on every surface; the orange stays as the halo */
   --control-edge: #85837f; /* the border of a field, select, checkbox or switch: 3:1 or more on white and on the page */
+  --check-fill: #c33402; /* a checked box and a range fill: the deep orange, 5.5:1 on white and 4.6:1 on the page (the bright orange is 3.05 and 2.54) */
 
   /* State: orange for live and needs you, black for done, grey for idle; failed is the
      deep orange on a grey well, always with an x icon and the word, so it reads apart from needs you without a red. */

@@ -295,7 +295,7 @@
   width: 17px;
   height: 17px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--check-fill);
 }
 .btn.vw-press--on {
   border-color: rgb(var(--ink-rgb) / 0.3);
@@ -1008,7 +1008,7 @@ html[data-motion='reduced'] .vw-skel::after {
   width: 18px;
   height: 18px;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--check-fill);
   cursor: inherit;
 }
 .vw-skill__main {
@@ -1342,7 +1342,7 @@ html[data-motion='reduced'] .vw-skel::after {
   width: 18px;
   height: 18px;
   margin: 2px 0 0;
-  accent-color: var(--accent);
+  accent-color: var(--check-fill);
   cursor: inherit;
 }
 .vw-check--locked {
@@ -1898,7 +1898,7 @@ html[data-motion='reduced'] .vw-skel::after {
   height: 4px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgb(var(--ink-rgb) / 0.08);
+  background: var(--control-edge); /* 3:1 on white and on the page */
 }
 .vw-progress__fill {
   display: block;
