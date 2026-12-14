@@ -321,7 +321,19 @@ export function TaskFormHost() {
               <p className="vw-muted">This task is no longer here. Close this and pick another.</p>
             </div>
           ) : (
-            <form className="vw-mform" ref={formRef} onSubmit={submit} noValidate>
+            <form
+              className="vw-mform"
+              ref={formRef}
+              onSubmit={submit}
+              noValidate
+              onKeyDown={(e) => {
+                // Ctrl+Enter (Cmd+Enter on a Mac) saves from any field, the same as the Add or Save button.
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  formRef.current?.requestSubmit();
+                }
+              }}
+            >
               <div className="vw-mbody">
                 <Row id={`${uid}-title`} label="Title" error={shown('title')}>
                   <input
