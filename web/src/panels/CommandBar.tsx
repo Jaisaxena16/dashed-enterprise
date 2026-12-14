@@ -3,7 +3,7 @@
 // and "task: ", start chains, and jump between views.
 import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CornerDownLeft, History, Link2, ListTodo, Play, Search, Sparkles, UserPlus, Workflow, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CornerDownLeft, History, Link2, ListTodo, Play, Search, Sparkles, UserPlus, Workflow, type LucideIcon } from 'lucide-react';
 import { ROUTES, type CommandResponse } from '../../../shared/api.ts';
 import { GO_KEYS_TEXT } from '../../../shared/views.ts';
 import type { AgentDef, ChainDef } from '../../../shared/types.ts';
@@ -21,7 +21,7 @@ import { markSourceEl } from './fxTasks.tsx';
 
 interface Suggestion {
   id: string;
-  kind: 'send' | 'fill' | 'view' | 'chain' | 'preview' | 'newChain' | 'newAgent';
+  kind: 'send' | 'fill' | 'view' | 'chain' | 'preview' | 'newChain' | 'newAgent' | 'schedules';
   label: string;
   hint?: string;
   icon?: LucideIcon;
@@ -64,13 +64,15 @@ const PREVIEW: Suggestion = {
 };
 /** Home's chain builder: steps in order, each an agent and what to do. */
 const NEW_CHAIN: Suggestion = { id: 'new-chain', kind: 'newChain', label: 'New chain', hint: 'Agents one after another, built on Home', icon: Link2 };
+/** The Schedules dialog: work an agent repeats at times you choose. */
+const SCHEDULES: Suggestion = { id: 'schedules', kind: 'schedules', label: 'Schedules', hint: 'Work agents repeat by themselves', icon: CalendarClock };
 const chainFill = (c: ChainDef): Suggestion => ({ id: `chain-${c.id}`, kind: 'fill', fill: `${c.name}: `, label: `${c.name}: …`, hint: 'Run this chain', icon: Workflow });
 
 function buildSuggestions(raw: string, agents: AgentDef[], chains: ChainDef[]): Suggestion[] {
   const q = raw.trim();
   if (!q) {
     const out: Suggestion[] = recent.slice(0, 3).map((r, i) => ({ id: `recent-${i}`, kind: 'send', text: r, label: r, hint: 'Recent', icon: History }));
-    out.push(NEW_CHAIN, CREATE_AGENT, ...agents.filter((a) => !a.id.startsWith('chief')).slice(0, 3).map(agentFill), NEW_AGENT, NEW_TASK, PREVIEW, ...chains.slice(0, 2).map(chainFill));
+    out.push(NEW_CHAIN, SCHEDULES, CREATE_AGENT, ...agents.filter((a) => !a.id.startsWith('chief')).slice(0, 3).map(agentFill), NEW_AGENT, NEW_TASK, PREVIEW, ...chains.slice(0, 2).map(chainFill));
     return out.slice(0, 10);
   }
 
@@ -106,6 +108,7 @@ function buildSuggestions(raw: string, agents: AgentDef[], chains: ChainDef[]): 
   if ('new agent'.startsWith(word) || (word.length >= 3 && ('create agent'.startsWith(word) || 'agent'.startsWith(word)))) fills.push(CREATE_AGENT, NEW_AGENT);
   if ('task'.startsWith(word)) fills.push(NEW_TASK);
   if ('new chain'.startsWith(word) || (word.length >= 3 && 'chain'.startsWith(word))) fills.push(NEW_CHAIN);
+  if ('schedules'.startsWith(word) || (word.length >= 3 && 'schedule'.startsWith(word))) fills.push(SCHEDULES);
   if ('preview animations'.startsWith(word) || (word.length >= 3 && 'animations'.startsWith(word))) fills.push(PREVIEW);
   for (const c of chains) if (c.name.toLowerCase().includes(word)) fills.push(chainFill(c));
   for (const v of VIEWS) {
@@ -238,6 +241,10 @@ function CommandBody({ onClose }: { onClose: () => void }) {
       case 'newAgent':
         onClose();
         useDashed.getState().openAgentEditor({ mode: 'wizard' });
+        return;
+      case 'schedules':
+        onClose();
+        useDashed.getState().openAgentEditor({ mode: 'schedules' });
         return;
       case 'newChain':
         onClose();

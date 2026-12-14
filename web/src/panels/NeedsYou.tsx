@@ -106,6 +106,7 @@ export const KIND_LABEL: Record<NeedKind, string> = {
   statuses: 'Status updates',
   decision: 'Decision',
   reply: 'Question',
+  review: 'Result to review',
 };
 
 const APP_LABEL: Record<SessionApp, string> = {

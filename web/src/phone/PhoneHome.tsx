@@ -21,6 +21,7 @@ import MissionWall from '../mission/Wall.tsx';
 import NeedsPanel from '../home/NeedsPanel.tsx';
 import TodayStrip from '../home/TodayStrip.tsx';
 import ChainsPanel from '../home/ChainsPanel.tsx';
+import ComingUp from '../home/ComingUp.tsx';
 import { crewGroups, elapsedWord, freeLabel, readStudio3D, writeStudio3D } from './nav.ts';
 import { goToNextUp } from './PhoneShell.tsx';
 
@@ -163,6 +164,7 @@ export default function PhoneHome({ active, liveChains, onRecent, recentOpen, re
     <div className="hm hm--phone">
       <div className="hm-side">
         <NeedsPanel />
+        <ComingUp />
       </div>
       <div className="hm-today" ref={todayRef}>
         <TodayStrip active={active && todayOn} />

@@ -1,0 +1,142 @@
+// The Schedules form: what the person types, and the request it becomes. Kept apart from the dialog so the rules can be tested.
+import { checkCadence, type Cadence } from '../../../shared/cadence.ts';
+import type { ScheduleInput } from '../../../shared/api.ts';
+import type { ScheduleView } from '../../../shared/types.ts';
+
+export type CadenceKind = Cadence['kind'];
+
+export interface ScheduleForm {
+  name: string;
+  agentId: string;
+  targetKind: 'prompt' | 'task';
+  prompt: string;
+  taskId: string;
+  kind: CadenceKind;
+  time: string;
+  days: number[];
+  weekday: number;
+  monthDay: string;
+  every: string;
+  from: string;
+  to: string;
+  budget: string;
+  holdTask: boolean;
+  category: string;
+  assignee: string;
+  enabled: boolean;
+}
+
+export const WEEKDAYS = [1, 2, 3, 4, 5];
+
+export const blankForm = (agentId = ''): ScheduleForm => ({
+  name: '',
+  agentId,
+  targetKind: 'prompt',
+  prompt: '',
+  taskId: '',
+  kind: 'daily',
+  time: '08:30',
+  days: WEEKDAYS,
+  weekday: 1,
+  monthDay: '1',
+  every: '2',
+  from: '09:00',
+  to: '17:00',
+  budget: '',
+  holdTask: false,
+  category: '',
+  assignee: '',
+  enabled: true,
+});
+
+/** A saved schedule laid out in the form. */
+export function formFrom(s: ScheduleView): ScheduleForm {
+  const f = blankForm(s.agentId);
+  f.name = s.name;
+  f.enabled = s.enabled;
+  if (s.target.kind === 'prompt') f.prompt = s.target.prompt;
+  else {
+    f.targetKind = 'task';
+    f.taskId = s.target.taskId;
+  }
+  const c = s.cadence;
+  f.kind = c.kind;
+  if (c.kind === 'daily') {
+    f.time = c.time;
+    f.days = c.days;
+  } else if (c.kind === 'weekly') {
+    f.time = c.time;
+    f.weekday = c.day;
+  } else if (c.kind === 'monthly') {
+    f.time = c.time;
+    f.monthDay = String(c.day);
+  } else {
+    f.every = String(c.every);
+    f.from = c.from;
+    f.to = c.to;
+    f.days = c.days;
+  }
+  f.budget = s.budgetUsd ? String(s.budgetUsd) : '';
+  if (s.holdTask) {
+    f.holdTask = true;
+    f.category = s.holdTask.category ?? '';
+    f.assignee = s.holdTask.assignee ?? '';
+  }
+  return f;
+}
+
+export function cadenceFrom(f: ScheduleForm): Cadence | { error: string } {
+  const raw =
+    f.kind === 'daily'
+      ? { kind: 'daily', time: f.time, days: f.days }
+      : f.kind === 'weekly'
+        ? { kind: 'weekly', time: f.time, day: f.weekday }
+        : f.kind === 'monthly'
+          ? { kind: 'monthly', time: f.time, day: f.monthDay === 'last' ? 'last' : Number(f.monthDay) }
+          : { kind: 'hours', every: Number(f.every), from: f.from, to: f.to, days: f.days };
+  const c = checkCadence(raw);
+  return c.ok ? c.value : { error: c.error };
+}
+
+export type FormErrors = Partial<Record<'name' | 'agentId' | 'prompt' | 'taskId' | 'cadence' | 'budget', string>>;
+
+/** Checks the form in plain sentences. Returns the request when it is good. */
+export function formToInput(f: ScheduleForm, mode: 'new' | 'edit'): { input: ScheduleInput } | { errors: FormErrors } {
+  const errors: FormErrors = {};
+  if (!f.name.trim()) errors.name = 'Give this schedule a name.';
+  if (!f.agentId) errors.agentId = 'Choose which agent does the work.';
+  if (f.targetKind === 'prompt' && !f.prompt.trim()) errors.prompt = 'Say what the agent should do each time.';
+  if (f.targetKind === 'task' && !f.taskId) errors.taskId = 'Choose the task to run each time.';
+  const cadence = cadenceFrom(f);
+  if ('error' in cadence) errors.cadence = cadence.error;
+  let budgetUsd: number | null = null;
+  if (f.budget.trim()) {
+    const n = Number(f.budget);
+    if (!Number.isFinite(n) || n <= 0) errors.budget = 'Give the most one run may spend as a dollar amount, or leave it empty.';
+    else budgetUsd = n;
+  }
+  if (Object.keys(errors).length || 'error' in cadence) return { errors };
+  const input: ScheduleInput = {
+    name: f.name.trim(),
+    agentId: f.agentId,
+    cadence,
+    enabled: f.enabled,
+    budgetUsd: budgetUsd ?? (mode === 'edit' ? null : undefined),
+    holdTask: f.holdTask ? { category: f.category.trim() || undefined, assignee: f.assignee.trim() || undefined } : mode === 'edit' ? null : undefined,
+  };
+  if (f.targetKind === 'prompt') input.prompt = f.prompt.trim();
+  else input.taskId = f.taskId;
+  return { input };
+}
+
+/** "Tomorrow at 08:30" style words for a moment, in the person's time. */
+export function whenWords(iso: string | undefined, now: Date): string {
+  if (!iso) return 'Not scheduled';
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: false });
+  const sameDay = d.toDateString() === now.toDateString();
+  const tomorrow = new Date(now.getTime() + 86_400_000).toDateString() === d.toDateString();
+  if (sameDay) return `Today at ${time}`;
+  if (tomorrow) return `Tomorrow at ${time}`;
+  return `${d.toLocaleDateString([], { weekday: 'long' })} at ${time}`;
+}

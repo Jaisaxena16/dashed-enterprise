@@ -22,6 +22,12 @@ export const AUDIT_KINDS = [
   'backup.created',
   'data.recovered',
   'data.restored',
+  'schedule.created',
+  'schedule.updated',
+  'schedule.deleted',
+  'schedule.ran',
+  'result.accepted',
+  'result.sent-back',
 ] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number];
 

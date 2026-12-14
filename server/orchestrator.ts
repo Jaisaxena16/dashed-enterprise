@@ -1367,7 +1367,26 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
 
   // ---------------------------------------------------------------- scheduler
 
+  const tickHooks: (() => void | Promise<void>)[] = [];
+  async function runTickHooks(): Promise<void> {
+    for (const fn of tickHooks) {
+      try {
+        await fn();
+      } catch (err) {
+        log.warn('A scheduled task check failed', err);
+      }
+    }
+  }
+
   async function tick(): Promise<void> {
+    try {
+      await briefingTick();
+    } finally {
+      await runTickHooks();
+    }
+  }
+
+  async function briefingTick(): Promise<void> {
     if (inflight) return;
     const now = clock();
     const state = readState();
@@ -1786,6 +1805,9 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
       timer = undefined;
     },
     tick,
+    onTick(fn: () => void | Promise<void>): void {
+      tickHooks.push(fn);
+    },
   };
 }
 

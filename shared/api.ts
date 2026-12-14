@@ -1,4 +1,5 @@
 // Dashed HTTP API and live event stream: the single contract between server and web app.
+import type { Cadence } from './cadence.ts';
 import type {
   AgentDef,
   Brief,
@@ -16,6 +17,7 @@ import type {
   RoutePick,
   Run,
   RunStep,
+  ScheduleView,
   SessionInfo,
   Settings,
   SkillInfo,
@@ -97,6 +99,8 @@ export interface Snapshot {
   jobs: DispatchJob[];
   /** Chains built on Home: drafts, open ones and the newest finished. */
   jobChains: JobChain[];
+  /** Every schedule, the built-in morning briefing first, each with its next run. */
+  schedules?: ScheduleView[];
   stats: { skills: number; mcpServers: number; sessionsOutsideToday: number; runsToday: number };
   /** Devices waiting to be let in with "Add a device". Never the code or the secret. */
   pairing?: PairingInfo[];
@@ -123,6 +127,7 @@ export type ServerEvent =
   | { t: 'job'; job: DispatchJob }
   | { t: 'jobChain'; chain: JobChain }
   | { t: 'jobChain.removed'; id: string }
+  | { t: 'schedules'; schedules: ScheduleView[] }
   | { t: 'requests'; requests: EmployeeRequest[] }
   | { t: 'request'; request: EmployeeRequest; arrived?: boolean }
   | { t: 'pairing'; pairing: PairingInfo[] }
@@ -428,6 +433,34 @@ export interface CommandResponse {
   navigate?: string;
 }
 
+/**
+ * POST /api/schedules and PATCH /api/schedules/:id. Every field is checked on the server. On a patch a field that is absent is left alone.
+ * holdTask: null (on a patch) stops making a task for each result.
+ */
+export interface ScheduleInput {
+  name?: string;
+  agentId?: string;
+  /** The words to give the agent. Send this or taskId. */
+  prompt?: string;
+  /** Run this task each time. Send this or prompt. */
+  taskId?: string;
+  cadence?: Cadence;
+  enabled?: boolean;
+  /** Dollars. null clears it. */
+  budgetUsd?: number | null;
+  holdTask?: { category?: string; assignee?: string } | null;
+}
+export interface SchedulesResponse {
+  items: ScheduleView[];
+  /** Autopilot is the master switch: while it is off nothing runs by itself. */
+  autopilot: boolean;
+}
+
+/** POST /api/tasks/:id/result/send-back */
+export interface SendBackRequest {
+  note: string;
+}
+
 export interface TriageRequest {
   /** First run proposes a status for every project (bulk accept into Notion). */
   full?: boolean;
@@ -511,6 +544,23 @@ export const ROUTES = {
   notionConnect: 'POST /api/notion/connect',
   /** Stop reading Notion. Local tasks stay. Answers the new Settings. */
   notionDisconnect: 'DELETE /api/notion',
+
+  /** Schedules (shared/cadence.ts for the cadence). Body ScheduleInput. */
+  schedules: 'GET /api/schedules',
+  scheduleCreate: 'POST /api/schedules',
+  scheduleUpdate: 'PATCH /api/schedules/:id',
+  scheduleRemove: 'DELETE /api/schedules/:id',
+  /** Run it once now, whether or not Autopilot is on. Answers the schedule. */
+  scheduleRunNow: 'POST /api/schedules/:id/run',
+
+  /** Results come back to the task. Accept moves it to the first finished status. */
+  resultAccept: 'POST /api/tasks/:id/result/accept',
+  /** Body SendBackRequest: a note is required. Continues the same run with the note. */
+  resultSendBack: 'POST /api/tasks/:id/result/send-back',
+  /** A failed run: start the task again. */
+  resultRetry: 'POST /api/tasks/:id/result/retry',
+  /** A run with no task: make a task that holds its result. Answers the Task. */
+  runSaveAsTask: 'POST /api/runs/:id/save-as-task',
 
   triage: 'POST /api/triage',
   command: 'POST /api/command',

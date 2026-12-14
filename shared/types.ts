@@ -3,6 +3,7 @@
 
 import { DEFAULT_REQUEST_AREAS, DEFAULT_REQUEST_DESK, readRequestDesk, type RequestDeskSettings } from './request-desk.ts';
 import { DEFAULT_TASK_CATEGORIES, DEFAULT_TASK_PRIORITIES, DEFAULT_TASK_STATUSES, NOTION_FIELDS, loadOptions, loadStatuses } from './tasks.ts';
+import type { Cadence } from './cadence.ts';
 
 export type ISODate = string;
 
@@ -270,8 +271,11 @@ export interface RunStep {
 
 // ---------------------------------------------------------------- needs you
 
-/** reply: a keep-working session asked you something; allowing with a note sends the note as your reply. */
-export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply';
+/**
+ * reply: a keep-working session asked you something; allowing with a note sends the note as your reply.
+ * review: an agent's result for a task is waiting for you (Accept, or Send back with a note). Decided through the task's result routes.
+ */
+export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply' | 'review';
 export type Risk = 'low' | 'medium' | 'high';
 export type NeedStatus = 'pending' | 'allowed' | 'denied' | 'expired' | 'dismissed';
 
@@ -379,6 +383,46 @@ export interface JobChain {
 
 export type Decision = 'allow' | 'allow_run' | 'grant' | 'deny' | 'dismiss' | 'start' | 'apply' | 'discard';
 
+// ---------------------------------------------------------------- schedules
+
+/** What a schedule does each time it runs: the words to give the agent, or the work of one task. */
+export type ScheduleTarget = { kind: 'prompt'; prompt: string } | { kind: 'task'; taskId: string };
+export type ScheduleStatus = 'started' | 'done' | 'failed' | 'skipped' | 'held';
+/** Make a new task to hold each result. category and assignee are optional. */
+export interface ScheduleTask {
+  category?: string;
+  assignee?: string;
+}
+export interface Schedule {
+  id: string;
+  name: string;
+  agentId: string;
+  target: ScheduleTarget;
+  cadence: Cadence;
+  enabled: boolean;
+  /** Most the agent may spend on one run, in dollars (an estimate, not a bill). */
+  budgetUsd?: number;
+  holdTask?: ScheduleTask;
+  createdAt: ISODate;
+  /** When it was switched on or last changed. A run due before this is never caught up. */
+  since: ISODate;
+  lastRun?: ISODate;
+  lastStatus?: ScheduleStatus;
+  /** One plain sentence about the last run: what went wrong, or why it was skipped or held. */
+  lastNote?: string;
+  lastRunId?: string;
+  /** The latest due time already dealt with (run, skipped or ignored). */
+  handledSlot?: ISODate;
+  /** A due time that a limit is holding back. It starts when the limit allows. */
+  heldSlot?: ISODate;
+}
+/** A schedule as the page shows it. The built-in morning briefing has builtin set: its time and days are in Settings too. */
+export interface ScheduleView extends Schedule {
+  /** The next run, in the computer's local time, or absent when it is off or has no days. */
+  nextRun?: ISODate;
+  builtin?: 'briefing';
+}
+
 // ---------------------------------------------------------------- tasks
 
 /**
@@ -438,6 +482,29 @@ export interface TaskUpdate {
   postedToNotion?: ISODate;
 }
 
+/**
+ * What an agent's run came back with, kept on the task it was started for (Dashed only).
+ * ready: waiting for your review. accepted: you accepted it. sent-back: you asked for more and the next result has not arrived.
+ * failed: the run did not finish; `error` says why and the task offers Try again.
+ */
+export type ResultState = 'ready' | 'accepted' | 'sent-back' | 'failed';
+export interface TaskResult {
+  state: ResultState;
+  runId: string;
+  /** When the run finished. */
+  at: ISODate;
+  /** The run's own status: done, failed or idle (a session between turns). */
+  runStatus: RunStatus;
+  /** The agent's final answer, redacted. The page trims it for reading. */
+  summary: string;
+  /** Names of the files the run wrote (links go to the run's files). */
+  files: string[];
+  error?: string;
+  /** Why the task was sent back: your words. */
+  note?: string;
+  decidedAt?: ISODate;
+}
+
 export interface Task {
   id: string; // Notion page id or "local-…"
   source: 'notion' | 'local';
@@ -466,6 +533,8 @@ export interface Task {
   runIds?: string[];
   /** Upload ids attached to this task (Dashed only, never written to Notion). */
   attachments?: string[];
+  /** What the last run for this task came back with (Dashed only, never written to Notion). */
+  result?: TaskResult;
 }
 
 export interface Brief {

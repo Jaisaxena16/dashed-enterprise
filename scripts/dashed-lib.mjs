@@ -399,7 +399,7 @@ export function rotateLog(file, fsApi, maxBytes = 5 * 1024 * 1024) {
   }
 }
 
-const JSON_STORES = ['agents', 'brief', 'catalogue-cache', 'chainRuns', 'claude', 'claude-limits', 'claude-usage', 'dispatch-chains', 'dispatch-jobs', 'grants', 'keep-sessions', 'limits', 'needs', 'notices', 'orchestrator', 'pid-starts', 'pids', 'requests', 'runs', 'settings', 'tasks-local', 'usage', 'worktree-meta'];
+const JSON_STORES = ['agents', 'brief', 'catalogue-cache', 'chainRuns', 'claude', 'claude-limits', 'claude-usage', 'dispatch-chains', 'dispatch-jobs', 'grants', 'keep-sessions', 'limits', 'needs', 'notices', 'orchestrator', 'pid-starts', 'pids', 'requests', 'runs', 'schedules', 'settings', 'tasks-local', 'usage', 'worktree-meta'];
 /** Every file and folder Dashed writes in its data folder, by name. */
 export const DATA_ENTRIES = [
   ...JSON_STORES.flatMap((n) => [`${n}.json`, `${n}.json.bak`]),

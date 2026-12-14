@@ -2,7 +2,7 @@
 // edit, chain and import them. A card grid, so nothing stretches across an ultrawide.
 import { useDeferredValue, useMemo, useState, type CSSProperties, type MouseEvent } from 'react';
 import { motion } from 'motion/react';
-import { Copy, Eye, Import, ListOrdered, Pause, Pencil, Play, PlayCircle, Plus, Search, Users, Workflow } from 'lucide-react';
+import { CalendarClock, Copy, Eye, Import, ListOrdered, Pause, Pencil, Play, PlayCircle, Plus, Search, Users, Workflow } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
 import { api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
@@ -127,6 +127,9 @@ export default function AgentsView() {
           </label>
           <Button variant="quiet" icon={Workflow} onClick={() => st().openAgentEditor({ mode: 'chains' })}>
             Chains
+          </Button>
+          <Button variant="quiet" icon={CalendarClock} onClick={() => st().openAgentEditor({ mode: 'schedules' })}>
+            Schedules
           </Button>
           <Button variant="quiet" icon={Import} onClick={() => st().openAgentEditor({ mode: 'import' })}>
             Import

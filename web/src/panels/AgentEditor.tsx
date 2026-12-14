@@ -48,6 +48,7 @@ import {
   type DraftMeta,
 } from './AgentWizard.tsx';
 import { ChainsDialog } from './ChainsDialog.tsx';
+import { SchedulesDialog } from './SchedulesDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { LookPicker, radioKeys } from './LookPicker.tsx';
 import { MAX_BUDGET, MAX_TURNS, duplicateDraft, validateForm } from './agentForm.ts';
@@ -75,6 +76,7 @@ export function AgentEditorHost() {
       <AgentWizard open={mode === 'wizard'} draft={mode === 'wizard' ? editor?.draft : undefined} onClose={close} />
       <ImportDialog open={mode === 'import'} onClose={close} />
       <ChainsDialog open={mode === 'chains'} onClose={close} />
+      <SchedulesDialog open={mode === 'schedules'} onClose={close} />
       <ReorderDialog open={mode === 'reorder'} onClose={close} />
     </>
   );

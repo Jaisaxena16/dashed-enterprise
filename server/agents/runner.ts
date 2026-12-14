@@ -1913,6 +1913,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         if (left <= 1e-6) return goIdle(run, a, BUDGET_DONE);
         budget = left;
       }
+      // A schedule's own limit for one run: the smaller of it and the agent's.
+      if (q.input.maxBudgetUsd && q.input.maxBudgetUsd > 0) budget = budget === undefined ? q.input.maxBudgetUsd : Math.min(budget, q.input.maxBudgetUsd);
 
       const mcp = mcpFor(run, a, cwd);
       // Read once per turn: the note and the options below use the same answer.

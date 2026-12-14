@@ -52,6 +52,7 @@ import { createRequestDesk } from './request-desk.ts';
 import { createSessions } from './integrations/sessions.ts';
 import { createVsCode } from './integrations/vscode.ts';
 import { createOrchestrator } from './orchestrator.ts';
+import { createSchedules } from './schedules.ts';
 import { fillUserEnv } from './user-env.ts';
 import { createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
@@ -181,6 +182,19 @@ dispatcher = createDispatcher({
   },
 });
 const jobs = dispatcher;
+// Schedules: repeating work for an agent. They share the orchestrator's minute tick (the briefing is one of them), and the limits
+// feature will fill in canStart. Autopilot is the master switch (server/schedules.ts).
+const schedules = createSchedules({
+  ...base,
+  runner,
+  registry,
+  tasks,
+  audit,
+  updateSettings,
+  runBriefing: () => orchestrator.triage({}),
+  briefingAt: () => orchestrator.brief()?.at,
+});
+orchestrator.onTick(() => schedules.tick());
 const requests = createRequests(base);
 const serviceDesk = createServiceDesk({ ...base, runner, registry, requests, structured });
 // The request desk: the form other people use to send requests, on its own port (server/request-desk.ts).
@@ -266,6 +280,7 @@ function snapshot(): Snapshot {
     requests: requests.list(),
     jobs: snapshotJobs(),
     jobChains: snapshotChains(),
+    schedules: schedules.list(),
     chains: registry.chains(),
     chainRuns: orchestrator.chainRuns().slice(0, 30),
     stats: {
@@ -497,6 +512,15 @@ api
   .add(ROUTES.notionInspect, ({ body }) => tasks.notionInspect(need(body?.dataSourceId, 'dataSourceId')))
   .add(ROUTES.notionConnect, ({ body }) => tasks.notionConnect(body ?? {}))
   .add(ROUTES.notionDisconnect, () => tasks.notionDisconnect())
+
+  .add(ROUTES.schedules, () => ({ items: schedules.list(), autopilot: settings.autopilot }))
+  .add(ROUTES.scheduleCreate, ({ body }) => schedules.create(body))
+  .add(ROUTES.scheduleUpdate, ({ params, body }) => schedules.update(params.id, body))
+  .add(ROUTES.scheduleRemove, async ({ params }) => {
+    await schedules.remove(params.id);
+    return { ok: true };
+  })
+  .add(ROUTES.scheduleRunNow, ({ params }) => schedules.runNow(params.id))
 
   .add(ROUTES.triage, ({ body }) => orchestrator.triage(body ?? {}))
   .add(ROUTES.command, ({ body }) => orchestrator.command(need(body.text, 'text'), attachmentIds(body.attachments)))

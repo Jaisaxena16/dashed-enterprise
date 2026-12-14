@@ -14,6 +14,7 @@ import type {
   Run,
   RunStep,
   SessionInfo,
+  ScheduleView,
   Settings,
   Task,
 } from '../../shared/types.ts';
@@ -74,6 +75,8 @@ export interface DashedState {
   jobs: DispatchJob[];
   /** Chains built on Home: drafts, open ones and the newest finished. */
   jobChains: JobChain[];
+  /** Repeating work, with the built-in morning briefing first (server/schedules.ts). */
+  schedules: ScheduleView[];
   handovers: Handover[];
   toasts: Toast[];
   /** Devices waiting to sign in with "Add a device", oldest first. */
@@ -90,7 +93,7 @@ export interface DashedState {
   /** The request open in the Requests drawer (the data table row id). */
   selectedRequestId?: number;
   commandOpen: boolean;
-  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder'; agentId?: string; draft?: unknown };
+  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder' | 'schedules'; agentId?: string; draft?: unknown };
   taskForm?: { preset?: Record<string, unknown>; /** Edit this task (all its fields) instead of adding a new one. */ taskId?: string; /** Open the editor scrolled to the task files. */ files?: boolean; /** Where focus goes back to when the dialog closes (a data-focus-key on the card). */ returnTo?: string };
   /** fromText: the prompt was filled in from a task or an earlier run, so the run gets only its agent's MCP servers. */
   runComposer?: { agentId: string; taskId?: string; prompt?: string; folder?: string; keepWorking?: boolean; goal?: string; fromText?: boolean };
@@ -168,6 +171,7 @@ export const useDashed = create<DashedState>((set, get) => ({
   steps: {},
   jobs: [],
   jobChains: [],
+  schedules: [],
   handovers: [],
   toasts: [],
   pairing: [],
@@ -201,6 +205,7 @@ export const useDashed = create<DashedState>((set, get) => ({
           requests: sortRequests(s.requests ?? []),
           jobs: s.jobs ?? [],
           jobChains: s.jobChains ?? [],
+          schedules: s.schedules ?? [],
           pairing: s.pairing ?? [],
           notices: s.notices ?? [],
         });
@@ -217,6 +222,9 @@ export const useDashed = create<DashedState>((set, get) => ({
         set({ jobChains: [e.chain, ...rest].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 80) });
         return;
       }
+      case 'schedules':
+        set({ schedules: e.schedules ?? [] });
+        return;
       case 'jobChain.removed':
         set({ jobChains: get().jobChains.filter((c) => c.id !== e.id) });
         return;

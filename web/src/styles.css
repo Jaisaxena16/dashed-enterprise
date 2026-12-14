@@ -25,6 +25,7 @@
 @import './home/chains.css';
 @import './panels/create.css';
 @import './panels/views.css';
+@import './panels/schedules.css';
 @import './panels/tasks-edit.css';
 @import './panels/look.css';
 @import './panels/requests.css';

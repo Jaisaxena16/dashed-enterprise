@@ -18,6 +18,7 @@ import MissionWall from '../mission/Wall.tsx';
 import NeedsPanel from './NeedsPanel.tsx';
 import TodayStrip from './TodayStrip.tsx';
 import ChainsPanel from './ChainsPanel.tsx';
+import ComingUp from './ComingUp.tsx';
 import ChainBuilder from './ChainBuilder.tsx';
 import { feed, type FeedItem } from './ops.ts';
 import PhoneHome from '../phone/PhoneHome.tsx';
@@ -224,6 +225,7 @@ export default function OpsHome({ active = true }: { active?: boolean }) {
       </motion.section>
       <motion.div className="hm-side" variants={TILE}>
         <NeedsPanel />
+        <ComingUp />
       </motion.div>
       <motion.div className="hm-chains" variants={TILE}>
         <ChainsPanel />

@@ -151,6 +151,8 @@ export interface StartRunInput {
   untrustedInput?: boolean;
   /** Upload ids to copy into the run's inputs folder. Merged after the task's own attachments, when it has a task: task files first, deduped by id, 20 at most. */
   attachments?: string[];
+  /** Most this one run may spend, in dollars (a schedule's own limit). The smaller of this and the agent's limit applies. */
+  maxBudgetUsd?: number;
 }
 
 export interface Runner {
@@ -430,6 +432,8 @@ export interface Orchestrator {
   folderFor(task: Task): string | undefined;
   start(): void; // scheduler (daily triage at settings.triageTime on work days when Autopilot is on)
   stop(): void;
+  /** Run something on every scheduler tick (once a minute), after the briefing check. Schedules (server/schedules.ts) use it, so there is one clock. */
+  onTick(fn: () => void | Promise<void>): void;
 }
 export type CreateOrchestrator = (
   deps: BaseDeps & { runner: Runner; registry: Registry; tasks: Tasks; sessions: Sessions; structured: StructuredFn },

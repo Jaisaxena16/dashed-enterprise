@@ -24,6 +24,12 @@ export const ACTIVITY_KINDS: readonly KindOption[] = [
   { value: 'backup.created', label: 'Backup made' },
   { value: 'data.recovered', label: 'Data recovered' },
   { value: 'data.restored', label: 'Backup restored' },
+  { value: 'schedule.created', label: 'Schedule added' },
+  { value: 'schedule.updated', label: 'Schedule changed' },
+  { value: 'schedule.deleted', label: 'Schedule deleted' },
+  { value: 'schedule.ran', label: 'Schedule ran' },
+  { value: 'result.accepted', label: 'Result accepted' },
+  { value: 'result.sent-back', label: 'Result sent back' },
 ];
 
 export const ALL_KINDS = 'all';
