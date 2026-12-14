@@ -3339,3 +3339,35 @@ tr.vw-sub-row .vw-run-cell {
   padding: 0;
   border: 0;
 }
+
+/* A page or dialog that failed to load: a calm message and one button (ChunkBoundary). */
+.chunk-fail {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 520px;
+  margin: 12vh auto 0;
+  padding: 28px 32px;
+  background: var(--surface, #fff);
+  border: 1px solid var(--control-edge);
+  border-radius: 16px;
+}
+.chunk-fail__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+}
+.chunk-fail__text {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.chunk-fail--inline {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  z-index: 80;
+  margin: 0;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+}

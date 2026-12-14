@@ -1076,7 +1076,7 @@ function liftDragImage(e: DragEvent<HTMLElement>): void {
   window.setTimeout(() => clone.remove(), 0);
 }
 
-const TaskCard = memo(function TaskCard({ task, agents, intro, index, fresh, pulse, liveAgentId }: { task: Task; agents: AgentDef[]; intro: boolean; index: number } & CardFx) {
+const TaskCard = memo(function TaskCard({ task, agents, intro, index, setSize, fresh, pulse, liveAgentId }: { task: Task; agents: AgentDef[]; intro: boolean; index: number; setSize: number } & CardFx) {
   const [dragging, setDragging] = useState(false);
   const linked = useNotionLinked();
   const grip = useGripDrag(task);
@@ -1127,6 +1127,8 @@ const TaskCard = memo(function TaskCard({ task, agents, intro, index, fresh, pul
         tabIndex={-1}
         draggable
         aria-labelledby={titleId}
+        aria-posinset={index + 1}
+        aria-setsize={setSize}
         onDragStart={(e) => {
           setTaskDrag(e, task);
           liftDragImage(e);
@@ -1263,6 +1265,7 @@ function Column({
           agents={agents}
           intro={intro}
           index={i}
+          setSize={tasks.length}
           fresh={fx.fresh.has(t.id)}
           pulse={fx.assigned.get(t.id) ?? 0}
           liveAgentId={fx.liveBy.get(t.id)}
@@ -1297,7 +1300,7 @@ function Column({
         </span>
         {onToggle ? <IconButton icon={ChevronUp} label={`Collapse ${status}`} className="vw-col__collapse" aria-expanded onClick={onToggle} /> : null}
       </header>
-      <motion.div layoutScroll ref={win.setScroll} onKeyDown={win.onKeyDown} className="vw-col__body">
+      <motion.div layoutScroll ref={win.setScroll} onKeyDown={win.onKeyDown} className="vw-col__body" role={tasks.length ? 'feed' : undefined} aria-label={tasks.length ? `${status} tasks` : undefined}>
         {tasks.length ? (
           cards
         ) : (
@@ -1375,7 +1378,7 @@ function compareBy(a: Task, b: Task, key: SortKey, rank: ReadonlyMap<string, num
   }
 }
 
-const TaskRow = memo(function TaskRow({ task, agents, fresh, pulse }: { task: Task; agents: AgentDef[]; fresh: boolean; pulse: number }) {
+const TaskRow = memo(function TaskRow({ task, agents, fresh, pulse, rowIndex }: { task: Task; agents: AgentDef[]; fresh: boolean; pulse: number; rowIndex: number }) {
   const agent = task.agentId ? agents.find((a) => a.id === task.agentId) : undefined;
   const picked = useTaskSelection((st) => st.ids.has(task.id));
   const togglePick = useTaskSelection((st) => st.toggle);
@@ -1386,6 +1389,7 @@ const TaskRow = memo(function TaskRow({ task, agents, fresh, pulse }: { task: Ta
       ref={useFxAnchor<HTMLTableRowElement>(`task:${task.id}`)}
       draggable
       data-win-key={task.id}
+      aria-rowindex={rowIndex}
       onDragStart={(e) => {
         setTaskDrag(e, task);
         setDragPin(task.id);
@@ -1480,7 +1484,7 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
       const e = entries[i];
       bodyRows.push(
         e.kind === 'group' ? (
-          <tr key={e.key} className="vw-tt__grouprow" data-win-key={e.key}>
+          <tr key={e.key} className="vw-tt__grouprow" data-win-key={e.key} aria-rowindex={i + 2}>
             <th colSpan={9} scope="colgroup">
               <span className="vw-dot" style={cssVar('--c', statusColor(e.role))} aria-hidden />
               {e.label}
@@ -1488,7 +1492,7 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
             </th>
           </tr>
         ) : (
-          <TaskRow key={e.key} task={e.task} agents={agents} fresh={fx.fresh.has(e.task.id)} pulse={fx.assigned.get(e.task.id) ?? 0} />
+          <TaskRow key={e.key} task={e.task} agents={agents} fresh={fx.fresh.has(e.task.id)} pulse={fx.assigned.get(e.task.id) ?? 0} rowIndex={i + 2} />
         ),
       );
     }
@@ -1510,9 +1514,9 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
   return (
     <div className="vw-table-panel" ref={win.setScroll} onKeyDown={win.onKeyDown}>
       <div className="vw-table-wrap">
-        <table className="vw-table vw-tt">
+        <table className="vw-table vw-tt" aria-rowcount={entries.length + 1}>
           <thead>
-            <tr>
+            <tr aria-rowindex={1}>
               <th className="c-sel">
                 <span className="vw-sr">Select</span>
               </th>

@@ -874,6 +874,9 @@ describe('schedule logic', () => {
     const late = scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T21:50:00.000Z' }, {});
     assert.equal(late.run, false);
     assert.match(late.why, /switched on after today's triage time/);
+    // Boundary: switched on in the very minute of the slot (08:30) does not run; one minute earlier (08:29) does.
+    assert.equal(scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T21:30:00.000Z' }, {}).run, false, 'at the slot minute');
+    assert.equal(scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T21:29:00.000Z' }, {}).run, true, 'one minute before');
     // Switched on at 07:00, before the slot: the slot still runs.
     assert.equal(scheduleDecision(TUE_0900, { ...ON, autopilotOnAt: '2026-11-16T20:00:00.000Z' }, {}).run, true);
     // Switched on yesterday evening: it was already on when today's slot came, so it catches up.

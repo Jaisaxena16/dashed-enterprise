@@ -312,7 +312,7 @@ export function scheduleDecision(
   const switchedOn = toDate(settings.autopilotOnAt);
   if (switchedOn) {
     const at = localParts(switchedOn);
-    if (at.date === today.date && at.minutes > triageMinutes(settings.triageTime)) return { run: false, why: "Autopilot was switched on after today's triage time, so the first briefing is the next work day." };
+    if (at.date === today.date && at.minutes >= triageMinutes(settings.triageTime)) return { run: false, why: "Autopilot was switched on after today's triage time, so the first briefing is the next work day." };
   }
   if (memory.lastTriageAt && localDay(memory.lastTriageAt) === today.date) return { run: false, why: 'Triage has already run today.' };
   if (memory.attemptDay === today.date) {

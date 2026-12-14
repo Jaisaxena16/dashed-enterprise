@@ -29,6 +29,10 @@ test('switching Autopilot on after the slot waits for the next work day', () => 
   const late = { ...base, autopilotOnAt: at(17, 8, 45).toISOString() };
   assert.deepEqual(nextTriage(at(17, 9), late), at(18, 8, 30));
   assert.equal(nextTriageText(nextTriage(at(17, 9), late), at(17, 9), late), 'The next briefing runs tomorrow at 08:30.');
+  const exact = { ...base, autopilotOnAt: at(17, 8, 30).toISOString() };
+  assert.deepEqual(nextTriage(at(17, 8, 30), exact), at(18, 8, 30), 'switched on in the slot minute: not today');
+  const justBefore = { ...base, autopilotOnAt: at(17, 8, 29).toISOString() };
+  assert.deepEqual(nextTriage(at(17, 8, 30), justBefore), at(17, 8, 30), 'one minute before: still runs');
   const early = { ...base, autopilotOnAt: at(17, 7).toISOString() };
   assert.deepEqual(nextTriage(at(17, 7, 30), early), at(17, 8, 30));
   assert.equal(nextTriageText(at(17, 8, 30), at(17, 7, 30), early), 'The next briefing runs today at 08:30.');

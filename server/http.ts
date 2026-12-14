@@ -262,6 +262,15 @@ export function pickEncoding(acceptEncoding: string | undefined, have: { br: boo
 /** Text assets the build pre-compresses; everything else (fonts, images) is already compressed. */
 export const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
 
+/** A precompressed copy counts only when it is not older than the file it stands for (a stale one would serve old code). */
+function freshVariant(file: string, suffix: string): boolean {
+  try {
+    return fs.statSync(file + suffix).mtimeMs >= fs.statSync(file).mtimeMs - 1;
+  } catch {
+    return false;
+  }
+}
+
 export function serveStatic(dir: string, pathname: string, req: Pick<IncomingMessage, 'headers'>, res: ServerResponse): void {
   const root = path.resolve(dir);
   let decoded = '/';
@@ -273,7 +282,15 @@ export function serveStatic(dir: string, pathname: string, req: Pick<IncomingMes
   let file = path.resolve(root, `.${decoded}`);
   if (file !== root && !file.startsWith(root + path.sep)) file = path.join(root, 'index.html');
   try {
-    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      // A missing file under /assets (an old hashed chunk after an update) must fail loudly, never come back as the app shell.
+      if (decoded.startsWith('/assets/') || path.extname(decoded)) {
+        res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('Not found');
+        return;
+      }
+      file = path.join(root, 'index.html');
+    }
   } catch {
     file = path.join(root, 'index.html');
   }
@@ -287,7 +304,7 @@ export function serveStatic(dir: string, pathname: string, req: Pick<IncomingMes
   if (COMPRESSIBLE.has(ext)) {
     // A cache must keep one copy per encoding, so Vary is sent whether or not this answer was compressed.
     headers.Vary = 'Accept-Encoding';
-    const enc = pickEncoding(req.headers['accept-encoding'] as string | undefined, { br: fs.existsSync(`${file}.br`), gzip: fs.existsSync(`${file}.gz`) });
+    const enc = pickEncoding(req.headers['accept-encoding'] as string | undefined, { br: freshVariant(file, '.br'), gzip: freshVariant(file, '.gz') });
     if (enc) {
       send = `${file}${enc === 'br' ? '.br' : '.gz'}`;
       headers['Content-Encoding'] = enc;

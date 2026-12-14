@@ -37,7 +37,7 @@ export function nextTriage(now: Date, s: ScheduleView, lastTriageAt?: string): D
     if (i === 0) {
       if (minuteOfDay(now) < slot) return day;
       const ranToday = !!last && Number.isFinite(last.getTime()) && dayKey(last) === dayKey(now);
-      const switchedOnLate = !!on && Number.isFinite(on.getTime()) && dayKey(on) === dayKey(now) && minuteOfDay(on) > slot;
+      const switchedOnLate = !!on && Number.isFinite(on.getTime()) && dayKey(on) === dayKey(now) && minuteOfDay(on) >= slot;
       if (!ranToday && !switchedOnLate) return now; // caught up on the next minute tick
       continue;
     }

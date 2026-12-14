@@ -8,7 +8,10 @@ import App from './App.tsx';
 import { useMotionMode } from './fx/prefs.ts';
 import { installCardLight } from './fx/cardLight.ts';
 
+import { installPreloadReload } from './ui/chunkReload.ts';
+
 installCardLight();
+installPreloadReload();
 
 /** Reduced in Settings > Motion forces reduced motion everywhere; otherwise the system setting decides. */
 function Root() {

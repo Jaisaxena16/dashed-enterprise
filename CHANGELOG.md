@@ -15,6 +15,13 @@
 - With reduced motion switched on, drawers and dialogs appear without sliding and the office floor stops redrawing when nothing changes.
 - Clearer names for the agent table buttons, the usage meters and the activity list.
 
+### Review fixes
+
+- A page or dialog that fails to load shows a calm message with a Reload Dashed button, after one automatic reload that cannot loop. A missing built file now answers 404 instead of the app shell, and a compressed copy older than its original is never served.
+- Board cards report their place ("3 of 40") and the task list reports its row count, even though only nearby rows are drawn.
+- Turning Autopilot on in the same minute as the triage time runs nothing; Settings has a Run now button beside the next briefing time.
+- Focus goes to the next card when the focused card is moved, deleted or filtered out. A card dropped in another column no longer stays pinned.
+
 ### Fixes
 
 - Each view has its own address (`#/home`, `#/tasks` and so on), so Back, Forward and a refresh keep you where you were.

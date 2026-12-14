@@ -67,6 +67,17 @@ test('the build copies are served with the right headers and decode to the origi
     const font = await fetchRaw(port, '/assets/font.woff2', 'br, gzip');
     assert.equal(font.headers['content-encoding'], undefined, 'fonts are never wrapped');
 
+    // A missing built file is a plain 404, never the app shell (an old chunk after an update must fail loudly).
+    const gone = await fetchRaw(port, '/assets/old-chunk-123.js');
+    assert.equal(gone.status, 404);
+    assert.doesNotMatch(gone.body.toString(), /<!doctype/i);
+
+    // A compressed copy older than its original is not served.
+    const old = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(path.join(dir, 'assets', 'app-abc.js.br'), old, old);
+    const stale = await fetchRaw(port, '/assets/app-abc.js', 'br, gzip');
+    assert.equal(stale.headers['content-encoding'], 'gzip', 'the stale brotli copy is skipped');
+
     const shell = await fetchRaw(port, '/some/deep/link', 'br');
     assert.equal(shell.headers['content-encoding'], 'br');
     assert.equal(shell.headers['cache-control'], 'no-store');

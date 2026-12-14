@@ -17,6 +17,13 @@ const subscribeDrag = (l: () => void) => {
   return () => dragListeners.delete(l);
 };
 const readDrag = () => dragKey;
+// A card dropped into another column is re-parented, so the node that started the drag is gone and its own dragend never
+// arrives. The drop and the end of any drag, seen at the window, let the pin go whatever happened to the source.
+if (typeof window !== 'undefined') {
+  const release = () => setDragPin(null);
+  window.addEventListener('dragend', release, true);
+  window.addEventListener('drop', release, true);
+}
 
 interface Registered {
   el: HTMLElement;
@@ -104,6 +111,7 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
   const [wanted, setWanted] = useState<string | null>(null);
   const dragging = useSyncExternalStore(subscribeDrag, readDrag, readDrag);
   const pendingFocus = useRef<string | null>(null);
+  const lastFocus = useRef<{ key: string; index: number; node: HTMLElement } | null>(null);
   const gapRef = useRef(opts.gap === 'css' ? 12 : opts.gap);
 
   const indexOf = useMemo(() => new Map(keys.map((k, i) => [k, i] as const)), [keys]);
@@ -186,9 +194,15 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
     const onIn = (e: FocusEvent) => {
       const k = (e.target as Element | null)?.closest?.('[data-win-key]')?.getAttribute('data-win-key') ?? null;
       setFocused((cur) => (cur === k ? cur : k));
+      lastFocus.current = k === null ? null : { key: k, index: latest.current.indexOf.get(k) ?? 0, node: e.target as HTMLElement };
     };
     const onOut = (e: FocusEvent) => {
       if (!el.contains(e.relatedTarget as Node | null)) setFocused(null);
+      // Focus that left because the node was removed keeps its place for the recovery below; any other exit forgets it.
+      const gone = e.target as HTMLElement;
+      queueMicrotask(() => {
+        if (gone.isConnected && lastFocus.current?.node === gone) lastFocus.current = null;
+      });
     };
     el.addEventListener('focusin', onIn);
     el.addEventListener('focusout', onOut);
@@ -285,7 +299,11 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
   });
   useEffect(() => {
     if (wanted === null) return;
-    const t = window.setTimeout(() => setWanted((w) => (w === wanted ? null : w)), 1500);
+    const t = window.setTimeout(() => {
+      // Past the wait the row is let go, and a focus that was still pending for it is dropped (it may be gone, or come back later).
+      if (pendingFocus.current === wanted) pendingFocus.current = null;
+      setWanted((w) => (w === wanted ? null : w));
+    }, 1500);
     return () => window.clearTimeout(t);
   }, [wanted]);
 
@@ -297,6 +315,25 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
     return out;
   }, [isRow]);
 
+  // The focused row was moved to another column, deleted or filtered out: focus goes to the next row that is still here (or the
+  // one before it), and to the column's heading when nothing is left, instead of dropping to the page.
+  const focusIndexRef = useRef<(i: number) => void>(() => undefined);
+  useEffect(() => {
+    const lost = lastFocus.current;
+    if (!lost || !el || indexOf.has(lost.key)) return;
+    lastFocus.current = null;
+    const a = document.activeElement;
+    if (a && a !== document.body) return; // focus is somewhere real already (a dialog, another control)
+    const rows = rowIndexes();
+    const target = rows.find((i) => i >= lost.index) ?? rows[rows.length - 1];
+    if (target !== undefined) {
+      focusIndexRef.current(target);
+      return;
+    }
+    const head = el.closest('section, .vw-panel')?.querySelector<HTMLElement>('header button, header [tabindex]');
+    head?.focus({ preventScroll: true });
+  }, [keys, indexOf, el, rowIndexes]);
+
   const focusIndex = useCallback(
     (i: number) => {
       const key = latest.current.keys[i];
@@ -307,6 +344,8 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
     },
     [focusRow, reveal],
   );
+
+  focusIndexRef.current = focusIndex;
 
   // Register for J and K and for "reveal this task".
   useEffect(() => {

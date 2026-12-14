@@ -69,7 +69,7 @@ export function useRovingCards(root: HTMLElement | null): void {
       const t = e.target as HTMLElement;
       const card = t.closest<HTMLElement>(CARD);
       if (!card || card === t || !root.contains(card)) return;
-      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"]') || t.closest('[aria-expanded="true"]')) return;
+      if (t.closest('[role="menu"], [role="listbox"], [role="dialog"], [aria-expanded="true"]')) return;
       e.preventDefault();
       card.focus({ preventScroll: true });
     };
