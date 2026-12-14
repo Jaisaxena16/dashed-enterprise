@@ -1300,7 +1300,7 @@ function Column({
         </span>
         {onToggle ? <IconButton icon={ChevronUp} label={`Collapse ${status}`} className="vw-col__collapse" aria-expanded onClick={onToggle} /> : null}
       </header>
-      <motion.div layoutScroll ref={win.setScroll} onKeyDown={win.onKeyDown} className="vw-col__body" role={tasks.length ? 'feed' : undefined} aria-label={tasks.length ? `${status} tasks` : undefined}>
+      <motion.div layoutScroll ref={win.setScroll} onKeyDown={win.onKeyDown} className="vw-col__body">
         {tasks.length ? (
           cards
         ) : (

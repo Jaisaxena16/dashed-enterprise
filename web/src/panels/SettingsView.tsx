@@ -368,7 +368,7 @@ function NextBriefing({ settings }: { settings: Settings }) {
   const text = nextTriageText(nextTriage(nowDate, settings, lastAt), nowDate, settings);
   return (
     <SettingRow label="Next briefing" hint={text}>
-      <Button variant="secondary" icon={Play} loading={running} onClick={() => void run()} aria-label="Run the briefing now">
+      <Button variant="secondary" icon={Play} loading={running} onClick={() => void run()} aria-label="Run now (the morning briefing)">
         Run now
       </Button>
     </SettingRow>

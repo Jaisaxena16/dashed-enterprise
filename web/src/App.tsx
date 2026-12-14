@@ -2,7 +2,7 @@
 // tabs, the views and every overlay. Home is the operations room (web/src/home/OpsHome.tsx): the hero figure for today,
 // Mission control as the one view of the agents, Needs you with Next up, the
 // briefing, the live feed and the week by agent. The 3D floor (web/src/floor) is not mounted; its code stays, unused.
-import { ChunkBoundary } from './ui/ChunkBoundary.tsx';
+import { ChunkBoundary, ChunkOk } from './ui/ChunkBoundary.tsx';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, animate, motion, useIsPresent, type Variants } from 'motion/react';
 import { ROUTES, type Snapshot } from '../../shared/api.ts';
@@ -165,7 +165,10 @@ function OnDemand({ when, children }: { when: boolean; children: ReactNode }) {
   if (when && !seen) setSeen(true);
   return seen ? (
     <ChunkBoundary inline>
-      <Suspense fallback={null}>{children}</Suspense>
+      <Suspense fallback={null}>
+        {children}
+        <ChunkOk />
+      </Suspense>
     </ChunkBoundary>
   ) : null;
 }
@@ -294,6 +297,7 @@ function Shell() {
                 <ViewStage view={view}>
                   <ViewContent view={view} />
                 </ViewStage>
+                <ChunkOk />
               </Suspense>
             </ChunkBoundary>
             <KeyHint />

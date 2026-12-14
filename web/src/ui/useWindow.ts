@@ -198,15 +198,19 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
     };
     const onOut = (e: FocusEvent) => {
       if (!el.contains(e.relatedTarget as Node | null)) setFocused(null);
-      // Focus that left because the node was removed keeps its place for the recovery below; any other exit forgets it.
-      const gone = e.target as HTMLElement;
-      queueMicrotask(() => {
-        if (gone.isConnected && lastFocus.current?.node === gone) lastFocus.current = null;
-      });
+      // Focus that moved to another element forgets its place; one that went nowhere (the node was removed) keeps it for the
+      // recovery below, which decides on the keys change itself, not in a microtask that could run before React unmounts.
+      if (e.relatedTarget instanceof Element) lastFocus.current = null;
     };
+    // A click on something outside the list ends the record too, so a later removal never pulls focus back in.
+    const onPointer = (e: PointerEvent) => {
+      if (!el.contains(e.target as Node | null)) lastFocus.current = null;
+    };
+    document.addEventListener('pointerdown', onPointer, true);
     el.addEventListener('focusin', onIn);
     el.addEventListener('focusout', onOut);
     return () => {
+      document.removeEventListener('pointerdown', onPointer, true);
       el.removeEventListener('focusin', onIn);
       el.removeEventListener('focusout', onOut);
     };
@@ -320,7 +324,12 @@ export function useWindowedList(opts: WindowOptions): WindowApi {
   const focusIndexRef = useRef<(i: number) => void>(() => undefined);
   useEffect(() => {
     const lost = lastFocus.current;
-    if (!lost || !el || indexOf.has(lost.key)) return;
+    if (!lost || !el) return;
+    // Still in the list (or still on the page): nothing was lost, so the record is dropped. Gone from the page: recover.
+    if (indexOf.has(lost.key) || lost.node.isConnected) {
+      if (lost.node.isConnected && document.activeElement !== lost.node) lastFocus.current = null;
+      return;
+    }
     lastFocus.current = null;
     const a = document.activeElement;
     if (a && a !== document.body) return; // focus is somewhere real already (a dialog, another control)
