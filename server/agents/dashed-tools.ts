@@ -448,7 +448,8 @@ export const createDashedTools: CreateDashedTools = (deps: DashedToolsDeps): Das
             safely(async () => {
               const t = tasks.get(args.id);
               if (!t) return failResult('There is no task with that id.');
-              await tasks.update(args.id, { status: args.status });
+              const change = () => tasks.update(args.id, { status: args.status });
+              await (deps.runAs ? deps.runAs(ctx.agent.id, change) : change());
               return textResult(`Status of "${redact(t.title)}" is now ${args.status}.`);
             }),
           { annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true } },

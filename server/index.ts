@@ -32,6 +32,11 @@ import { isAbsolutePath, openUrl } from './platform.ts';
 import { primeEnvSecrets, redact } from './redact.ts';
 import { readRunFile, revealRunFile } from './run-files.ts';
 import { JsonStore } from './store.ts';
+import { AUDIT_MAX_LIMIT, auditToCsv, auditToJsonl, createAudit, currentActor, runAs, settingsDiff } from './audit.ts';
+import { auditAgents, auditBus, auditTasks, createBackupService } from './audit-wire.ts';
+import { createNotices } from './notices.ts';
+import { rootsFromInput } from './settings-input.ts';
+import { VERSION } from './version.ts';
 import { createPolicy, setDashedPortSource } from './agents/policy.ts';
 import { createRunner } from './agents/runner.ts';
 import { isGitRepo } from './agents/worktree.ts';
@@ -61,10 +66,18 @@ const NO_OPEN = process.argv.includes('--no-open') || process.env.DASHED_NO_OPEN
 
 fillUserEnv();
 primeEnvSecrets();
-ensurePrivateDir(DATA_DIR);
-for (const d of [DATA_DIR, OUTPUTS_DIR, WORKTREES_DIR, RUNS_DIR, LOGS_DIR]) ensureDir(d);
+try {
+  ensurePrivateDir(DATA_DIR);
+  for (const d of [DATA_DIR, OUTPUTS_DIR, WORKTREES_DIR, RUNS_DIR, LOGS_DIR]) ensureDir(d);
+} catch (err) {
+  const code = (err as NodeJS.ErrnoException).code;
+  const why = code === 'ENOTDIR' || code === 'EEXIST' ? 'a file, not a folder, is in the way' : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? 'it is read-only or Dashed is not allowed to write there' : 'it could not be made';
+  console.error(`Dashed cannot use ${DATA_DIR} as its data folder: ${why}. Set DASHED_DATA_DIR to a folder you can write to, or fix that folder, then try again.`);
+  process.exit(1);
+}
 const log = createLogger();
-const store = new JsonStore(DATA_DIR);
+const store = new JsonStore(DATA_DIR, { log });
+const audit = createAudit({ dir: dataPath('audit'), log });
 
 // ---------------------------------------------------------------- settings and tokens
 
@@ -104,6 +117,13 @@ const stopToken = randomBytes(32).toString('hex');
 // ---------------------------------------------------------------- modules
 
 const bus = new Bus();
+// Notices: a damaged data file that was set aside shows in the app until it is dismissed, and goes in the audit trail.
+const notices = createNotices({ store, bus, log });
+store.onNotice((n) => {
+  notices.add({ kind: n.kind, text: n.text });
+  audit.record('data.recovered', 'system', n.text, { store: n.name }, n.keptAs ? { keptAs: n.keptAs } : undefined);
+});
+const backups = createBackupService({ dataDir: DATA_DIR, version: VERSION, audit, log });
 let runner!: Runner;
 let sessions!: Sessions;
 const structured: StructuredFn = (req) => runner.structured(req);
@@ -111,18 +131,30 @@ const base = { store, bus, log, settings: getSettings };
 
 const catalogue = await createCatalogue({ log, workFolders: () => settings.roots ?? [] });
 const skillRouter = createRouter({ log, catalogue, structured, settings: getSettings });
-const registry = await createRegistry({ ...base, catalogue, router: skillRouter, structured });
+const registry = auditAgents(await createRegistry({ ...base, catalogue, router: skillRouter, structured }), audit);
 const policy = createPolicy();
 /** Saves part of Settings (the task lists, the Notion choice) and tells the web app. */
 async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  const prev = settings;
   const next: Settings = { ...settings, ...patch };
   if ('notion' in patch && patch.notion === undefined) delete next.notion;
   settings = next;
-  await store.write('settings', settings);
+  try {
+    await store.write('settings', settings);
+  } catch (err) {
+    settings = prev; // the save failed, so nothing changed
+    throw err;
+  }
+  recordSettingsChange(prev, settings);
   bus.emit({ t: 'settings', settings });
   return settings;
 }
-const tasks = createTasksWith(base, { updateSettings });
+/** One line in the audit trail naming what changed in Settings (never the values of secret-like keys). */
+function recordSettingsChange(prev: Settings, next: Settings): void {
+  const d = settingsDiff(prev, next);
+  if (d.keys.length) audit.record('settings.changed', currentActor(), `Settings changed: ${d.keys.join(', ')}.`, undefined, { changes: d.changes });
+}
+const tasks = auditTasks(createTasksWith(base, { updateSettings }), audit);
 sessions = createSessions({
   ...base,
   raiseNeed: (n) => runner.raiseNeed(n),
@@ -131,7 +163,7 @@ sessions = createSessions({
 });
 // The Chief of Staff's dispatcher.
 let dispatcher: Dispatcher | undefined;
-const dashedTools = createDashedTools({ log, tasks, sessions, dispatcher: () => dispatcher });
+const dashedTools = createDashedTools({ log, tasks, sessions, dispatcher: () => dispatcher, runAs });
 // Uploaded files (server/uploads.ts): any type, size cap from Settings.
 const uploads = createUploads({
   dir: dataPath('uploads'),
@@ -139,6 +171,7 @@ const uploads = createUploads({
   log,
 });
 runner = createRunner({ ...base, registry, policy, catalogue, router: skillRouter, dashedTools, tasks, uploads });
+auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });
 const vscode = createVsCode({ log, settings: getSettings });
 const orchestrator = createOrchestrator({ ...base, runner, registry, tasks, sessions, structured });
 dispatcher = createDispatcher({
@@ -245,6 +278,7 @@ function snapshot(): Snapshot {
       runsToday: runs.filter((r) => localDate(new Date(r.createdAt)) === today).length,
     },
     pairing: pairing.list(),
+    notices: notices.list(),
   };
 }
 bus.setSnapshotProvider(snapshot);
@@ -488,6 +522,7 @@ api
   })
   .add(ROUTES.requestDeskLink, () => {
     requestDesk.newLink();
+    audit.record('requestdesk.link-changed', currentActor(), 'The request form link was replaced. The old link no longer works.');
     pushStatus();
     return requestDesk.info();
   })
@@ -534,6 +569,35 @@ api
   })
   .add(ROUTES.uploadsRaw, ({ params, res }) => serveUploadRaw(uploads, params.id, res))
 
+  .add(ROUTES.audit, async ({ query, res }) => {
+    const q = {
+      from: query.get('from') ?? undefined,
+      to: query.get('to') ?? undefined,
+      kind: query.get('kind') ?? undefined,
+      limit: Number(query.get('limit')) || undefined,
+    };
+    const format = query.get('format');
+    if (format === 'csv' || format === 'jsonl') {
+      const items = await audit.read({ ...q, limit: q.limit ?? AUDIT_MAX_LIMIT });
+      const csv = format === 'csv';
+      res.writeHead(200, {
+        'Content-Type': csv ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+        'Content-Disposition': `attachment; filename="dashed-activity-${localDate(new Date())}.${format}"`,
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store',
+      });
+      res.end(csv ? auditToCsv(items) : auditToJsonl(items));
+      return RAW;
+    }
+    return { items: await audit.read(q) };
+  })
+  .add(ROUTES.noticeDismiss, ({ params }) => {
+    if (!notices.dismiss(params.id)) throw new HttpError(404, 'That notice is already gone.');
+    return { ok: true };
+  })
+  .add(ROUTES.backups, () => ({ items: backups.list() }))
+  .add(ROUTES.backupNow, () => backups.makeNow(currentActor('you')))
+
   .add(ROUTES.settingsGet, () => settings)
   .add(ROUTES.settingsUpdate, async ({ body }) => {
     const picked = pickSettings(body);
@@ -548,6 +612,11 @@ api
       if (!checked.ok) throw new HttpError(400, checked.error);
       picked.requestDesk = checked.value;
     }
+    if ('roots' in picked) {
+      const roots = rootsFromInput(picked.roots);
+      if (!roots.ok) throw new HttpError(400, roots.error);
+    }
+    const prev = settings;
     const next: Settings = { ...settings, ...picked };
     next.roots = (next.roots ?? []).filter((r) => typeof r === 'string' && isAbsolutePath(r) && exists(r)).map(canonical);
     if (!next.roots.length) next.roots = defaultRoots();
@@ -571,7 +640,14 @@ api
       : settings.workDays;
     settings = next;
     setHouseRulesFile(settings.houseRulesFile); // a new file or new text: the next run reads it fresh
-    await store.write('settings', settings);
+    try {
+      await store.write('settings', settings);
+    } catch (err) {
+      settings = prev; // the save failed, so nothing changed
+      setHouseRulesFile(prev.houseRulesFile);
+      throw err;
+    }
+    recordSettingsChange(prev, settings);
     bus.emit({ t: 'settings', settings });
     runner.kick?.(); // a higher limit starts waiting sessions now, not at the next run end
     if ('requestDesk' in picked) {
@@ -638,9 +714,13 @@ if (DEV) {
   });
 }
 
+// Every route runs as "you" in the audit trail; a timer or an agent tool sets its own name.
+api.wrapAll((handler) => (ctx) => runAs('you', () => handler(ctx)));
+
 const server = createApp({
   port: PORT,
   router: api,
+  health: () => ({ version: VERSION, uptimeSec: Math.round(process.uptime()), writable: store.health().writable }),
   session: sessionKeys,
   hookToken,
   pairing,
@@ -670,17 +750,20 @@ async function runningDashedIsOurs(): Promise<boolean> {
 
 server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
-    // --no-open means never open a browser, also when another Dashed already holds the port.
-    log.warn(`Dashed is already running on port ${PORT}.${NO_OPEN ? '' : ' Opening it.'}`);
-    if (NO_OPEN) {
-      setTimeout(() => process.exit(0), 500);
-      return;
-    }
-    // The launch link carries the session key: it is opened only if the program on the port proves it is this Dashed.
+    // Whatever holds the port must prove it is this Dashed (its health id comes from stop.token) before anything is said or
+    // opened. Anything else is a different program: say so plainly and exit with code 3, which npm start reports at once.
     void runningDashedIsOurs().then((ours) => {
-      if (ours) openBrowser(sessionKeys.launchUrl());
-      else log.error(`Another program is answering on port ${PORT}, so Dashed did not open its launch link there. Stop that program, or set DASHED_PORT to a free port.`);
-      setTimeout(() => process.exit(ours ? 0 : 1), 500);
+      if (!ours) {
+        log.error(`Port ${PORT} is used by another program. Set DASHED_PORT to another port.`);
+        console.error(`Port ${PORT} is used by another program. Set DASHED_PORT to another port.`);
+        setTimeout(() => process.exit(3), 300);
+        return;
+      }
+      // --no-open means never open a browser, also when another Dashed already holds the port.
+      log.warn(`Dashed is already running on port ${PORT}.${NO_OPEN ? '' : ' Opening it.'}`);
+      // The launch link carries the session key: it is opened only because the program on the port proved it is this Dashed.
+      if (!NO_OPEN) openBrowser(sessionKeys.launchUrl());
+      setTimeout(() => process.exit(0), 500);
     });
     return;
   }
@@ -710,6 +793,9 @@ server.listen(PORT, '127.0.0.1', async () => {
     log.error('Recovery after restart failed', err);
   }
   jobs.start(); // after recovery, so jobs whose runs were interrupted are settled first
+  // The daily backup: when the newest is over 24 hours old (or there is none), at start and then every 6 hours while running.
+  void backups.autoIfDue();
+  setInterval(() => void backups.autoIfDue(), 6 * 3600_000).unref();
   tasks.start();
   serviceDesk.start();
   requests.start();
@@ -734,6 +820,11 @@ async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   log.info(`Shutting down (${signal})`);
+  // A stop that hangs (a run that will not end, a full disk) must not leave Dashed half-running for ever.
+  setTimeout(() => {
+    log.error('Shutdown took longer than 20 seconds, so Dashed is exiting now.');
+    process.exit(1);
+  }, 20_000).unref();
   for (const stop of [() => usage.stop(), () => pairing.stop(), () => jobs.stop(), () => orchestrator.stop(), () => tasks.stop(), () => requests.stop(), () => sessions.stop()]) {
     try {
       stop();
@@ -747,7 +838,10 @@ async function shutdown(signal: string): Promise<void> {
     log.error('Runner shutdown failed', err);
   }
   await requestDesk.stop().catch(() => undefined);
+  await audit.flush().catch(() => undefined);
   await store.flush();
+  // launch.url holds the sign-in key; it is written again at the next start.
+  fs.rmSync(path.join(DATA_DIR, 'launch.url'), { force: true });
   try {
     const portFile = path.join(DATA_DIR, 'port');
     if (fs.readFileSync(portFile, 'utf8').trim() === String(PORT)) fs.rmSync(portFile, { force: true });

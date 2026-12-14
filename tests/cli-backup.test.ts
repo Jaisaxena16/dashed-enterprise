@@ -6,7 +6,16 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dataFolderProblem, parseArgs, treeIsDirty, uptimeText, absoluteDataDirEnv, LEFTOVER_FILES, deletionPlan } from '../scripts/dashed-lib.mjs';
+import {
+  dataFolderProblem,
+  parseArgs,
+  treeIsDirty,
+  uptimeText,
+  absoluteDataDirEnv,
+  LEFTOVER_FILES,
+  deletionPlan,
+  // @ts-expect-error plain .mjs script without types
+} from '../scripts/dashed-lib.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CLI = path.join(ROOT, 'scripts', 'dashed.mjs');

@@ -264,6 +264,8 @@ export interface DashedToolsDeps {
   sessions: Sessions;
   /** The Chief of Staff's dispatcher (late-bound: it needs the runner, which needs these tools). */
   dispatcher?: () => Dispatcher | undefined;
+  /** Runs `fn` as this actor in the audit trail (an agent id), so a change an agent makes is recorded under its name. */
+  runAs?: <T>(actor: string, fn: () => T) => T;
 }
 
 // ---------------------------------------------------------------- dispatch
