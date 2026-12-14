@@ -16,6 +16,11 @@ import './tone.css';
 // ultrawide are untouched. Last, so it settles everything above on a small screen.
 import './phone/phone.css';
 import { useMotionMode } from './fx/prefs.ts';
+// The motion pass (card light, lift, skeleton sweep, view exits): last of all.
+import './fx/fx-motion.css';
+import { installCardLight } from './fx/cardLight.ts';
+
+installCardLight();
 
 /** Reduced in Settings > Motion forces reduced motion everywhere; otherwise the system setting decides. */
 function Root() {

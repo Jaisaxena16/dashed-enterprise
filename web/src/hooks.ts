@@ -449,7 +449,7 @@ function overlayOpen(): boolean {
 
 /** The rows J and K move between: elements marked data-kn-row that are on screen. */
 function visibleRows(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>('[data-kn-row]')).filter((el) => el.offsetParent !== null || getComputedStyle(el).position === 'fixed');
+  return Array.from(document.querySelectorAll<HTMLElement>('[data-kn-row]')).filter((el) => !el.closest('[inert]') && (el.offsetParent !== null || getComputedStyle(el).position === 'fixed'));
 }
 
 /**

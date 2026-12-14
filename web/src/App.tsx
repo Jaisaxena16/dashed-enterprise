@@ -3,11 +3,10 @@
 // Mission control as the one view of the agents, Needs you with Next up, the
 // briefing, the live feed and the week by agent. The 3D floor (web/src/floor) is not mounted; its code stays, unused.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { animate, motion } from 'motion/react';
+import { AnimatePresence, animate, motion, useIsPresent, type Variants } from 'motion/react';
 import { ROUTES, type Snapshot } from '../../shared/api.ts';
 import { Toaster, cx } from './ui/kit.tsx';
 import { KeyHint } from './ui/insightKit.tsx';
-import { viewSlide } from './ui/insight.ts';
 import { api, connectEvents, path, setLockedHandler } from './api.ts';
 import { useDashed, type View } from './store.ts';
 import { useHotkeys, useMediaQuery, useNotifications, useTabTitleCount, VIEWS } from './hooks.ts';
@@ -38,7 +37,7 @@ import { AddDeviceHost } from './panels/AddDevice.tsx';
 import { FxLayer } from './fx/FxLayer.tsx';
 import { PreviewBar } from './fx/PreviewBar.tsx';
 import { useFxDriver } from './fx/useFxDriver.ts';
-import { GLIDE, staggerDelay } from './fx/motion.ts';
+import { staggerDelay } from './fx/motion.ts';
 import { motionReduced } from './fx/prefs.ts';
 import WelcomeHost from './welcome/Welcome.tsx';
 import { useWelcomeOpen, markBootGone } from './welcome/welcomeOpen.ts';
@@ -68,11 +67,22 @@ function ViewContent({ view }: { view: View }) {
 
 // Becomes false once the first view has mounted, so the first paint never animates (only live changes do).
 let firstViewMounted = false;
+// Views already shown in this session: the first visit rises, a repeat visit only fades.
+const visitedViews = new Set<View>();
+
+/** The page spring: stiffness about 420, damping about 36 (about 300 ms to settle, no visible overshoot). */
+const VIEW_SPRING = { type: 'spring', stiffness: 420, damping: 36 } as const;
+const VIEW_FADE = { duration: 0.22, ease: [0.22, 1, 0.36, 1] } as const;
+const VIEW_BLUR = { duration: 0.26, ease: [0.22, 1, 0.36, 1] } as const;
+/** How far a view travels in, in px, and the blur it clears. */
+const VIEW_TRAVEL = 16;
+const VIEW_BLUR_PX = 6;
 
 /**
- * When the view changes, the sections of the new view rise 10 px with a 40 ms stagger (under 320 ms in
- * all). It animates the existing elements (transform and opacity), so every view gets it without
- * changing its own markup. Home has its own staged entrance, and reduced motion skips this.
+ * When a view mounts, its top stat cards and then its main sections rise 10 px with a 40 ms stagger (under 320 ms in
+ * all), once per mount. On a repeat visit to a view the sections only fade in. It animates the existing elements
+ * (transform and opacity), so every view gets it without changing its own markup. Home has its own staged entrance,
+ * and reduced motion skips this.
  */
 function ViewStage({ view, children }: { view: View; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -82,6 +92,8 @@ function ViewStage({ view, children }: { view: View; children: ReactNode }) {
       initial.current = !firstViewMounted;
       firstViewMounted = true;
     }
+    const repeat = visitedViews.has(view);
+    visitedViews.add(view);
     if (initial.current || view === 'home' || motionReduced()) return;
     let sections: HTMLElement[] = [];
     try {
@@ -102,7 +114,9 @@ function ViewStage({ view, children }: { view: View; children: ReactNode }) {
     }
     const controls = sections.slice(0, 10).map((el, i) => {
       try {
-        return animate(el, { opacity: [0, 1], y: [10, 0] }, { ...GLIDE, delay: staggerDelay(i) });
+        return repeat
+          ? animate(el, { opacity: [0, 1] }, { duration: 0.2, ease: [0.22, 1, 0.36, 1], delay: staggerDelay(i) / 2 })
+          : animate(el, { opacity: [0, 1], y: [10, 0] }, { y: { ...VIEW_SPRING, delay: staggerDelay(i) }, opacity: { duration: 0.24, ease: [0.22, 1, 0.36, 1], delay: staggerDelay(i) } });
       } catch {
         return null;
       }
@@ -119,6 +133,37 @@ function ViewStage({ view, children }: { view: View; children: ReactNode }) {
   );
 }
 
+interface PageCustom {
+  dir: number;
+  reduced: boolean;
+}
+/** The incoming page enters from x +-16 px with a 6 px blur that clears; the outgoing one leaves faster (100 ms, no blur). */
+const pageVariants: Variants = {
+  enter: ({ dir, reduced }: PageCustom) => ({ opacity: 0, x: reduced ? 0 : dir * VIEW_TRAVEL, filter: reduced ? 'none' : `blur(${VIEW_BLUR_PX}px)` }),
+  center: ({ reduced }: PageCustom) => ({
+    opacity: 1,
+    x: 0,
+    filter: reduced ? 'none' : 'blur(0px)',
+    // blur(0px) would keep a compositing layer for good; 'none' frees it.
+    transitionEnd: { filter: 'none' },
+    transition: { x: VIEW_SPRING, opacity: VIEW_FADE, filter: VIEW_BLUR },
+  }),
+  exit: ({ dir, reduced }: PageCustom) => ({ opacity: 0, x: reduced ? 0 : -dir * 6, transition: { duration: 0.1, ease: [0.4, 0, 1, 1] } }),
+};
+
+/** While a page is leaving it is inert and hidden from assistive tech, so J and K, Tab and clicks only ever reach the new one. */
+function PresenceGuard() {
+  const present = useIsPresent();
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (present) return;
+    const page = ref.current?.parentElement;
+    page?.setAttribute('inert', '');
+    page?.setAttribute('aria-hidden', 'true');
+  }, [present]);
+  return <span ref={ref} hidden />;
+}
+
 /** Where a view sits in the rail, so a view can come out of the icon that opened it. Settings sits last. */
 const railIndex = (v: View): number => Math.max(0, VIEWS.indexOf(v));
 
@@ -131,19 +176,77 @@ function Shell() {
   const compact = useMediaQuery(COMPACT_QUERY);
   // While the first-run welcome is up, the app behind it stands down: nothing in it can take focus or a click.
   const welcomeOpen = useWelcomeOpen();
-  // The view before this one, so the new view slides out of the rail icon that was clicked (ui/insight.ts viewSlide).
+  // The view before this one decides the direction: a view to the right of the last one comes in from the right.
   const lastView = useRef<View>(view);
+  const dirRef = useRef(1);
   const from = lastView.current;
-  const slide = viewSlide(railIndex(from), railIndex(view), motionReduced());
+  const dir = from !== view ? (railIndex(view) >= railIndex(from) ? 1 : -1) : dirRef.current;
+  const custom: PageCustom = { dir, reduced: motionReduced() };
   const homeRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const resetHomeScroll = useRef(false);
+  // Home stays mounted behind the other pages: 'on' shows it, 'leaving' is its short exit (pinned, inert), 'off' hides it.
+  const [homeMode, setHomeMode] = useState<'on' | 'leaving' | 'off'>(view === 'home' ? 'on' : 'off');
+  useLayoutEffect(() => {
     const was = lastView.current;
     lastView.current = view;
+    if (was === view) return;
+    const d = railIndex(view) >= railIndex(was) ? 1 : -1;
+    dirRef.current = d;
     const el = homeRef.current;
-    if (view !== 'home' || was === 'home' || !el || motionReduced()) return;
-    const s = viewSlide(railIndex(was), railIndex('home'), false);
-    const c = animate(el, { x: [s.x, 0], y: [s.y, 0] }, GLIDE);
-    return () => c.stop();
+    if (!el) return;
+    const reduced = motionReduced();
+    if (view === 'home') {
+      setHomeMode('on');
+      resetHomeScroll.current = true;
+      const c = animate(
+        el,
+        reduced ? { opacity: [0, 1] } : { opacity: [0, 1], x: [d * VIEW_TRAVEL, 0], filter: [`blur(${VIEW_BLUR_PX}px)`, 'blur(0px)'] },
+        reduced ? { duration: 0.18 } : { x: VIEW_SPRING, opacity: VIEW_FADE, filter: VIEW_BLUR },
+      );
+      c.then(() => {
+        // Motion commits its last frame just after this resolves; blur(0px) would keep a compositing layer for good.
+        setTimeout(() => {
+          el.style.filter = 'none';
+        }, 0);
+      });
+      return () => c.stop();
+    }
+    if (was === 'home') {
+      if (reduced) {
+        setHomeMode('off');
+        return;
+      }
+      setHomeMode('leaving');
+      let live = true;
+      const c = animate(el, { opacity: 0, x: -d * 6 }, { duration: 0.1, ease: [0.4, 0, 1, 1] });
+      c.then(() => {
+        if (live) setHomeMode('off');
+      });
+      return () => {
+        live = false;
+        c.stop();
+      };
+    }
+    setHomeMode('off');
+  }, [view]);
+  // Home is display: none until its mode flips, so its scroll can only be reset once it is showing again.
+  useLayoutEffect(() => {
+    if (homeMode === 'on' && resetHomeScroll.current && homeRef.current) {
+      resetHomeScroll.current = false;
+      homeRef.current.scrollTop = 0;
+    }
+  }, [homeMode]);
+  // Focus: when a view changes and nothing in the new one has focus (a "g t" press leaves it on the page body, or on a row
+  // of the view that just left), it lands on the main region so the next Tab starts inside the new view.
+  const focusSeen = useRef(view);
+  useEffect(() => {
+    if (focusSeen.current === view) return;
+    focusSeen.current = view;
+    const id = requestAnimationFrame(() => {
+      const ae = document.activeElement;
+      if (!ae || ae === document.body || ae.closest('[inert]')) document.getElementById('main')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(id);
   }, [view]);
   return (
     <>
@@ -155,32 +258,36 @@ function Shell() {
       <main id="main" className="shell__main" tabIndex={-1}>
         {/* Home stays mounted while another view shows, so the wall keeps its state (and returns without a rebuild).
             Hidden with display: none, it takes no focus and no paint, and the wall treats its next board as a baseline. */}
-        <motion.div
+        <div
           ref={homeRef}
-          className="view view--home"
-          aria-hidden={view === 'home' ? undefined : true}
-          style={{ display: view === 'home' ? undefined : 'none' }}
-          initial={false}
-          animate={{ opacity: view === 'home' ? 1 : 0, transition: { duration: 0.14, ease: [0.22, 1, 0.36, 1] } }}
+          className={cx('view', 'view--home', homeMode === 'off' && 'view--off', homeMode === 'leaving' && 'view--leaving')}
+          aria-hidden={homeMode === 'on' ? undefined : true}
+          inert={homeMode === 'on' ? undefined : true}
         >
           <ViewStage view="home">
             <OpsHome active={view === 'home'} />
           </ViewStage>
           <KeyHint />
-        </motion.div>
+        </div>
+        <AnimatePresence mode="popLayout" initial={false} custom={custom}>
         {view !== 'home' ? (
           <motion.div
             key={view}
             className={cx('view', 'view--page', `view--${view}`)}
-            initial={{ opacity: 0, x: slide.x, y: slide.y }}
-            animate={{ opacity: 1, x: 0, y: 0, transition: { opacity: { duration: 0.16, ease: [0.22, 1, 0.36, 1] }, x: GLIDE, y: GLIDE } }}
+            variants={pageVariants}
+            custom={custom}
+            initial="enter"
+            animate="center"
+            exit="exit"
           >
+            <PresenceGuard />
             <ViewStage view={view}>
               <ViewContent view={view} />
             </ViewStage>
             <KeyHint />
           </motion.div>
         ) : null}
+        </AnimatePresence>
       </main>
       {compact ? <PhoneTabs /> : null}
       <RunDrawer />

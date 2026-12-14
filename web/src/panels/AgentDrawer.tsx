@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ExternalLink, KeyRound, Pencil, PauseCircle, Plus, Square } from 'lucide-react';
 import { ROUTES, type GrantsResponse } from '../../../shared/api.ts';
 import { AGENT_LOAD_STATUSES, MODEL_LABELS, isOpenRun, type AgentDef, type Grant, type Run } from '../../../shared/types.ts';
+import { SkelRows } from '../ui/Boot.tsx';
 import { AgentAvatar, Button, Drawer, Pill, SPRING, StatePill, Thinking, cx, fmtCost, fmtDuration, shortPath, timeAgo } from '../ui/kit.tsx';
 import { api, path } from '../api.ts';
 import { useDashed } from '../store.ts';
@@ -85,9 +86,7 @@ function Grants({ agentId }: { agentId: string }) {
   if (error) return <p className="dsection__empty is-error">{error}</p>;
   if (items === null)
     return (
-      <p className="dsection__empty">
-        <Thinking>Loading permissions</Thinking>
-      </p>
+      <SkelRows n={2} label="Loading permissions" />
     );
   if (!items.length) return <p className="dsection__empty">No standing permissions. Every risky action asks you first.</p>;
   return (

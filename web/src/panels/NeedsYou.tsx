@@ -8,6 +8,7 @@ import { ArrowRight, BellRing, ChevronDown, FileDiff, FolderOpen } from 'lucide-
 import { create } from 'zustand';
 import { AGENT_COLORS } from '../../../shared/palette.ts';
 import type { AgentDef, Decision, NeedItem, NeedKind, Run, SessionApp } from '../../../shared/types.ts';
+import { SkelLines } from '../ui/Boot.tsx';
 import { AgentAvatar, Badge, Button, DiffView, DrawnTick, Kbd, NumberTicker, SPRING, Thinking, cx, shortPath } from '../ui/kit.tsx';
 import { useDashed } from '../store.ts';
 import { Markdown } from '../ui/Markdown.tsx';
@@ -424,9 +425,7 @@ function DiffPreview({ need, run }: { need: NeedItem; run?: Run }) {
             {error ? (
               <p className="need__note need__note--error">{error}</p>
             ) : diff === null ? (
-              <p className="need__note">
-                <Thinking>Loading the changes</Thinking>
-              </p>
+              <SkelLines n={4} />
             ) : diff.trim() ? (
               <DiffView diff={diff} />
             ) : (

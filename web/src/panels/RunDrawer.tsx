@@ -31,7 +31,7 @@ import { AttachButton, AttachChips, AttachDrop, ICONS, useAttach } from '../ui/A
 import { BUSY_TITLE, kindIcon, sizeLabel } from '../ui/attachLogic.ts';
 import { api, path } from '../api.ts';
 import { useDashed } from '../store.ts';
-import { SkelRows } from '../ui/Boot.tsx';
+import { SkelLines, SkelRows } from '../ui/Boot.tsx';
 import {
   ORIGIN_LABEL,
   clockTime,
@@ -501,9 +501,7 @@ function ChangesSection({ run, pending }: { run: Run; pending?: NeedItem }) {
             {error ? (
               <p className="dsection__empty is-error">{error}</p>
             ) : diff === null ? (
-              <p className="dsection__empty">
-                <Thinking>Loading the changes</Thinking>
-              </p>
+              <SkelLines n={4} />
             ) : diff.trim() ? (
               <DiffView diff={diff} />
             ) : (
@@ -1215,9 +1213,9 @@ function RunMissing() {
     return () => clearTimeout(t);
   }, []);
   return (
-    <p className="dsection__empty">
-      {late ? 'This run is not in the recent list any more. Open the Runs view to find older runs.' : <Thinking>Loading this run</Thinking>}
-    </p>
+    <div className="dsection__empty">
+      {late ? 'This run is not in the recent list any more. Open the Runs view to find older runs.' : <SkelRows n={3} label="Loading this run" />}
+    </div>
   );
 }
 

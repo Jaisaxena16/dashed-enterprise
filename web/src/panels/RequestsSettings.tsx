@@ -11,6 +11,7 @@ import type { RequestDeskInfo, RequestDeskSettings } from '../../../shared/types
 import { api, path } from '../api.ts';
 import { errorText, saveSettings } from '../hooks.ts';
 import { useDashed } from '../store.ts';
+import { Skel } from '../ui/Boot.tsx';
 import { Button, IconButton, Modal, Segmented, Toggle, cx } from '../ui/kit.tsx';
 import { PanelHead } from './vwKit.tsx';
 import { copyFromField, reachWords, useDeskInfo } from './RequestLink.tsx';
@@ -194,7 +195,7 @@ function LinkRow({ desk }: { desk: RequestDeskInfo | undefined }) {
   };
   return (
     <>
-      <Row label="Your link" hint={desk ? reachWords(desk) : 'Loading.'}>
+      <Row label="Your link" hint={desk ? reachWords(desk) : <Skel w={160} h={10} />}>
         <input ref={field} className="input rs-wide" readOnly value={usable ? desk?.link : ''} placeholder="The request form is off" aria-label="Request form link" onFocus={(e) => e.currentTarget.select()} />
         <Button variant="secondary" icon={Copy} disabled={!usable} onClick={() => void copyFromField(field.current, desk?.link ?? '')}>
           Copy

@@ -1,0 +1,88 @@
+/* Motion pass: view transitions, card light and lift, skeleton shimmer. Loads last (main.tsx).
+   Only transform, translate, opacity and filter move. Reduced motion (the system setting or Settings > Motion) turns
+   the light, the lift and the sweep off. */
+
+/* ---------------------------------------------------------------- views */
+
+/* Home stays mounted behind the other pages. 'off' takes no paint and no focus; 'leaving' is the short exit, pinned over
+   the page that is arriving so nothing jumps and nothing takes a click. */
+.view--home.view--off {
+  display: none;
+}
+.view--home.view--leaving {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- card light */
+
+@property --lx {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 50px;
+}
+@property --ly {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Zero specificity, so a card that is already sticky or absolute keeps its own position. The lift uses the separate
+   `translate` property, so it never fights a motion transform on the same card. */
+:where(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black) {
+  position: relative;
+  --light-rgb: 253 96 41;
+  --light-a: 0.06;
+  transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+:where(.tone-orange, .tone-black) {
+  --light-rgb: 255 255 255;
+  --light-a: 0.12;
+}
+/* The highlight is a pseudo-element: no layout, no click, one opacity fade. */
+:is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(360px circle at var(--lx, 50px) var(--ly, 0px), rgb(var(--light-rgb)) 0%, transparent 70%);
+  transition: opacity 240ms ease-out;
+}
+:is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)[data-lit]::after {
+  opacity: var(--light-a);
+}
+:is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)[data-lit]:not([data-nolift]) {
+  translate: 0 -2px;
+}
+
+/* Touch and reduced motion: no light, no lift. */
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  :is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)::after {
+    display: none;
+  }
+  :is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)[data-lit] {
+    translate: none;
+  }
+}
+:root[data-motion='reduced'] :is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)::after {
+  display: none;
+}
+:root[data-motion='reduced'] :is(.td-tile, .vw-card, .vw-panel, .vw-hero, .vw-acard, .vw-connect, .rq-card, .rn-card, .mc-card, .ops-card, .tone-orange, .tone-black)[data-lit] {
+  translate: none;
+}
+
+/* ---------------------------------------------------------------- skeleton shimmer */
+
+/* A slow diagonal sweep, 1.6 s, low contrast. Transform only. */
+:root {
+  --skel-sweep: rgb(255 255 255 / 0.5);
+}
+.skel::after {
+  background: linear-gradient(115deg, transparent 30%, var(--skel-sweep) 50%, transparent 70%);
+  animation-duration: 1.6s;
+}

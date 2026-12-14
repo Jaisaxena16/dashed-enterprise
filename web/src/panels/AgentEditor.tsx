@@ -29,6 +29,7 @@ import { api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
 import { examplePath } from '../platform.ts';
 import { useDashed, type DashedState } from '../store.ts';
+import { SkelRows } from '../ui/Boot.tsx';
 import { AGENT_ICONS, AgentAvatar, Button, Drawer, Empty, Segmented, Spinner, Thinking, TimeAgo, Toggle, cx, shortPath, type Tone } from '../ui/kit.tsx';
 import { Badge } from './vwKit.tsx';
 import {
@@ -1133,10 +1134,7 @@ function McpPicker({ value, onChange, suggestions }: { value: string[]; onChange
         onAddAll={() => onChange([...value, ...sugg.map((s) => s.name)])}
       />
       {loading && !items.length ? (
-        <div className="vw-skills__state">
-          <Spinner />
-          <span>Loading the MCP servers on this computer.</span>
-        </div>
+        <SkelRows n={3} label="Loading the MCP servers on this computer" />
       ) : error && !items.length ? (
         <div className="vw-skills__state">
           <span>The MCP server list did not load. {error}</span>
@@ -1223,10 +1221,7 @@ function GrantsSection({ agentId }: { agentId: string }) {
       <h3 id="vw-grants-title">Standing permissions</h3>
       <p className="vw-ed__lead">These come from choosing Always allow here on a request. Revoke one and the agent asks you again next time.</p>
       {grants.loading && !grants.data ? (
-        <div className="vw-skills__state">
-          <Spinner />
-          <span>Loading permissions.</span>
-        </div>
+        <SkelRows n={2} label="Loading permissions" />
       ) : grants.error && !grants.data ? (
         <div className="vw-skills__state">
           <span>The permissions did not load. {grants.error}</span>
