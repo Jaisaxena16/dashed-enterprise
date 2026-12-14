@@ -20,6 +20,7 @@ import { Select } from '../ui/Select.tsx';
 import { dataFolderText, examplePath, exampleFolder, isAbsolutePath, isWindows, logsFolderText, pasteIntoHint } from '../platform.ts';
 import { NotionPanel, TaskListsPanel } from './TaskListsPanel.tsx';
 import { RequestsSettingsPanel } from './RequestsSettings.tsx';
+import { ActivityPanel, BackupsPanel } from './ActivityPanel.tsx';
 import { MODELS } from './AgentWizard.tsx';
 import './views.css';
 
@@ -310,6 +311,14 @@ export default function SettingsView() {
 
           <motion.div variants={RISE}>
             <WelcomePanel />
+          </motion.div>
+
+          <motion.div variants={RISE}>
+            <BackupsPanel />
+          </motion.div>
+
+          <motion.div variants={RISE}>
+            <ActivityPanel />
           </motion.div>
 
           <motion.div variants={RISE}>

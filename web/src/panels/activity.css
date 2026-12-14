@@ -1,0 +1,58 @@
+/* Settings: the Activity log and Backups panels. Same white card, hairlines and ink as the other vw- panels. */
+
+.act-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+}
+.act-bar__label {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.act-bar__spacer {
+  flex: 1 1 auto;
+}
+.act-bar a.btn {
+  text-decoration: none;
+}
+.act-empty {
+  padding: var(--s-4) 0;
+}
+.act-list {
+  max-height: 440px;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.act-row {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr) auto;
+  gap: var(--s-1) var(--s-4);
+  align-items: baseline;
+  padding: var(--s-3) 0;
+}
+.act-row__kind {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.act-row__summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-14);
+}
+.act-row__meta {
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .act-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .act-row__meta {
+    white-space: normal;
+  }
+}

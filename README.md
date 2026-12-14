@@ -36,11 +36,23 @@ The first time Dashed opens, a short welcome shows what it found in your Claude 
 
 - `npm start` starts Dashed and opens it. If it is already running, it just opens it again.
 - `npm stop` stops Dashed and any agent runs it started.
-- `npm run status` says whether Dashed is running and on which port.
+- `npm run status` says whether Dashed is running, and shows its version, port, data folder, how long it has been running and its process number. If the data folder cannot be written to, it says so.
+- `node scripts/dashed.mjs --version` prints the installed version.
+- `npm run update` brings Dashed up to date. It stops if you have changes of your own in the folder. Otherwise it pulls the newest version, installs what it needs, rebuilds, and starts Dashed again if it was running.
 - Open Dashed from the desktop shortcut if you chose one. It starts Dashed when needed and opens it with your private launch link.
 - Give a task to an agent by dropping the task on the agent's figure, or write a request in the command bar. The agent works in your allowed folders and asks you in **Needs you** before anything that changes something.
 
 Dashed listens on port 4650. Set `DASHED_PORT` to use another one. A copy on another port keeps its own data.
+
+## Backups, restore and the activity log
+
+Dashed keeps a copy of your data in a second file for every store, and if a file is damaged it moves the damaged file aside (it is renamed with `.corrupt-` and the time), restores the last good copy and shows a notice in the app. You can dismiss the notice. If Dashed cannot save a change, it says so plainly and undoes the change instead of pretending it worked.
+
+- **Back up now** in Settings makes a backup straight away. Dashed also makes one by itself each day, when the last one is more than 24 hours old, and keeps the newest 10 in the `backups` folder inside the data folder.
+- `npm run backup` makes a backup from the command line. Add `-- --out <folder>` to put it somewhere else, such as an external drive. A backup is a timestamped folder with a `manifest.json` that lists every file and its checksum. Sign-in keys, process and port files, the launch link and logs are left out on purpose.
+- `npm run restore -- <folder>` puts a backup back. It checks every checksum first, refuses to run while Dashed is running, moves your current data to a `before-restore` folder next to it, and then copies the backup in. Nothing is deleted.
+- **Activity log** in Settings shows what happened: runs started and finished, approvals, task, agent and settings changes, request form link changes, requests received, backups and recoveries. You can filter it by kind and download it as a spreadsheet file or as JSON lines. The log is kept as one file per month in the `audit` folder, is only ever added to and is never pruned. It never records passwords, keys or tokens.
+- `http://127.0.0.1:4650/api/health` also reports the version, how long Dashed has been up, and whether the data folder is writable.
 
 ## Tasks
 

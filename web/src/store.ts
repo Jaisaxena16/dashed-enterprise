@@ -1,6 +1,6 @@
 // One client store, fed by the snapshot and the live event stream.
 import { create } from 'zustand';
-import type { PairingInfo, ServerEvent, Snapshot } from '../../shared/api.ts';
+import type { AppNotice, PairingInfo, ServerEvent, Snapshot } from '../../shared/api.ts';
 import type {
   AgentDef,
   Brief,
@@ -78,6 +78,8 @@ export interface DashedState {
   toasts: Toast[];
   /** Devices waiting to sign in with "Add a device", oldest first. */
   pairing: PairingInfo[];
+  /** Messages from Dashed the owner has not dismissed (for example that tasks were restored from the last good copy). */
+  notices: AppNotice[];
   // ui
   /** The "Add a device" dialog (panels/AddDevice.tsx). */
   addDeviceOpen: boolean;
@@ -155,6 +157,7 @@ export const useDashed = create<DashedState>((set, get) => ({
   handovers: [],
   toasts: [],
   pairing: [],
+  notices: [],
   addDeviceOpen: false,
   view: 'home',
   commandOpen: false,
@@ -185,11 +188,15 @@ export const useDashed = create<DashedState>((set, get) => ({
           jobs: s.jobs ?? [],
           jobChains: s.jobChains ?? [],
           pairing: s.pairing ?? [],
+          notices: s.notices ?? [],
         });
         return;
       }
       case 'pairing':
         set({ pairing: e.pairing ?? [] });
+        return;
+      case 'notices':
+        set({ notices: e.notices ?? [] });
         return;
       case 'jobChain': {
         const rest = get().jobChains.filter((c) => c.id !== e.chain.id);

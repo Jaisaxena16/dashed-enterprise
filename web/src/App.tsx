@@ -20,6 +20,7 @@ import { BootScreen, setBootProgress } from './ui/Boot.tsx';
 import RunComposer from './panels/RunComposer.tsx';
 import RunDrawer from './panels/RunDrawer.tsx';
 import TopBar from './panels/TopBar.tsx';
+import NoticeBanner from './panels/NoticeBanner.tsx';
 import OpsHome from './home/OpsHome.tsx';
 import Shortcuts from './home/Shortcuts.tsx';
 import { PhoneTabs, PhoneTop } from './phone/PhoneShell.tsx';
@@ -255,6 +256,7 @@ function Shell() {
         Skip to the main content
       </a>
       {compact ? <PhoneTop /> : <TopBar />}
+      <NoticeBanner />
       <main id="main" className="shell__main" tabIndex={-1}>
         {/* Home stays mounted while another view shows, so the wall keeps its state (and returns without a rebuild).
             Hidden with display: none, it takes no focus and no paint, and the wall treats its next board as a baseline. */}

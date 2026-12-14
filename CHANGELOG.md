@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.1.0 - 2026-12-14
+
+Safer data, a real audit trail and easier upkeep.
+
+### Data safety
+
+- A damaged data file is moved aside as `<name>.corrupt-<time>` instead of being overwritten, and Dashed restores the last good copy. The recovery is logged, recorded in the activity log and shown as a notice you can dismiss.
+- The last good copy is only replaced from a file that read correctly.
+- If a change cannot be saved, the change is undone and the answer is a plain sentence with status 503. Health reports the data folder as not writable until a save works again.
+- Backups: **Back up now** in Settings, `npm run backup`, `npm run restore`, and an automatic daily backup that keeps the newest 10.
+
+### Audit trail
+
+- Every run, approval, task, agent and settings change, request form link change, received request, backup and recovery is written to a monthly file. Secrets are never written.
+- The Activity log in Settings filters by kind and downloads as CSV or JSON lines, and `GET /api/audit` supports `from`, `to`, `kind` and `limit`.
+
+### Upkeep
+
+- `npm run status` shows the version, port, data folder, uptime and process number. `node scripts/dashed.mjs --version` prints the version. `/api/health` adds version, uptime and writable.
+- `npm run update` refuses to run over local changes, then pulls, installs, rebuilds and restarts.
+- A relative `DASHED_DATA_DIR` is now resolved from where you start Dashed, and an unusable data folder gets a plain message.
+- A port held by another program gives a clear message and exit code 3. Logs no longer print twice, are capped at 20 MB a day, and old copies of your Claude Code settings are pruned to the newest 5.
+- Skill and plugin discovery now respects `CLAUDE_CONFIG_DIR`. `npm stop` and uninstall remove the launch link.
+
+### Security
+
+- Request form: hidden direction and zero-width characters are removed, one address cannot hold every connection, a real person who sends the form too quickly is asked to wait and try again, the owner keeps a sender's phone numbers in the request, and a cut-off upload is one quiet log line.
+- Settings and other input are validated more strictly.
+
 ## 1.0.0 - 2026-12-11
 
 The first release of Dashed for everyone.

@@ -1,0 +1,50 @@
+// Plain rules behind the Activity log and the Backups panel in Settings: what each kind of entry is called, the address
+// the Download button opens, and how a size is written. No React here, so tests can run it.
+import { ROUTES } from '../../../shared/api.ts';
+
+export interface KindOption {
+  value: string;
+  label: string;
+}
+
+/** Every kind of entry the audit trail holds (server/audit.ts AUDIT_KINDS), in words an owner would use. */
+export const ACTIVITY_KINDS: readonly KindOption[] = [
+  { value: 'run.started', label: 'Run started' },
+  { value: 'run.finished', label: 'Run finished' },
+  { value: 'approval.decided', label: 'Approval decided' },
+  { value: 'task.created', label: 'Task added' },
+  { value: 'task.updated', label: 'Task changed' },
+  { value: 'task.deleted', label: 'Task deleted' },
+  { value: 'agent.created', label: 'Agent added' },
+  { value: 'agent.updated', label: 'Agent changed' },
+  { value: 'agent.deleted', label: 'Agent deleted' },
+  { value: 'settings.changed', label: 'Settings changed' },
+  { value: 'requestdesk.link-changed', label: 'Request link replaced' },
+  { value: 'request.received', label: 'Request received' },
+  { value: 'backup.created', label: 'Backup made' },
+  { value: 'data.recovered', label: 'Data recovered' },
+];
+
+export const ALL_KINDS = 'all';
+
+export const kindLabel = (kind: string): string => ACTIVITY_KINDS.find((k) => k.value === kind)?.label ?? kind;
+
+/** "you" reads as "You"; an agent id stays as it is. */
+export const actorLabel = (actor: string): string => (actor === 'you' ? 'You' : actor === 'autopilot' ? 'Autopilot' : actor === 'system' ? 'Dashed' : actor === 'request desk' ? 'Request form' : actor);
+
+/** The address for the list (json) or the Download button (csv or jsonl). The same filter applies to both. */
+export function auditPath(opts: { kind?: string; format?: 'csv' | 'jsonl'; limit?: number }): string {
+  const q = new URLSearchParams();
+  if (opts.kind && opts.kind !== ALL_KINDS) q.set('kind', opts.kind);
+  if (opts.format) q.set('format', opts.format);
+  if (opts.limit) q.set('limit', String(opts.limit));
+  const base = ROUTES.audit.split(' ')[1];
+  const text = q.toString();
+  return text ? `${base}?${text}` : base;
+}
+
+export function bytesText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

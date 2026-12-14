@@ -1,0 +1,31 @@
+/* The notice banner: white cards with a hairline under the top bar, one line of plain text and a close button. */
+.notice-stack {
+  position: fixed;
+  inset-block-start: 76px;
+  inset-inline: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding-inline: var(--s-4);
+  pointer-events: none;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: min(720px, 100%);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-lg);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-1);
+  color: var(--ink);
+  pointer-events: auto;
+}
+.notice__text {
+  margin: 0;
+  font-size: var(--fs-14);
+  line-height: 1.45;
+}
