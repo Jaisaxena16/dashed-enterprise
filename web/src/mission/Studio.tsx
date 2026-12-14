@@ -15,7 +15,6 @@ import { useNow } from '../hooks.ts';
 import { POSE_WORD, clawdCells, figureLine, figureLineParts, figureLook, rowFloors, shortClock, sizedCell, studioLayout, trimHex, type FigureLook, type FigurePose, type FigureProp, type StudioCell } from './figure.ts';
 import type { FigureSlot } from './Figures3D.tsx';
 import type { DoneEvent, WallCard } from './wall.ts';
-import './studio.css';
 
 const Figures3D = lazy(() => import('./Figures3D.tsx'));
 

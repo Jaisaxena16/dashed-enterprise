@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false server/index.ts --dev",
-    "build": "vite build",
+    "build": "vite build && node scripts/precompress.mjs",
     "setup": "node scripts/dashed.mjs setup",
     "start": "node scripts/dashed.mjs start",
     "stop": "node scripts/dashed.mjs stop",

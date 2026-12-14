@@ -23,7 +23,7 @@
   min-width: 0;
   min-height: 44px;
   padding: 0 14px 0 16px;
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--control-edge);
   border-radius: var(--r-pill);
   background: var(--sl-surface);
   color: var(--ink);

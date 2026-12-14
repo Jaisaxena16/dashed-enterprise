@@ -272,7 +272,7 @@ button:disabled {
 .vw input[type='search'],
 .vw select {
   background: var(--g-0);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--control-edge);
   color: var(--ink);
   box-shadow: none;
   backdrop-filter: none;
@@ -280,7 +280,7 @@ button:disabled {
 .input:hover,
 .textarea:hover,
 .select:hover {
-  border-color: rgb(var(--ink-rgb) / 0.2);
+  border-color: var(--ink-2);
 }
 .input:focus,
 .textarea:focus,
@@ -288,8 +288,8 @@ button:disabled {
 .vw .vw-search input:focus,
 .vw input[type='search']:focus,
 .vw select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--sl-accent-wash);
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--sl-accent-edge);
   outline: none;
 }
 .input::placeholder,
@@ -298,7 +298,7 @@ button:disabled {
 }
 .toggle {
   background: var(--toggle-off);
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--toggle-off);
 }
 .toggle[aria-checked='true'] {
   background: var(--accent);

@@ -58,19 +58,18 @@ import { GLIDE, MATERIALISE } from '../fx/motion.ts';
 import { motionReduced } from '../fx/prefs.ts';
 import { AgentAvatar, Button, Empty, IconButton, SPRING, SPRING_SOFT, Segmented, cx, daysSince, timeAgo, type Tone } from '../ui/kit.tsx';
 import { BulkBar, SelectBox } from '../ui/insightKit.tsx';
+import { useRovingCards } from '../ui/roving.ts';
+import { setDragPin, useWindowedList } from '../ui/useWindow.ts';
 import { taskAssignUndo, taskMoveUndo } from '../ui/insight.ts';
 import { useTaskSelection } from './taskSelect.ts';
 import { Badge, LeadStat, PageHero } from './vwKit.tsx';
 import { Select } from '../ui/Select.tsx';
+import { BoardSkeleton } from '../ui/ViewFallback.tsx';
 import { fileCountLabel } from '../ui/attachLogic.ts';
-import '../ui/attach.css';
 import { LiveRing, PopOnChange, RollNumber, Swap, pickAssignedTask, pickCreatedTask, useFreshIds, useFxCounts } from './fxTasks.tsx';
 import { splitOptimistic } from './fxLogic.ts';
 import { ChiefChecklist, useVisiblePicks } from './ChiefChecklist.tsx';
 import { updatePicks } from './chiefPicks.ts';
-import './views.css';
-import './tasks-edit.css';
-import './fx-tasks.css';
 
 // ---------------------------------------------------------------- vocabulary
 
@@ -1116,7 +1115,7 @@ const TaskCard = memo(function TaskCard({ task, agents, intro, index, fresh, pul
   return (
     <motion.div
       layout="position"
-      layoutId={`vw-task-${task.id}`}
+      data-win-key={task.id}
       initial={intro ? { opacity: 0, y: 10 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ layout: SPRING, opacity: { duration: 0.3, delay }, y: { ...SPRING, delay } }}
@@ -1132,8 +1131,12 @@ const TaskCard = memo(function TaskCard({ task, agents, intro, index, fresh, pul
           setTaskDrag(e, task);
           liftDragImage(e);
           setDragging(true);
+          setDragPin(task.id);
         }}
-        onDragEnd={() => setDragging(false)}
+        onDragEnd={() => {
+          setDragging(false);
+          setDragPin(null);
+        }}
       >
         {liveAgent ? <LiveRing color="var(--live)" shape="card" /> : null}
         {fresh ? <span className="fx-sweep" aria-hidden /> : null}
@@ -1244,9 +1247,33 @@ function Column({
   const status = col.label;
   const { over, handlers } = useColumnDrop(col.def);
   const color = cssVar('--c', statusColor(col.role));
+  // Only the cards near the visible part of the column are drawn (PERF-01); spacers stand in for the rest. One tab stop per column.
+  const keys = useMemo(() => tasks.map((t) => t.id), [tasks]);
+  const win = useWindowedList({ keys, estimate: 148, gap: 'css' });
+  useRovingCards(win.el);
+  const cards: ReactNode[] = [];
+  for (const seg of win.segments) {
+    if (seg.pad) cards.push(<div key={`pad:${seg.start}`} className="vw-win-pad" style={{ height: seg.pad }} aria-hidden />);
+    for (let i = seg.start; i < seg.end; i++) {
+      const t = tasks[i];
+      cards.push(
+        <TaskCard
+          key={t.id}
+          task={t}
+          agents={agents}
+          intro={intro}
+          index={i}
+          fresh={fx.fresh.has(t.id)}
+          pulse={fx.assigned.get(t.id) ?? 0}
+          liveAgentId={fx.liveBy.get(t.id)}
+        />,
+      );
+    }
+  }
+  if (win.tail) cards.push(<div key="pad:tail" className="vw-win-pad" style={{ height: win.tail }} aria-hidden />);
   if (collapsed) {
     return (
-      <section className={cx('vw-col', 'vw-col--collapsed', over && 'vw-col--over')} aria-label={`${status}, ${tasks.length} tasks`} data-col={col.key} {...handlers}>
+      <section className={cx('vw-col', 'vw-col--collapsed', over && 'vw-col--over')} aria-label={`${status}, ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`} data-col={col.key} {...handlers}>
         <button type="button" className="vw-col__toggle" data-focus-key={`col:${col.key}`} aria-expanded={false} onClick={onToggle} title={`Show the ${status.toLowerCase()} tasks`}>
           <span className="vw-dot" style={color} aria-hidden />
           <span className="vw-col__name">{status}</span>
@@ -1270,20 +1297,9 @@ function Column({
         </span>
         {onToggle ? <IconButton icon={ChevronUp} label={`Collapse ${status}`} className="vw-col__collapse" aria-expanded onClick={onToggle} /> : null}
       </header>
-      <motion.div layoutScroll className="vw-col__body">
+      <motion.div layoutScroll ref={win.setScroll} onKeyDown={win.onKeyDown} className="vw-col__body">
         {tasks.length ? (
-          tasks.map((t, i) => (
-            <TaskCard
-              key={t.id}
-              task={t}
-              agents={agents}
-              intro={intro}
-              index={i}
-              fresh={fx.fresh.has(t.id)}
-              pulse={fx.assigned.get(t.id) ?? 0}
-              liveAgentId={fx.liveBy.get(t.id)}
-            />
-          ))
+          cards
         ) : (
           <div className="vw-col__empty">{col.def ? 'No tasks here. Drag a card here to move it.' : 'No tasks here.'}</div>
         )}
@@ -1342,25 +1358,6 @@ function Board({ tasks, agents, intro, fx }: { tasks: Task[]; agents: AgentDef[]
   );
 }
 
-function BoardSkeleton() {
-  return (
-    <div className="vw-board" aria-busy="true" aria-label="Loading tasks">
-      {[0, 1, 2, 3].map((c) => (
-        <div key={c} className="vw-col">
-          <div className="vw-col__head">
-            <span className="vw-skel" style={{ width: 120, height: 14 }} />
-          </div>
-          <div className="vw-col__body">
-            {[0, 1, 2].slice(0, 3 - (c % 2)).map((i) => (
-              <span key={i} className="vw-skel vw-skel--card" />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- table
 
 type SortKey = 'title' | 'status' | 'waiting' | 'due';
@@ -1388,7 +1385,12 @@ const TaskRow = memo(function TaskRow({ task, agents, fresh, pulse }: { task: Ta
     <tr
       ref={useFxAnchor<HTMLTableRowElement>(`task:${task.id}`)}
       draggable
-      onDragStart={(e) => setTaskDrag(e, task)}
+      data-win-key={task.id}
+      onDragStart={(e) => {
+        setTaskDrag(e, task);
+        setDragPin(task.id);
+      }}
+      onDragEnd={() => setDragPin(null)}
       className={cx(isDone(task) && 'vw-tt__done', fresh && 'fx-row-in', picked && 'is-picked')}
       data-kn-row="focus"
       tabIndex={-1}
@@ -1450,6 +1452,49 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
     return cols.map((g) => ({ col: g.col, tasks: g.tasks.filter((t) => open.includes(t)) })).filter((g) => g.tasks.length);
   }, [open, statuses]);
 
+  // The rows as one flat list (a heading row for each status, then its tasks), so the whole list can be windowed (PERF-01).
+  const entries = useMemo(() => {
+    const out: ({ key: string; kind: 'group'; label: string; role: StatusRole; n: number } | { key: string; kind: 'task'; task: Task })[] = [];
+    for (const g of groups) {
+      out.push({ key: `group:${g.col.key}`, kind: 'group', label: g.col.label, role: g.col.role, n: g.tasks.length });
+      for (const t of g.tasks) out.push({ key: t.id, kind: 'task', task: t });
+    }
+    if (showDone && done.length) {
+      out.push({ key: 'group:finished', kind: 'group', label: doneLabel, role: 'done', n: done.length });
+      for (const t of done) out.push({ key: t.id, kind: 'task', task: t });
+    }
+    return out;
+  }, [groups, done, showDone, doneLabel]);
+  const keys = useMemo(() => entries.map((e) => e.key), [entries]);
+  const win = useWindowedList({ keys, estimate: 76, gap: 0, isRow: (k) => !k.startsWith('group:') });
+  useRovingCards(win.el);
+  const bodyRows: ReactNode[] = [];
+  const padRow = (key: string, h: number) => (
+    <tr key={key} className="vw-tt__pad" aria-hidden>
+      <td colSpan={9} style={{ height: h }} />
+    </tr>
+  );
+  for (const seg of win.segments) {
+    if (seg.pad) bodyRows.push(padRow(`pad:${seg.start}`, seg.pad));
+    for (let i = seg.start; i < seg.end; i++) {
+      const e = entries[i];
+      bodyRows.push(
+        e.kind === 'group' ? (
+          <tr key={e.key} className="vw-tt__grouprow" data-win-key={e.key}>
+            <th colSpan={9} scope="colgroup">
+              <span className="vw-dot" style={cssVar('--c', statusColor(e.role))} aria-hidden />
+              {e.label}
+              <span className="vw-tt__groupn num">{e.n}</span>
+            </th>
+          </tr>
+        ) : (
+          <TaskRow key={e.key} task={e.task} agents={agents} fresh={fx.fresh.has(e.task.id)} pulse={fx.assigned.get(e.task.id) ?? 0} />
+        ),
+      );
+    }
+  }
+  if (win.tail) bodyRows.push(padRow('pad:tail', win.tail));
+
   const th = (key: SortKey, label: string, className: string) => {
     const active = sort.key === key;
     return (
@@ -1463,7 +1508,7 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
   };
 
   return (
-    <div className="vw-table-panel">
+    <div className="vw-table-panel" ref={win.setScroll} onKeyDown={win.onKeyDown}>
       <div className="vw-table-wrap">
         <table className="vw-table vw-tt">
           <thead>
@@ -1483,34 +1528,7 @@ function TaskTable({ tasks, agents, fx }: { tasks: Task[]; agents: AgentDef[]; f
               </th>
             </tr>
           </thead>
-          {groups.map((g) => (
-            <tbody key={g.col.key} className="vw-tt__group">
-              <tr className="vw-tt__grouprow">
-                <th colSpan={9} scope="colgroup">
-                  <span className="vw-dot" style={cssVar('--c', statusColor(g.col.role))} aria-hidden />
-                  {g.col.label}
-                  <span className="vw-tt__groupn num">{g.tasks.length}</span>
-                </th>
-              </tr>
-              {g.tasks.map((t) => (
-                <TaskRow key={t.id} task={t} agents={agents} fresh={fx.fresh.has(t.id)} pulse={fx.assigned.get(t.id) ?? 0} />
-              ))}
-            </tbody>
-          ))}
-          {showDone && done.length ? (
-            <tbody className="vw-tt__group">
-              <tr className="vw-tt__grouprow">
-                <th colSpan={9} scope="colgroup">
-                  <span className="vw-dot" style={cssVar('--c', statusColor('done'))} aria-hidden />
-                  {doneLabel}
-                  <span className="vw-tt__groupn num">{done.length}</span>
-                </th>
-              </tr>
-              {done.map((t) => (
-                <TaskRow key={t.id} task={t} agents={agents} fresh={fx.fresh.has(t.id)} pulse={fx.assigned.get(t.id) ?? 0} />
-              ))}
-            </tbody>
-          ) : null}
+          <tbody className="vw-tt__group">{bodyRows}</tbody>
         </table>
         {!open.length ? <p className="vw-tt__none">No open tasks match.</p> : null}
       </div>

@@ -4,7 +4,6 @@
 // error boundary so an effect can never break the app. The canvas backing store exists only while an
 // effect is alive (capped in size), and the live region is one small bounded queue.
 import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
-import './fx.css';
 import { fx, type FxEnvelope, type FxEvent, type FxTone, type RectLike } from './bus.ts';
 import { agentTarget, anchorCenter, anchorEl, anchorRect, flightClaimed, flyOnWall, rectCenter, type AgentTargetKind, type Pt } from './anchors.ts';
 import { motionReduced } from './prefs.ts';

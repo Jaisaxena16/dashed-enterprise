@@ -12,6 +12,7 @@ import { errorText, rememberRun } from '../hooks.ts';
 import { examplePath, isAbsolutePath } from '../platform.ts';
 import { useDashed } from '../store.ts';
 import { announce, focusKey, useNotionLinked, useTaskLists } from '../taskLists.ts';
+import { revealRow } from '../ui/useWindow.ts';
 import { AgentMark, Button, IconButton, Modal, cx } from '../ui/kit.tsx';
 import { Select, Suggest } from '../ui/Select.tsx';
 import { AttachButton, AttachChips, AttachDrop, useAttach } from '../ui/Attach.tsx';
@@ -19,8 +20,6 @@ import { BUSY_TITLE, chipsFromIds, taskFilesPatch, type LoadState } from '../ui/
 import { FocusScope } from './SkillPicker.tsx';
 import { fx } from '../fx/bus.ts';
 import { markSourceEl } from './fxTasks.tsx';
-import './views.css';
-import './tasks-edit.css';
 
 interface Values {
   title: string;
@@ -147,6 +146,8 @@ export function TaskFormHost() {
     if (!form && returnTo.current) {
       const { key, taskId } = returnTo.current;
       returnTo.current = undefined;
+      // A card far down a long column is not drawn: bring it into the drawn range first, then give it focus.
+      if (taskId) revealRow(taskId);
       const t = window.setTimeout(() => {
         if (focusKey(key)) return;
         // The card is gone (saved into a folded column, say): the header of its new status, then the New task button.

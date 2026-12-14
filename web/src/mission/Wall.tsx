@@ -29,7 +29,6 @@ import { clickSound, lastEndOfDay, localDay, markEndOfDay, setSoundOn, useSoundO
 import { figurePose } from './figure.ts';
 import Narration from './Narration.tsx';
 import Studio, { type StudioFigure } from './Studio.tsx';
-import './wall.css';
 
 /** Popovers (reflow, open): calm and critically damped. */
 const CARD_SPRING = { type: 'spring', stiffness: 300, damping: 32, mass: 0.9 } as const;

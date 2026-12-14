@@ -2,7 +2,6 @@
 // floating on the page, where every agent is a glossy figure whose every move is real state. Lazy-loaded
 // by the app; throws when WebGL is missing so the app's fallback (a plain grid of agents) shows instead.
 // Every fact here is also in the DOM elsewhere.
-import './floor.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type JSX, type KeyboardEvent, type RefObject } from 'react';
 import { Canvas, type RootState } from '@react-three/fiber';
 import { NeutralToneMapping, Raycaster, Vector2, Vector3, type Intersection } from 'three';

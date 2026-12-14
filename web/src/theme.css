@@ -125,7 +125,8 @@
   --azure-hi: var(--sl-accent-hover);
   --azure-ink: var(--sl-accent-deep);
   --tint: var(--sl-accent-wash);
-  --focus: var(--sl-accent);
+  --focus: #0d0c0a; /* the ring is ink: 16:1 on the page, 3:1 or more on every surface; the orange stays as the halo */
+  --control-edge: #85837f; /* the border of a field, select, checkbox or switch: 3:1 or more on white and on the page */
 
   /* State: orange for live and needs you, black for done, grey for idle; failed is the
      deep orange on a grey well, always with an x icon and the word, so it reads apart from needs you without a red. */
@@ -154,7 +155,7 @@
   --iris-wash: var(--sl-recess);
   --pink-wash: var(--g-3);
   --knob: #ffffff;
-  --toggle-off: #c9c7c2;
+  --toggle-off: #85837f;
   /* The agent mark: a light tint of the agent's colour behind its icon in a deep tone. */
   --mark-mix: #ffffff;
   --mark-fill: var(--g-3);
@@ -190,7 +191,7 @@
   --shadow-2: 0 1px 2px rgb(0 0 0 / 0.08), 0 16px 40px -10px rgb(0 0 0 / 0.14);
   --shadow-3: 0 2px 6px rgb(0 0 0 / 0.08), 0 28px 64px -20px rgb(0 0 0 / 0.24);
   --inner-hi: inset 0 0 0 0 transparent;
-  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--focus);
+  --focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--focus), 0 0 0 7px var(--sl-accent-edge);
 }
 
 .sx-light,
@@ -368,7 +369,8 @@ a:hover {
   color: var(--ink);
 }
 
-/* Focus ring: 2 px in the orange with a 2 px offset, everywhere. */
+/* Focus ring: 2 px of ink with a 2 px offset, everywhere. Ink clears 3:1 on the page, white and every card; the orange
+   halo keeps the Studio look without carrying the contrast. */
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

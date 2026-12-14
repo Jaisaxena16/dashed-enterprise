@@ -9,6 +9,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { figureFor, type FigureView } from '../../../shared/figure.ts';
 import { colorForIndex } from '../../../shared/palette.ts';
 import type { AgentDef, NeedItem, Run } from '../../../shared/types.ts';
+import { motionReduced } from '../fx/prefs.ts';
 import { useDashed } from '../store.ts';
 import { ApprovalsDesk } from './ApprovalsDesk.tsx';
 import { safeHex } from './assets.ts';
@@ -153,6 +154,11 @@ const FrameGovernor = memo(function FrameGovernor({ runtime, active, selectedId 
     let raf = 0;
     let fresh = true;
     pacer.reset();
+    // A resize clears the canvas, so it counts as movement for a moment (it draws a frame or two, then rests again).
+    const onResize = () => {
+      hold.current.until = Math.max(hold.current.until, performance.now() + CAMERA_HOLD_MS);
+    };
+    window.addEventListener('resize', onResize);
     const tick = (ts: number) => {
       raf = requestAnimationFrame(tick);
       const state = get();
@@ -164,6 +170,11 @@ const FrameGovernor = memo(function FrameGovernor({ runtime, active, selectedId 
       }
       const moving = now < h.until || runtime.cameraMoving || runtime.keys.size > 0 || now - runtime.lastInput < CAMERA_HOLD_MS || (runtime.sim?.isBusy() ?? true);
       if (moving) h.linger = now + LINGER_MS;
+      // Reduced motion: draw only while something changes (an input, a camera move, an agent at work), then rest. No idle loop.
+      if (motionReduced() && now >= h.linger) {
+        fresh = true;
+        return;
+      }
       if (!pacer.due(ts, now < h.linger)) return;
       if (fresh) {
         // In "never" mode the clock is the timestamp we hand over: start it one display tick back so the
@@ -174,7 +185,10 @@ const FrameGovernor = memo(function FrameGovernor({ runtime, active, selectedId 
       state.advance(ts / 1000);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onResize);
+    };
   }, [active, get, pacer, runtime]);
   return null;
 });

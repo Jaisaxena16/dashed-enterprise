@@ -3325,3 +3325,17 @@ tr.vw-sub-row .vw-run-cell {
   color: var(--ink-3);
   font-weight: 400;
 }
+
+/* Long lists draw only the cards near the visible part and stand a spacer in for the rest (PERF-01). */
+.vw-win-pad {
+  flex: none;
+  min-height: 0;
+  pointer-events: none;
+}
+.vw-table tbody tr.vw-tt__pad:hover {
+  background: transparent;
+}
+.vw-tt__pad td {
+  padding: 0;
+  border: 0;
+}

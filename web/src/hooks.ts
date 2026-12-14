@@ -56,6 +56,7 @@ import {
   type DayCompare,
   type Trend,
 } from './ui/insight.ts';
+import { windowedStep } from './ui/useWindow.ts';
 import { activeNeeds, faviconSvg, runAlerts, tabTitle } from './home/ops.ts';
 import { useShortcuts } from './home/keymap.ts';
 import { isWelcomeOpen } from './welcome/welcomeOpen.ts';
@@ -545,13 +546,18 @@ export function useHotkeys(): void {
         const el = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         if (el?.hasAttribute('data-kn-row') && el.tagName !== 'BUTTON' && el.tagName !== 'A') {
           e.preventDefault();
-          if (el.dataset.knRow === 'focus') el.querySelector<HTMLElement>('button, select, a[href], input:not(.sel-check)')?.focus();
+          if (el.dataset.knRow === 'focus') el.querySelector<HTMLElement>('button:not([aria-hidden]), select, a[href], input:not(.sel-check)')?.focus();
           else el.click();
         }
         return;
       }
       const step = listStep(e.key);
       if (step) {
+        // A windowed list (the task board and list) knows rows that are not drawn yet: it moves through all of them.
+        if (windowedStep(step)) {
+          e.preventDefault();
+          return;
+        }
         const rows = visibleRows();
         if (!rows.length) return;
         const at = rows.findIndex((r) => r === document.activeElement || r.contains(document.activeElement));

@@ -15,7 +15,6 @@ import { useFxAnchor } from './anchors.ts';
 import { KNOCK_T, KNOCK_X, MATERIALISE, GLIDE, SNAP, FLOAT } from './motion.ts';
 import { useMotionReduced } from './prefs.ts';
 import { PREVIEW_TASK_ID, stopPreview, usePreviewActive, usePreviewCard, type PreviewCard, type PreviewStage } from './preview.ts';
-import './preview.css';
 
 const FOCUSABLE_SELECTOR = 'a[href], button, input, select, textarea, [tabindex]';
 

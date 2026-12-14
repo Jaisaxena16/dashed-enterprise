@@ -1,0 +1,43 @@
+/* Every stylesheet, in the one order the cascade needs. The pages and editors load on demand (lazyViews.ts); CSS that travelled
+   with their chunks would arrive late, after the layers (suite.css, ops.css, tone.css, phone.css) written to settle it. So no
+   component imports a stylesheet: this one file lists them all, in the order the app imported them before the split, and the
+   build inlines each once, in this order. Add a new stylesheet here, in the place it must sit in the cascade. */
+@import './theme.css';
+@import './ui/kit.css';
+@import './ui/insight.css';
+@import './app.css';
+@import './panels/home.css';
+@import './panels/fx-home.css';
+@import './panels/pair.css';
+@import './ui/loading.css';
+@import './home/today.css';
+@import './panels/sessions.css';
+@import './ui/attach.css';
+@import './panels/fx-tasks.css';
+@import './ui/select.css';
+@import './ui/markdown.css';
+@import './panels/chief.css';
+@import './panels/jobs.css';
+@import './panels/chat.css';
+@import './panels/notice.css';
+@import './mission/studio.css';
+@import './mission/wall.css';
+@import './home/chains.css';
+@import './panels/create.css';
+@import './panels/views.css';
+@import './panels/tasks-edit.css';
+@import './panels/look.css';
+@import './panels/requests.css';
+@import './panels/tasklists.css';
+@import './panels/requests-settings.css';
+@import './panels/activity.css';
+@import './fx/fx.css';
+@import './fx/preview.css';
+@import './welcome/welcome.css';
+@import './suite.css';
+@import './ops.css';
+@import './ops-pages.css';
+@import './home/home.css';
+@import './tone.css';
+@import './phone/phone.css';
+@import './fx/fx-motion.css';
