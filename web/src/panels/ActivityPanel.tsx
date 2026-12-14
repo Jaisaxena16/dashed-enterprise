@@ -42,7 +42,7 @@ export function ActivityPanel() {
       <PanelHead title="Activity log" icon={History} />
       <p className="vw-panel__lead">
         Dashed keeps a line for every run, approval, task, agent and settings change, and every request that arrives. The log is only ever added to, and nothing in it is
-        deleted. It never holds passwords or keys.
+        deleted. It never holds passwords or keys. The list shows the newest 100 lines; the download has every line.
       </p>
       <div className="act-bar">
         <label className="act-bar__label" htmlFor="act-kind">

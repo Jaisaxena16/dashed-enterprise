@@ -21,6 +21,7 @@ export const AUDIT_KINDS = [
   'request.received',
   'backup.created',
   'data.recovered',
+  'data.restored',
 ] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number];
 
@@ -44,6 +45,8 @@ export interface AuditQuery {
   to?: string;
   kind?: string;
   limit?: number;
+  /** Every matching event, no limit (the download uses it, so an export is never cut short). */
+  all?: boolean;
 }
 
 export const AUDIT_DEFAULT_LIMIT = 200;
@@ -131,7 +134,7 @@ export function createAudit(opts: { dir: string; log?: { warn: (m: string, e?: u
     files,
     async read(query = {}) {
       await chain;
-      const limit = Math.min(AUDIT_MAX_LIMIT, Math.max(1, Math.floor(Number(query.limit)) || AUDIT_DEFAULT_LIMIT));
+      const limit = query.all ? Infinity : Math.min(AUDIT_MAX_LIMIT, Math.max(1, Math.floor(Number(query.limit)) || AUDIT_DEFAULT_LIMIT));
       const from = bound(query.from, false);
       const to = bound(query.to, true);
       const kind = query.kind && query.kind !== 'all' ? String(query.kind) : undefined;

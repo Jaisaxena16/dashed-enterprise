@@ -438,7 +438,10 @@ async function status() {
     if (Number.isFinite(info.uptimeSec)) say(`Uptime: ${uptimeText(info.uptimeSec)}`);
     const pid = readPid();
     if (pid) say(`Process id: ${pid}`);
-    if (info.writable === false) say('Warning: Dashed could not save its last change to the data folder. Check free space and permissions.');
+    if (info.writable === false) {
+      const names = Array.isArray(info.failing) && info.failing.length ? ` (${info.failing.join(', ')})` : '';
+      say(`Warning: Dashed could not save its last change${names} to the data folder. Check free space and permissions.`);
+    }
   }
 }
 
@@ -488,11 +491,22 @@ async function update(flags) {
   if (pull.status !== 0) failure = 'git could not bring in the new version without a merge, so nothing was updated. Check your connection and that you have not changed the main branch, then try again.';
   else if (!runNpm(['ci'])) failure = 'npm ci did not finish. Fix the message above, then run npm run update again.';
   else if (!runNpm(['run', 'build'])) failure = 'The build did not finish. Fix the message above, then run npm run update again.';
+  // Say what went wrong before trying to start again: a restart that also fails must not hide the real cause.
+  if (failure && wasRunning) say(failure);
   if (wasRunning) {
     say('Starting Dashed again...');
-    await start({ ...flags, noOpen: true });
+    try {
+      await start({ ...flags, noOpen: true });
+    } catch (err) {
+      if (!failure) throw err;
+      say(`Dashed could not start again either: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
-  if (failure) stopWith(failure);
+  if (failure && wasRunning) {
+    process.exitCode = 1; // already said above
+    return;
+  }
+  if (failure) throw new Stop(failure);
   let after = before;
   try {
     after = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? before;

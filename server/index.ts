@@ -581,7 +581,7 @@ api
     };
     const format = query.get('format');
     if (format === 'csv' || format === 'jsonl') {
-      const items = await audit.read({ ...q, limit: q.limit ?? AUDIT_MAX_LIMIT });
+      const items = await audit.read({ ...q, all: true }); // a download is the whole trail, never cut short
       const csv = format === 'csv';
       res.writeHead(200, {
         'Content-Type': csv ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
@@ -730,7 +730,7 @@ api.wrapAll((handler) => (ctx) => runAs('you', () => handler(ctx)));
 const server = createApp({
   port: PORT,
   router: api,
-  health: () => ({ version: VERSION, uptimeSec: Math.round(process.uptime()), writable: store.health().writable }),
+  health: () => ({ version: VERSION, uptimeSec: Math.round(process.uptime()), writable: store.health().writable, ...(store.health().failing ? { failing: store.health().failing } : {}) }),
   session: sessionKeys,
   hookToken,
   pairing,

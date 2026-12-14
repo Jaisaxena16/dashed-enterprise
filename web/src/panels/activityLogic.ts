@@ -23,6 +23,7 @@ export const ACTIVITY_KINDS: readonly KindOption[] = [
   { value: 'request.received', label: 'Request received' },
   { value: 'backup.created', label: 'Backup made' },
   { value: 'data.recovered', label: 'Data recovered' },
+  { value: 'data.restored', label: 'Backup restored' },
 ];
 
 export const ALL_KINDS = 'all';

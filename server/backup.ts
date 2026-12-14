@@ -4,6 +4,9 @@
 // A backup is a folder: manifest.json plus a copy of the data files. What is NOT copied: sign-in and session tokens,
 // the request form's secret link part, the env file, pid and port files, launch.url, logs, run output folders and worktrees,
 // process id lists, caches, and damaged-file copies. Those are either secrets, or only mean something to the running process.
+//
+// Uploads never change once saved, so a backup links an upload that is unchanged since the last backup to that backup's copy
+// (a hard link, falling back to a copy) instead of storing it again. Files that change in place are always real copies.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +15,9 @@ export const BACKUP_FORMAT = 1;
 export const BACKUP_KEEP = 10;
 export const BACKUPS_DIRNAME = 'backups';
 const MANIFEST = 'manifest.json';
+const AUDIT_DIRNAME = 'audit';
+/** A backup folder with no manifest older than this is a leftover of a crash and is removed. */
+const UNFINISHED_MS = 3600_000;
 
 /** Top-level names never copied (exact). */
 const SKIP_NAMES = new Set([
@@ -100,31 +106,77 @@ export interface BackupResult {
   bytes: number;
 }
 
-/** Copies the data into a new timestamped folder inside `parent` and writes its manifest last. */
-export async function createBackup(dataDir: string, parent: string, opts: { version: string; now?: Date }): Promise<BackupResult> {
+/** The newest finished backup in `parent`, with its manifest, or undefined. */
+function newestBackup(parent: string): { dir: string; manifest: BackupManifest } | undefined {
+  const newest = listBackups(parent)[0];
+  if (!newest) return undefined;
+  try {
+    const dir = path.join(parent, newest.name);
+    return { dir, manifest: JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')) as BackupManifest };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Copies the data into a new timestamped folder inside `parent` and writes its manifest last. A backup that fails part way
+ * is removed, so no half copy is left behind.
+ */
+export async function createBackup(
+  dataDir: string,
+  parent: string,
+  opts: { version: string; now?: Date; copyFile?: (from: string, to: string) => Promise<void> },
+): Promise<BackupResult> {
   const at = opts.now ?? new Date();
   const name = backupName(at);
   const dir = path.join(parent, name);
+  const previous = newestBackup(parent);
+  const copyFile = opts.copyFile ?? ((from: string, to: string) => fs.promises.copyFile(from, to));
   fs.mkdirSync(dir, { recursive: true });
-  const files: ManifestFile[] = [];
-  for (const rel of listBackupFiles(dataDir)) {
-    const from = path.join(dataDir, rel);
-    const to = path.join(dir, ...rel.split('/'));
-    fs.mkdirSync(path.dirname(to), { recursive: true });
-    try {
-      await fs.promises.copyFile(from, to);
-    } catch (err) {
-      // A file removed while copying (a finished run's temp file) is not part of the backup.
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      throw err;
+  try {
+    const files: ManifestFile[] = [];
+    for (const rel of listBackupFiles(dataDir)) {
+      const from = path.join(dataDir, rel);
+      const to = path.join(dir, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      let linked: ManifestFile | undefined;
+      if (previous && rel.startsWith('uploads/')) {
+        const old = previous.manifest.files.find((f) => f.path === rel);
+        try {
+          if (old && (await sha256(from)) === old.sha256) {
+            fs.linkSync(path.join(previous.dir, ...rel.split('/')), to);
+            linked = { path: rel, bytes: old.bytes, sha256: old.sha256 };
+          }
+        } catch {
+          linked = undefined; // cannot link (another drive, or the old copy is gone): copy it as usual
+        }
+      }
+      if (linked) {
+        files.push(linked);
+        continue;
+      }
+      try {
+        await copyFile(from, to);
+      } catch (err) {
+        // A file removed while copying (a finished run's temp file) is not part of the backup.
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw err;
+      }
+      const stat = fs.statSync(to);
+      files.push({ path: rel, bytes: stat.size, sha256: await sha256(to) });
     }
-    const stat = fs.statSync(to);
-    files.push({ path: rel, bytes: stat.size, sha256: await sha256(to) });
+    const manifest: BackupManifest = { app: 'dashed', format: BACKUP_FORMAT, version: opts.version, created: at.toISOString(), files };
+    // The manifest is written last, so a folder without one is an unfinished backup that restore refuses.
+    fs.writeFileSync(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 1), 'utf8');
+    return { dir, name, manifest, bytes: files.reduce((n, f) => n + f.bytes, 0) };
+  } catch (err) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* left for the next prune */
+    }
+    throw err;
   }
-  const manifest: BackupManifest = { app: 'dashed', format: BACKUP_FORMAT, version: opts.version, created: at.toISOString(), files };
-  // The manifest is written last, so a folder without one is an unfinished backup that restore refuses.
-  fs.writeFileSync(path.join(dir, MANIFEST), JSON.stringify(manifest, null, 1), 'utf8');
-  return { dir, name, manifest, bytes: files.reduce((n, f) => n + f.bytes, 0) };
 }
 
 export interface VerifyResult {
@@ -147,7 +199,10 @@ export async function verifyBackup(folder: string): Promise<VerifyResult> {
   const problems: string[] = [];
   for (const f of manifest.files) {
     const parts = typeof f?.path === 'string' ? f.path.split('/') : [];
-    if (!parts.length || parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p))) {
+    // Anything a backup never contains (sign-in keys, the request form link, pid and port files, logs) is refused too:
+    // a hand-made or foreign backup must not plant one.
+    const forbidden = parts.length > 0 && (skipped(parts[0]) || SKIP_PATTERNS.some((re) => re.test(parts[parts.length - 1])));
+    if (!parts.length || forbidden || parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p))) {
       problems.push(`The manifest lists a path that is not allowed: ${String(f?.path).slice(0, 80)}`);
       continue;
     }
@@ -167,7 +222,13 @@ export async function verifyBackup(folder: string): Promise<VerifyResult> {
  * (nothing is deleted), the backup is copied into a fresh data folder, and the backups folder stays with the live data.
  * The caller has already made sure Dashed is not running.
  */
-export async function restoreBackup(dataDir: string, folder: string, opts: { now?: Date } = {}): Promise<{ movedTo?: string; files: number }> {
+export async function restoreBackup(
+  dataDir: string,
+  folder: string,
+  opts: { now?: Date; copyFileSync?: (from: string, to: string) => void; rmSync?: (p: string, o: fs.RmOptions) => void } = {},
+): Promise<{ movedTo?: string; files: number }> {
+  const copy = opts.copyFileSync ?? fs.copyFileSync;
+  const remove = opts.rmSync ?? fs.rmSync;
   const checked = await verifyBackup(folder);
   if (!checked.ok || !checked.manifest) throw new Error(checked.problems[0] ?? 'The backup could not be verified.');
   const stamp = (opts.now ?? new Date()).toISOString().replace(/[:.]/g, '-');
@@ -181,22 +242,53 @@ export async function restoreBackup(dataDir: string, folder: string, opts: { now
     if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) source = path.join(movedTo, rel);
   }
   fs.mkdirSync(dataDir, { recursive: true });
+  // Folders carried over from the data being replaced, moved back first if anything goes wrong.
+  const carried: [from: string, to: string][] = [];
+  // The live activity log is kept whole: what happened since the backup was made must not be lost.
+  const keepAudit = hadData && fs.existsSync(path.join(movedTo, AUDIT_DIRNAME));
   try {
     for (const f of checked.manifest.files) {
+      if (keepAudit && f.path.startsWith(`${AUDIT_DIRNAME}/`)) continue;
       const to = path.join(dataDir, ...f.path.split('/'));
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.copyFileSync(path.join(source, ...f.path.split('/')), to);
+      copy(path.join(source, ...f.path.split('/')), to);
     }
-    // Keep the backup history with the live data.
-    const kept = path.join(movedTo, BACKUPS_DIRNAME);
-    if (hadData && fs.existsSync(kept)) fs.renameSync(kept, path.join(dataDir, BACKUPS_DIRNAME));
+    // Keep the backup history and the activity log with the live data.
+    for (const dir of keepAudit ? [BACKUPS_DIRNAME, AUDIT_DIRNAME] : [BACKUPS_DIRNAME]) {
+      const from = path.join(movedTo, dir);
+      if (hadData && fs.existsSync(from)) {
+        const to = path.join(dataDir, dir);
+        fs.renameSync(from, to);
+        carried.push([from, to]);
+      }
+    }
+    recordRestore(dataDir, opts.now ?? new Date(), path.basename(path.resolve(folder)), hadData ? movedTo : undefined);
   } catch (err) {
-    // Put everything back the way it was.
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    if (hadData) fs.renameSync(movedTo, dataDir);
+    // Put everything back the way it was. If even that fails, say where the old data is.
+    try {
+      for (const [from, to] of carried.reverse()) fs.renameSync(to, from);
+      remove(dataDir, { recursive: true, force: true });
+      if (hadData) fs.renameSync(movedTo, dataDir);
+    } catch {
+      throw new Error(`${(err as Error).message} Putting your old data back also failed. Your old data is safe in ${movedTo}.`);
+    }
     throw err;
   }
   return { ...(hadData ? { movedTo } : {}), files: checked.manifest.files.length };
+}
+
+/** Appends the data.restored line to the live activity log (plain Node: this file has no imports from the server). */
+function recordRestore(dataDir: string, at: Date, backup: string, movedTo: string | undefined): void {
+  const dir = path.join(dataDir, AUDIT_DIRNAME);
+  fs.mkdirSync(dir, { recursive: true });
+  const event = {
+    ts: at.toISOString(),
+    kind: 'data.restored',
+    actor: 'you',
+    summary: movedTo ? `Data restored from ${backup}. The data before it was kept in ${path.basename(movedTo)}.` : `Data restored from ${backup}.`,
+    ids: { backup, ...(movedTo ? { beforeRestore: path.basename(movedTo) } : {}) },
+  };
+  fs.appendFileSync(path.join(dir, `${at.toISOString().slice(0, 7)}.jsonl`), `${JSON.stringify(event)}\n`, 'utf8');
 }
 
 export interface BackupInfo {
@@ -229,9 +321,24 @@ export function listBackups(parent: string): BackupInfo[] {
   return out.sort((a, b) => b.created.localeCompare(a.created));
 }
 
-/** Removes the oldest backups beyond `keep`. Returns the names removed. Only folders named dashed-backup-* with a manifest are touched. */
+/**
+ * Removes the oldest backups beyond `keep`, and any dashed-backup-* folder without a manifest that is older than an hour
+ * (a backup that crashed part way). Returns the names removed. Nothing else is touched.
+ */
 export function pruneBackups(parent: string, keep = BACKUP_KEEP): string[] {
   const removed: string[] = [];
+  try {
+    for (const name of fs.readdirSync(parent)) {
+      if (!name.startsWith('dashed-backup-')) continue;
+      const dir = path.join(parent, name);
+      if (fs.existsSync(path.join(dir, MANIFEST))) continue;
+      if (Date.now() - fs.statSync(dir).mtimeMs < UNFINISHED_MS) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed.push(name);
+    }
+  } catch {
+    /* nothing to clean, or in use */
+  }
   for (const b of listBackups(parent).slice(keep)) {
     try {
       fs.rmSync(path.join(parent, b.name), { recursive: true, force: true });
