@@ -8,7 +8,6 @@ import { KNOCK_T, KNOCK_X, SHAKE_T, SHAKE_X, SNAP, useFxEvent } from '../fx/moti
 import { motionReduced } from '../fx/prefs.ts';
 import { cx } from '../ui/kit.tsx';
 import { bumpCount, dropCount } from './fxLogic.ts';
-import './fx-tasks.css';
 
 // ---------------------------------------------------------------- relay source marks
 

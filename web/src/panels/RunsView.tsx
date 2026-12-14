@@ -16,8 +16,6 @@ import { Badge, Meter, PageHero } from './vwKit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { JobQueues } from './Jobs.tsx';
 import TodayOutput from '../home/TodayOutput.tsx';
-import './views.css';
-import './fx-tasks.css';
 
 type StatusFilter = 'all' | 'live' | 'waiting' | 'idle' | 'parked' | 'done' | 'failed' | 'stopped';
 type DateFilter = 'today' | '7d' | '30d' | 'all';

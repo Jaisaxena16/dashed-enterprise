@@ -13,7 +13,6 @@ import { errorText } from '../hooks.ts';
 import { Button, IconButton, Modal, Thinking, cx } from '../ui/kit.tsx';
 import { FlatFigure } from '../mission/Studio.tsx';
 import { ACCESSORY_COLORS, figureLook, type FigurePose } from '../mission/figure.ts';
-import './create.css';
 
 export type CreateKind = 'agent' | 'chain';
 

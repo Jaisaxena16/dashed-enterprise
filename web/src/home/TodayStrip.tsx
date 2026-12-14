@@ -13,7 +13,6 @@ import { AgentMark, NumberTicker, cx } from '../ui/kit.tsx';
 import { useDashed } from '../store.ts';
 import { useAgentMap, useNow } from '../hooks.ts';
 import { fmtTokens, limitBars, tokensToday, updatedAgo, workToday, type LimitBar } from './ops.ts';
-import './today.css';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Agent time as h:mm:ss, so the seconds roll while anyone works. */
@@ -228,12 +227,9 @@ function LimitRow({ bar }: { bar: LimitBar }) {
       </span>
       <span
         className={cx('td-limit__bar', pct === undefined && 'is-unknown')}
-        role="meter"
-        aria-label={`${bar.label} limit`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        {...(bar.pct !== undefined ? { 'aria-valuenow': Math.round(bar.pct) } : {})}
-        aria-valuetext={bar.text}
+        {...(bar.pct !== undefined
+          ? { role: 'meter', 'aria-label': `${bar.label} limit`, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(bar.pct), 'aria-valuetext': bar.text }
+          : { role: 'img', 'aria-label': `${bar.label} limit: ${bar.text}` })}
       >
         <span style={{ transform: `scaleX(${Math.min(100, pct ?? 0) / 100})` }} />
       </span>

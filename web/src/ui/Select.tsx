@@ -26,7 +26,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { cx, useEscape } from './kit.tsx';
 import { SEARCH_FROM, filterOptions, moveActive, placeMenu, typeahead, type MenuPlace, type MoveKey, type PickOption } from './selectLogic.ts';
-import './select.css';
 
 export interface SelectOption<T extends string = string> extends PickOption {
   value: T;

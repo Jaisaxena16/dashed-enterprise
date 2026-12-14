@@ -14,7 +14,6 @@ import { ROLE_COLOR, useTaskLists } from '../taskLists.ts';
 import { Button, IconButton, Spinner, TimeAgo, cx } from '../ui/kit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { PanelHead } from './vwKit.tsx';
-import './tasklists.css';
 
 /** "a", "a and b", "a, b and c". */
 const joinRoles = (words: string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);

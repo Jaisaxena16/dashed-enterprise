@@ -9,7 +9,6 @@ import { errorText, loadMcp, loadSkills, trapTab } from '../hooks.ts';
 import { Button, Spinner, cx } from '../ui/kit.tsx';
 import { Badge } from './vwKit.tsx';
 import { Select } from '../ui/Select.tsx';
-import './views.css';
 
 // ---------------------------------------------------------------- dialog focus
 

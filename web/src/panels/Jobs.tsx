@@ -10,7 +10,6 @@ import { useDashed } from '../store.ts';
 import { fmtClock, useAgentMap, useNow } from '../hooks.ts';
 import { GLIDE, SNAP } from '../fx/motion.ts';
 import { AgentAvatar, NumberTicker, cx } from '../ui/kit.tsx';
-import './jobs.css';
 
 type Lane = 'queued' | 'waiting' | 'running' | 'done' | 'failed';
 
@@ -81,9 +80,9 @@ export function JobsBoard({ runId }: { runId: string }) {
   return (
     <section className="dsection jobs" aria-labelledby={`jobs-${runId}`}>
       <div className="jobs__head">
-        <h4 className="dsection__title" id={`jobs-${runId}`}>
+        <h3 className="dsection__title" id={`jobs-${runId}`}>
           Jobs
-        </h4>
+        </h3>
         <span className="jobs__sum">
           {jobs.length} handed out · {by('done').length} done
         </span>

@@ -64,13 +64,10 @@ import { motionReduced } from '../fx/prefs.ts';
 import { AgentText, NeedActions } from './NeedsYou.tsx';
 import { JobsBoard } from './Jobs.tsx';
 import { chatEntries, isReadableFile, workSummary } from './chatLogic.ts';
-import './chat.css';
 import { METHOD_LABEL } from './RunComposer.tsx';
 import { DoneTick, PopOnChange } from './fxTasks.tsx';
 import { endedFor, focusAfterRemoval, stepAnchor, stepMode, type RunEndKind, type StepAnchor, type StepMode } from './fxLogic.ts';
 import { fileManagerName, showInFileManager } from '../platform.ts';
-import './fx-tasks.css';
-import './sessions.css';
 
 export function runFigureState(run?: Run): FigureState | undefined {
   if (!run) return undefined;
@@ -481,7 +478,7 @@ function ChangesSection({ run, pending }: { run: Run; pending?: NeedItem }) {
 
   return (
     <section className="dsection">
-      <h4 className="dsection__title">Changes</h4>
+      <h3 className="dsection__title">Changes</h3>
       <div className="changes-bar">
         <span className="changes-bar__sum">{diffSummary(stat) || (run.worktree ? 'Edits are on a private branch.' : 'No changes recorded yet.')}</span>
         {run.branch ? <span className="mono meta-note">{run.branch}</span> : null}
@@ -807,7 +804,7 @@ function SkillsCompare({ run }: { run: Run }) {
   const servers = run.pick?.mcpServers ?? [];
   return (
     <section className="dsection">
-      <h4 className="dsection__title">Skills</h4>
+      <h3 className="dsection__title">Skills</h3>
       <div className="skills-cmp">
         <div>
           <div className="skills-cmp__label">
@@ -929,9 +926,9 @@ function AttachedSection({ run }: { run: Run }) {
   const files = run.attachments ?? [];
   return (
     <section className="dsection">
-      <h4 className="dsection__title">
+      <h3 className="dsection__title">
         Attached <span className="dsection__count num">{files.length}</span>
-      </h4>
+      </h3>
       <ul className="attached" aria-label="Attached files">
         {files.map((f) => (
           <AttachedRow key={f.path} file={f} />
@@ -965,9 +962,9 @@ function FilesSection({ run }: { run: Run }) {
   };
   return (
     <section className="dsection">
-      <h4 className="dsection__title">
+      <h3 className="dsection__title">
         Files written <span className="dsection__count num">{run.files.length}</span>
-      </h4>
+      </h3>
       <ul className="files">
         {run.files.map((name) => {
           const isOpen = openName === name && contents[name] !== undefined;
@@ -1176,7 +1173,7 @@ function RunBody({ run, agent }: { run: Run; agent?: AgentDef }) {
       <RunLoad run={run} agent={agent} />
       <JobsBoard runId={run.id} />
       <section className="dsection rd-chat">
-        <h4 className="fx-sr">Conversation</h4>
+        <h3 className="fx-sr">Conversation</h3>
         {hidden > 0 && stepsLoaded ? (
           <div className="ss-earlier">
             <Button variant="quiet" loading={loadingEarlier} onClick={loadEarlier}>

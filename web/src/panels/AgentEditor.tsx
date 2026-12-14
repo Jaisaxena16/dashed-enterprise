@@ -56,7 +56,6 @@ import { MAX_BUDGET, MAX_TURNS, duplicateDraft, validateForm } from './agentForm
 import { ReorderDialog } from './ReorderDialog.tsx';
 import { editableLook, figureLook, startingLook } from '../mission/figure.ts';
 import { SkillPicker, useApiGet, useMcpCatalogue, useSkillCatalogue } from './SkillPicker.tsx';
-import './views.css';
 
 type EditorState = DashedState['agentEditor'];
 

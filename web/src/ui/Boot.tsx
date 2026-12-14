@@ -7,8 +7,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { DashedMark } from '../panels/TopBar.tsx';
 import { motionReduced } from '../fx/prefs.ts';
-import './loading.css';
-import '../home/today.css';
 
 // ---------------------------------------------------------------- the progress of the first load
 

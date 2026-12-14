@@ -236,3 +236,17 @@ test('the store prunes steps of runs that left the list and keeps the same objec
   const store = read('store.ts');
   assert.equal(/export const (pendingNeeds|activeRuns)/.test(store), false, 'no helper that returns a fresh array on each call');
 });
+
+test('F-01: a chain run that has ended is never taken back to running by a late answer', async () => {
+  const { upsertChainRun } = await import('../web/src/store.ts');
+  const base = { id: 'c1', chainId: 'x', title: 'T', stepIndex: 0, runIds: [] as string[], createdAt: '2026-12-01T00:00:00.000Z' };
+  const done = { ...base, status: 'done' as const, stepIndex: 1, runIds: ['r1', 'r2'], endedAt: '2026-12-01T00:01:00.000Z' };
+  const late = { ...base, status: 'running' as const };
+  const list = [done];
+  assert.equal(upsertChainRun(list, late), list, 'the stale "running" answer is ignored and the same list comes back');
+  assert.equal(upsertChainRun([late], done)[0].status, 'done', 'done replaces running');
+  const stepTwo = { ...late, stepIndex: 1, runIds: ['r1', 'r2'] };
+  assert.equal(upsertChainRun([stepTwo], late)[0].stepIndex, 1, 'an earlier step does not replace a later one');
+  assert.equal(upsertChainRun([], late).length, 1, 'a new run is added');
+  assert.equal(upsertChainRun([done], { ...done, status: 'failed' as const })[0].status, 'failed', 'a real change between ended states still applies');
+});

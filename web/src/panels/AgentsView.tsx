@@ -19,8 +19,6 @@ import { pickAddedAgent, useFreshIds } from './fxTasks.tsx';
 import { Badge, FIGURE_TONE, LeadStat, PageHero } from './vwKit.tsx';
 import ByAgent from '../home/ByAgent.tsx';
 import RoutingCard from './RoutingCard.tsx';
-import './views.css';
-import './fx-tasks.css';
 
 const SOURCE_ORDER: AgentSource[] = ['builtin', 'custom', 'claude-code', 'plugin', 'crewai', 'autogen'];
 

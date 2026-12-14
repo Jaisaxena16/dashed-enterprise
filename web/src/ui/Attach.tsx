@@ -26,7 +26,6 @@ import {
   type ChipOrigin,
   type KindIcon,
 } from './attachLogic.ts';
-import './attach.css';
 
 /** Chips spring in with exactly these values. */
 export const CHIP_SPRING = { type: 'spring', stiffness: 500, damping: 32 } as const;

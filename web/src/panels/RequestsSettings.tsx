@@ -15,7 +15,6 @@ import { Skel } from '../ui/Boot.tsx';
 import { Button, IconButton, Modal, Segmented, Toggle, cx } from '../ui/kit.tsx';
 import { PanelHead } from './vwKit.tsx';
 import { copyFromField, reachWords, useDeskInfo } from './RequestLink.tsx';
-import './requests-settings.css';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 

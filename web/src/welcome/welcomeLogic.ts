@@ -321,6 +321,7 @@ export function samePath(a: string, b: string, windows: boolean): boolean {
 export function addFolder(roots: readonly string[], input: string, isAbsolute: (p: string) => boolean, windows: boolean, example: string): FolderAdd {
   const p = input.trim().replace(/^"(.*)"$/, '$1');
   if (!p) return { ok: false, error: 'Type or paste the full path of a folder first.' };
+  if (/^[\\/]{2}/.test(p)) return { ok: false, error: `Dashed cannot use a folder on another computer. Choose a folder on this computer, such as ${example}.` };
   if (!isAbsolute(p)) return { ok: false, error: `Use a full folder path, such as ${example}.` };
   if (roots.some((r) => samePath(r, p, windows))) return { ok: false, error: 'That folder is already in the list.' };
   return { ok: true, roots: [...roots, p] };

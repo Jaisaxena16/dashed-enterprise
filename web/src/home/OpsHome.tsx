@@ -206,6 +206,7 @@ export default function OpsHome({ active = true }: { active?: boolean }) {
   if (phone) {
     return (
       <>
+        <h1 className="fx-sr">Home</h1>
         <PhoneHome active={active} liveChains={liveChains} onRecent={() => setRecent((v) => !v)} recentOpen={recent} recentCount={today} />
         <Recent open={recent} onClose={() => setRecent(false)} items={items} now={now} />
         <ChainBuilder />
@@ -214,6 +215,7 @@ export default function OpsHome({ active = true }: { active?: boolean }) {
   }
   return (
     <motion.div className={cx('hm', narrow && 'is-narrow')} variants={STAGE} initial="hidden" animate="show">
+      <h1 className="fx-sr">Home</h1>
       <motion.div className="hm-today" variants={TILE}>
         <TodayStrip active={active} />
       </motion.div>

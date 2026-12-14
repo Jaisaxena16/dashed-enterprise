@@ -1,5 +1,4 @@
 // Dashed component kit. Every screen and panel builds from these, so the look stays one system.
-import './kit.css';
 import {
   forwardRef,
   useEffect,
@@ -287,7 +286,8 @@ export function AgentAvatar({ agent, size = 36, state }: { agent?: Pick<AgentDef
         height: size,
         ['--av-c' as string]: color,
       }}
-      aria-label={agent?.name}
+      role="img"
+      aria-label={agent?.name || 'Agent'}
     >
       <AgentMark agent={agent} size={size} state={state} />
     </span>
@@ -595,14 +595,16 @@ export const shortPath = (p?: string) => (p ? p.split(/[\\/]+/).filter(Boolean).
 
 export function Drawer({ open, onClose, title, icon, actions, footer, children, width }: { open: boolean; onClose: () => void; title: ReactNode; icon?: ReactNode; actions?: ReactNode; footer?: ReactNode; children: ReactNode; width?: number }) {
   useEscape(open, onClose);
-  const trap = useFocusTrap<HTMLElement>(open);
+  const trap = useFocusTrap<HTMLDivElement>(open);
   const titleId = useId();
+  // Reduced motion: the drawer fades in place instead of sliding in.
+  const slide = useMotionReduced() ? 0 : 40;
   return (
     <AnimatePresence>
       {open ? (
         <>
           <motion.div className="overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.aside
+          <motion.div
             ref={trap}
             tabIndex={-1}
             role="dialog"
@@ -610,9 +612,9 @@ export function Drawer({ open, onClose, title, icon, actions, footer, children, 
             aria-labelledby={titleId}
             className="drawer"
             style={width ? { width: `min(${width}px, calc(100vw - 20px))` } : undefined}
-            initial={{ x: 40, opacity: 0 }}
+            initial={{ x: slide, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
-            exit={{ x: 40, opacity: 0 }}
+            exit={{ x: slide, opacity: 0 }}
             transition={SPRING}
           >
             <div className="drawer__head">
@@ -623,7 +625,7 @@ export function Drawer({ open, onClose, title, icon, actions, footer, children, 
                 Back
               </button>
               {icon}
-              <div className="drawer__title title-serif" id={titleId}>
+              <div className="drawer__title title-serif" id={titleId} role="heading" aria-level={2}>
                 {title}
               </div>
               {actions}
@@ -631,7 +633,7 @@ export function Drawer({ open, onClose, title, icon, actions, footer, children, 
             </div>
             <div className="drawer__body">{children}</div>
             {footer ? <div className="drawer__foot">{footer}</div> : null}
-          </motion.aside>
+          </motion.div>
         </>
       ) : null}
     </AnimatePresence>
@@ -650,6 +652,7 @@ export function ModalTitle({ children, className }: { children: ReactNode; class
 export function Modal({ open, onClose, children, label, title, size }: { open: boolean; onClose: () => void; children: ReactNode; label: string; title?: ReactNode; size?: 'full' }) {
   useEscape(open, onClose);
   const trap = useFocusTrap<HTMLDivElement>(open);
+  const lift = useMotionReduced() ? 0 : 1;
   return (
     <AnimatePresence>
       {open ? (
@@ -662,9 +665,9 @@ export function Modal({ open, onClose, children, label, title, size }: { open: b
             aria-modal="true"
             aria-label={label}
             className={cx('modal', size === 'full' && 'modal--full')}
-            initial={{ opacity: 0, y: -10, scale: 0.98, x: '-50%' }}
+            initial={{ opacity: 0, y: -10 * lift, scale: lift ? 0.98 : 1, x: '-50%' }}
             animate={{ opacity: 1, y: 0, scale: 1, x: '-50%' }}
-            exit={{ opacity: 0, y: -6, scale: 0.98, x: '-50%' }}
+            exit={{ opacity: 0, y: -6 * lift, scale: lift ? 0.98 : 1, x: '-50%' }}
             transition={SPRING}
           >
             {title ? (
@@ -712,9 +715,18 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 /** Keeps Tab inside an open dialog and returns focus to where it came from on close. */
 export function useFocusTrap<T extends HTMLElement>(active: boolean) {
   const ref = useRef<T>(null);
+  // Where focus was when the dialog was asked for, read while rendering the frame that first shows it. A field inside the
+  // dialog can take focus (autoFocus) before this hook's effect runs, and then "where it came from" would be that field.
+  const opener = useRef<HTMLElement | null>(null);
+  const wasActive = useRef(false);
+  if (active && !wasActive.current) {
+    const a = typeof document !== 'undefined' ? document.activeElement : null;
+    opener.current = a instanceof HTMLElement && a !== document.body ? a : null;
+  }
+  wasActive.current = active;
   useEffect(() => {
     if (!active) return;
-    const before = document.activeElement as HTMLElement | null;
+    const before = opener.current;
     const el = ref.current;
     const focusFirst = () => {
       const node = ref.current;
@@ -728,10 +740,14 @@ export function useFocusTrap<T extends HTMLElement>(active: boolean) {
       const node = ref.current;
       if (e.key !== 'Tab' || !node) return;
       const items = Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((x) => x.offsetParent !== null);
-      if (!items.length) return;
+      // A dialog with nothing to tab to (the shortcuts list) still keeps focus: Tab must not walk out to the page behind it.
+      if (!items.length) {
+        e.preventDefault();
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === node)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {

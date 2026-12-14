@@ -5,6 +5,7 @@ import { useCallback, useId, useMemo, useRef, useState, type KeyboardEvent as Re
 import { AnimatePresence, motion } from 'motion/react';
 import { CornerDownLeft, History, Link2, ListTodo, Play, Search, Sparkles, UserPlus, Workflow, type LucideIcon } from 'lucide-react';
 import { ROUTES, type CommandResponse } from '../../../shared/api.ts';
+import { GO_KEYS_TEXT } from '../../../shared/views.ts';
 import type { AgentDef, ChainDef } from '../../../shared/types.ts';
 import { AgentAvatar, Kbd, Modal, SPRING, Thinking, cx } from '../ui/kit.tsx';
 import { AttachButton, AttachChips, AttachDrop, useAttach } from '../ui/Attach.tsx';
@@ -17,7 +18,6 @@ import { useFxAnchor } from '../fx/anchors.ts';
 import { fx } from '../fx/bus.ts';
 import { PREVIEW_MS, startPreview } from '../fx/preview.ts';
 import { markSourceEl } from './fxTasks.tsx';
-import './fx-tasks.css';
 
 interface Suggestion {
   id: string;
@@ -393,7 +393,7 @@ function CommandBody({ onClose }: { onClose: () => void }) {
               <span>
                 <Kbd>Esc</Kbd> Close
               </span>
-              <span className="cmd__foot-tip">Press G then H, T, A, R, N or S to jump between views.</span>
+              <span className="cmd__foot-tip">Press G then {GO_KEYS_TEXT} to jump between views.</span>
             </>
           )}
         </div>

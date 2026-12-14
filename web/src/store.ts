@@ -121,6 +121,20 @@ const upsert = <T extends { id: string }>(list: T[], item: T, front = true): T[]
   return next;
 };
 
+/**
+ * Puts a chain run in the list, newest state winning. The answer to "start" and the live stream can arrive in either order
+ * (a quick chain is already done on the stream before the answer lands), so a run that has ended is never taken back to
+ * "running", and a running one never goes back to an earlier step.
+ */
+export function upsertChainRun(list: ChainRun[], incoming: ChainRun): ChainRun[] {
+  const cur = list.find((x) => x.id === incoming.id);
+  if (cur) {
+    if (cur.status !== 'running' && incoming.status === 'running') return list;
+    if (cur.status === 'running' && incoming.status === 'running' && (incoming.stepIndex < cur.stepIndex || incoming.runIds.length < cur.runIds.length)) return list;
+  }
+  return upsert(list, incoming);
+}
+
 let toastSeq = 0;
 
 /** Steps for runs that are no longer in the (capped) run list are dropped, so a long day does not hold them all. Returns the same object when nothing goes. */
@@ -257,7 +271,7 @@ export const useDashed = create<DashedState>((set, get) => ({
         set({ sessions: e.sessions });
         return;
       case 'chainRun':
-        set({ chainRuns: upsert(get().chainRuns, e.chainRun) });
+        set({ chainRuns: upsertChainRun(get().chainRuns, e.chainRun) });
         return;
       case 'requests':
         set({ requests: sortRequests(e.requests ?? []) });

@@ -16,7 +16,6 @@ import { fx } from '../fx/bus.ts';
 import { anchorRect, useFxAnchor } from '../fx/anchors.ts';
 import { RISE, STAGGER, decideNeed, setTaskDrag, startRun } from '../hooks.ts';
 import { hideKey, isReady, planDismiss, planStart, startSummary, type ChiefPick } from './chiefPicks.ts';
-import './chief.css';
 
 const CHIEF_ID = 'chief-of-staff';
 const HIDDEN_KEY = 'dashed.chief.hidden.v1';

@@ -1,4 +1,4 @@
-// Top bar, the operations room: the Dashed mark and name, the views as tabs (1 to 7),
+// Top bar, the operations room: the Dashed mark and name, the views as tabs (1 to 6),
 // a Live chip with the clock, the Claude limit state, any connection that needs attention, Autopilot, Ask or start
 // (Ctrl K), the Needs you bell with its count, shortcuts (?) and Settings. The rail is retired; these tabs replace it.
 import { useRef, useState } from 'react';
@@ -6,6 +6,7 @@ import { LayoutGroup, motion } from 'motion/react';
 import { BellRing, Keyboard, Settings as SettingsIcon } from 'lucide-react';
 import type { IntegrationStatus } from '../../../shared/types.ts';
 import { AUTOPILOT_PAUSED, hasDoneRole } from '../../../shared/tasks.ts';
+import { nextTriage, nextTriageText } from '../../../shared/schedule.ts';
 import { Kbd, NumberTicker, Toggle, cx } from '../ui/kit.tsx';
 import { useDashed, type View } from '../store.ts';
 import { useFxAnchor } from '../fx/anchors.ts';
@@ -145,7 +146,7 @@ function Brand({ onHome }: { onHome: () => void }) {
   );
 }
 
-/** The views as tabs; the active one is the signal pill, gliding between them. Number keys 1 to 7 pick them. */
+/** The views as tabs; the active one is the signal pill, gliding between them. Number keys 1 to 6 pick them. */
 function Tabs({ view, onPick, needs }: { view: View; onPick: (v: View) => void; needs: number }) {
   return (
     <LayoutGroup id="tb-tabs">
@@ -234,7 +235,7 @@ export default function TopBar() {
           on && noDone
             ? `Autopilot is on. ${AUTOPILOT_PAUSED}`
             : on
-            ? `Autopilot is on. The briefing runs at ${next.triageTime} on work days, and read-only agents marked Auto start may begin by themselves.`
+            ? `Autopilot is on. ${nextTriageText(nextTriage(new Date(), next, useDashed.getState().brief?.at), new Date(), next)} Read-only agents marked Auto may start by themselves.`
             : 'Autopilot is off. Nothing starts without you.',
         );
     }

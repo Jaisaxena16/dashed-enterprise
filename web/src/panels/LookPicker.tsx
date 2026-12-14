@@ -15,7 +15,6 @@ import { ACCESSORY_COLORS, PROP_LABEL, figureLook, type FigurePose } from '../mi
 import { FlatFigure } from '../mission/Studio.tsx';
 import { HEX } from './agentForm.ts';
 import type { FigureSlot } from '../mission/Figures3D.tsx';
-import './look.css';
 
 const Figures3D = lazy(() => import('../mission/Figures3D.tsx'));
 

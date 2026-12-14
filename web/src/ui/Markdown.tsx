@@ -2,7 +2,6 @@
 // rules, pipe tables (scrolling inside their own box), bold, italics, inline code and http(s) links. It
 // builds React elements only (never raw HTML), so text from an agent can never inject markup.
 import { Fragment, type ReactNode } from 'react';
-import './markdown.css';
 
 type Block =
   | { kind: 'h'; level: number; text: string }

@@ -27,7 +27,6 @@ import {
   useLastDefined,
   useNow,
 } from '../hooks.ts';
-import './sessions.css';
 
 const SKILL_MODE: Record<AgentDef['skillMode'], string> = {
   auto: 'The Skill Router adds the skills that fit each run.',
@@ -44,10 +43,10 @@ function grantText(g: Grant): string {
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <section className="dsection">
-      <h4 className="dsection__title">
+      <h3 className="dsection__title">
         {title}
         {aside}
-      </h4>
+      </h3>
       {children}
     </section>
   );

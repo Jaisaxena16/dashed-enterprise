@@ -26,8 +26,6 @@ import { CreateWithClaude, CreateWithClaudeButton } from './CreateWithClaude.tsx
 import { FocusScope } from './SkillPicker.tsx';
 import { duplicateDraft } from './agentForm.ts';
 import { figureLook, startingLook } from '../mission/figure.ts';
-import './views.css';
-import './look.css';
 
 // ---------------------------------------------------------------- shared vocabulary
 

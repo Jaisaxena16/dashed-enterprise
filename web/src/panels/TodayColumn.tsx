@@ -12,7 +12,6 @@ import { AgentAvatar, Badge, Button, DrawnTick, IconButton, NumberTicker, RollTe
 import { ChiefChecklist, useChiefPicks, useVisiblePicks } from './ChiefChecklist.tsx';
 import { Ring } from '../ui/insightKit.tsx';
 import { topPicks } from './chiefPicks.ts';
-import './sessions.css';
 import RequestsHome from './RequestsHome.tsx';
 import { JobQueues } from './Jobs.tsx';
 import { useDashed } from '../store.ts';

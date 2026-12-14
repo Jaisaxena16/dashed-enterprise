@@ -14,7 +14,6 @@ import { useDashed } from '../store.ts';
 import { RISE, STAGGER, TASK_DRAG_TYPE, clockTime, dropTaskOnAgent, hasTaskDrag, isLive, useFigures, usePendingNeeds } from '../hooks.ts';
 import { useFxAnchor } from '../fx/anchors.ts';
 import { StepRoll, markSourcePoint, useChipFx } from './fxTasks.tsx';
-import './fx-tasks.css';
 
 /** Hover lifts 2 px and a press settles to 0.97, on the Studio spring (stiffness 400, damping 34). */
 const TILE_SPRING = { type: 'spring', stiffness: 400, damping: 34 } as const;

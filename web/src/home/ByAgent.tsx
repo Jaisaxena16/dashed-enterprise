@@ -47,12 +47,13 @@ export default function ByAgent() {
           {top.map((r, i) => (
             <tr key={r.agentId}>
               <th scope="row">
-                <button type="button" className="ops-agent" onClick={() => selectAgent(r.agentId)} aria-label={`Open ${r.name}`}>
+                <button type="button" className="ops-agent" onClick={() => selectAgent(r.agentId)}>
                   <span className="ops-rank mono" aria-hidden>
                     {i + 1}
                   </span>
                   <AgentMark agent={agentMap[r.agentId] ?? { name: r.name, color: r.color, icon: r.icon ?? 'bot' }} size={24} lamp={false} />
                   <span className="ops-agent__name">{r.name}</span>
+                  <span className="fx-sr">, open details</span>
                 </button>
               </th>
               <td className="is-num">

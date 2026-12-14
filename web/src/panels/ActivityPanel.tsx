@@ -11,7 +11,6 @@ import { Button, Spinner, TimeAgo } from '../ui/kit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { PanelHead } from './vwKit.tsx';
 import { ACTIVITY_KINDS, ALL_KINDS, actorLabel, auditPath, bytesText, kindLabel } from './activityLogic.ts';
-import './activity.css';
 
 const FILTERS = [{ value: ALL_KINDS, label: 'All activity' }, ...ACTIVITY_KINDS];
 
@@ -70,7 +69,7 @@ export function ActivityPanel() {
       {!items && !error ? <Spinner /> : null}
       {items && items.length === 0 ? <p className="vw-muted act-empty">Nothing has been recorded for this filter yet.</p> : null}
       {items && items.length ? (
-        <ol className="vw-list act-list" data-activity-list aria-live="polite">
+        <ol className="vw-list act-list" data-activity-list aria-live="polite" tabIndex={0} aria-label="Recent activity">
           {items.map((e, i) => (
             <li key={`${e.ts}-${i}`} className="act-row">
               <span className="act-row__kind">{kindLabel(e.kind)}</span>

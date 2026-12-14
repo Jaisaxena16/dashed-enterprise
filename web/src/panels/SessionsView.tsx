@@ -30,7 +30,6 @@ import { useApiGet } from './SkillPicker.tsx';
 import { Badge, LeadStat, PageHero, PanelHead } from './vwKit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { AgentMark } from '../ui/kit.tsx';
-import './views.css';
 
 const APP_LABEL: Record<SessionApp, string> = { desktop: 'Desktop', vscode: 'VS Code', terminal: 'Terminal', dashed: 'Dashed', other: 'Other' };
 const APP_ICON: Record<SessionApp, LucideIcon> = {

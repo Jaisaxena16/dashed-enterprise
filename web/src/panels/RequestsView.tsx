@@ -33,8 +33,6 @@ import {
   type RequestFilter,
 } from '../requests.ts';
 import { Badge, PageHero, type BadgeTone } from './vwKit.tsx';
-import './views.css';
-import './requests.css';
 
 export const STATUS_TONE: Record<RequestStatus, BadgeTone> = {
   New: 'info',

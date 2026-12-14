@@ -11,7 +11,6 @@ import { api, path } from '../api.ts';
 import { clockTime, errorText, useNow } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { Button, Modal, cx } from '../ui/kit.tsx';
-import './pair.css';
 
 /** "4:05" left until an ISO time; "0:00" once it has passed. */
 export function timeLeft(untilMs: number, now: number): string {

@@ -6,11 +6,14 @@ import { api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { IconButton } from '../ui/kit.tsx';
-import './notice.css';
+import { useWelcomeOpen } from '../welcome/welcomeOpen.ts';
 
 export default function NoticeBanner() {
   const notices = useDashed((s) => s.notices);
-  if (!notices.length) return null;
+  // The first-run welcome covers the page and stands it down, so a notice under it could be neither seen nor closed.
+  // It waits and shows the moment the welcome is done.
+  const welcomeOpen = useWelcomeOpen();
+  if (!notices.length || welcomeOpen) return null;
   const dismiss = async (id: string) => {
     // Gone at once; the server's event confirms it.
     useDashed.setState({ notices: useDashed.getState().notices.filter((n) => n.id !== id) });

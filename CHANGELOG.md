@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased - QA fixes
+
+### Speed
+
+- Long lists are windowed: the task board columns and the task list draw only the cards near the visible part, so 500 tasks open with about 1,700 page elements instead of tens of thousands, and typing in search or switching views no longer freezes the page. Each column and the list is one tab stop; arrow keys, J and K move between cards, Enter steps into a card and Escape steps back out.
+- The three.js office floor and the heavier views load only when they are opened. The first download falls from about 2.0 MB to 0.85 MB of script.
+- The built files are compressed ahead of time (`.br` and `.gz` next to each file) and served to browsers that accept them.
+
+### Accessibility
+
+- Focus rings and form control borders now meet 3 to 1 contrast on the page and on white, and the toggle keeps the same off colour.
+- Opening a dialog from a button returns focus to that button on Escape, the shortcuts dialog no longer lets Tab leave it, drawer and dialog headings sit in a proper outline, and every view has one main heading.
+- With reduced motion switched on, drawers and dialogs appear without sliding and the office floor stops redrawing when nothing changes.
+- Clearer names for the agent table buttons, the usage meters and the activity list.
+
+### Fixes
+
+- Each view has its own address (`#/home`, `#/tasks` and so on), so Back, Forward and a refresh keep you where you were.
+- Closing or deleting a request takes its waiting dispatch item out of Needs you.
+- A chain run that has ended is no longer shown as running again by a late update.
+- Plan usage no longer shows a percentage and "Plan limits do not apply" together.
+- Turning Autopilot on never runs anything straight away. Settings shows when the next briefing is due and has a separate Run the briefing now button.
+- The recovery notice is hidden until the welcome is finished, then shown.
+- A folder on another computer gets its own message in the welcome. Column labels say "1 task".
+
 ## 1.1.0 - 2026-12-14
 
 Safer data, a real audit trail and easier upkeep.

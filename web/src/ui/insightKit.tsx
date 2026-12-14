@@ -2,7 +2,6 @@
 // a sparkline, a segmented ring, a delta pill, the floating bulk bar and the one-line shortcut hint.
 // All geometry comes from ui/insight.ts (pure, tested). Motion is transform, opacity and SVG stroke only, and it
 // stands still for reduced motion (the system setting or Settings > Motion).
-import './insight.css';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, animate, motion } from 'motion/react';
@@ -11,7 +10,7 @@ import { GLIDE } from '../fx/motion.ts';
 import { useMotionReduced } from '../fx/prefs.ts';
 import { useDashed } from '../store.ts';
 import { cx } from './kit.tsx';
-import { FOOTER_KEYS } from '../home/keymap.ts';
+import { FOOTER_KEYS, KEY_HINT_TEXT } from '../home/keymap.ts';
 import { nearestIndex, ringArcs, selectedLabel, sparkGeometry, type Delta } from './insight.ts';
 
 // ---------------------------------------------------------------- delta pill
@@ -218,7 +217,8 @@ export function BulkBar({ count, onClear, children, label }: { count: number; on
 /** The keycap line at the foot of every page (home/keymap.ts FOOTER_KEYS): move, select, views, next up, shortcuts. */
 export function KeyHint() {
   return (
-    <p className="key-hint" aria-label="Press J and K to move, Enter to select, 1 to 7 for the views, N for Next up and ? for every shortcut.">
+    <p className="key-hint">
+      <span className="fx-sr">{KEY_HINT_TEXT}</span>
       {FOOTER_KEYS.map((k) => (
         <span key={k.what} className="key-hint__item" aria-hidden>
           {k.keys.map((key, i) => (

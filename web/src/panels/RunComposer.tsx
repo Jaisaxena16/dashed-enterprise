@@ -16,7 +16,6 @@ import { errorText, loadMcp, loadSkills, startRun, taskPrompt, trapTab } from '.
 import { examplePath } from '../platform.ts';
 import { markSourceEl } from './fxTasks.tsx';
 import { composerUntrusted } from './runTrust.ts';
-import './sessions.css';
 
 type Init = NonNullable<DashedState['runComposer']>;
 interface Option {

@@ -7,9 +7,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Bell, Bot, Copy, Cpu, Database, FileText, FolderPlus, FolderTree, Gauge, Layers, LogOut, Minus, MonitorSmartphone, Play, Plug, Plus, RefreshCw, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
 import { AUTOPILOT_PAUSED, hasDoneRole } from '../../../shared/tasks.ts';
+import { nextTriage, nextTriageText } from '../../../shared/schedule.ts';
 import { MODEL_LABELS, type ConnectionInfo, type IntegrationStatus, type ModelId, type Settings, type Task } from '../../../shared/types.ts';
 import { api, path } from '../api.ts';
-import { RISE, STAGGER, clockTime, copyText, errorText, requestNotificationPermission, saveSettings, useNotificationPermission } from '../hooks.ts';
+import { RISE, STAGGER, clockTime, copyText, errorText, requestNotificationPermission, saveSettings, useNotificationPermission, useNow, useTriage } from '../hooks.ts';
 import { useMotionMode, useMotionReduced, setMotionMode, type MotionMode } from '../fx/prefs.ts';
 import { PREVIEW_MS, startPreview } from '../fx/preview.ts';
 import { useDashed } from '../store.ts';
@@ -22,7 +23,6 @@ import { NotionPanel, TaskListsPanel } from './TaskListsPanel.tsx';
 import { RequestsSettingsPanel } from './RequestsSettings.tsx';
 import { ActivityPanel, BackupsPanel } from './ActivityPanel.tsx';
 import { MODELS } from './AgentWizard.tsx';
-import './views.css';
 
 const DAYS: { n: number; short: string; long: string }[] = [
   { n: 1, short: 'Mon', long: 'Monday' },
@@ -136,6 +136,7 @@ export default function SettingsView() {
                   {AUTOPILOT_PAUSED}
                 </p>
               )}
+              <NextBriefing settings={settings} />
               <SettingRow
                 label="Triage time"
                 hint="Your computer's local time, on the work days below."
@@ -356,6 +357,23 @@ export default function SettingsView() {
 }
 
 // ---------------------------------------------------------------- pieces
+
+/** When the next briefing runs, and a button to run it now. Switching Autopilot on never runs it by itself. */
+function NextBriefing({ settings }: { settings: Settings }) {
+  const now = useNow(30_000, true);
+  const lastAt = useDashed((s) => s.brief?.at);
+  const running = useTriage((s) => s.running);
+  const run = useTriage((s) => s.run);
+  const nowDate = new Date(now);
+  const text = nextTriageText(nextTriage(nowDate, settings, lastAt), nowDate, settings);
+  return (
+    <SettingRow label="Next briefing" hint={text}>
+      <Button variant="secondary" icon={Play} loading={running} onClick={() => void run()}>
+        Run the briefing now
+      </Button>
+    </SettingRow>
+  );
+}
 
 function SettingRow({ label, hint, htmlFor, error, children }: { label: string; hint?: string; htmlFor?: string; error?: string; children: ReactNode }) {
   return (

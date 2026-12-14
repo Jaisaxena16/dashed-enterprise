@@ -6,7 +6,6 @@ import { useDashed } from '../store.ts';
 import { RISE, STAGGER } from '../hooks.ts';
 import { firstName, isOpenRequest, openCount } from '../requests.ts';
 import { StatusBadge } from './RequestsView.tsx';
-import './requests.css';
 
 export const HOME_REQUEST_ROWS = 3;
 

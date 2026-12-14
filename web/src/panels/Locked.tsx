@@ -15,7 +15,6 @@ import { Button, SPRING_SOFT } from '../ui/kit.tsx';
 import { DashedMark } from './TopBar.tsx';
 import { timeLeft } from './AddDevice.tsx';
 import { launchFileText } from '../platform.ts';
-import './pair.css';
 
 const LAUNCH_FILE = launchFileText();
 const POLL_MS = 2000;

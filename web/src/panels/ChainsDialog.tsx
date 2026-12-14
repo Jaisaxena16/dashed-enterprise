@@ -12,7 +12,6 @@ import { Badge } from './vwKit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { joinAnd } from './AgentWizard.tsx';
 import { FocusScope } from './SkillPicker.tsx';
-import './views.css';
 
 const RUN_TONE: Record<ChainRun['status'], Tone> = { running: 'accent', done: 'mint', failed: 'coral', stopped: 'neutral' };
 const RUN_LABEL: Record<ChainRun['status'], string> = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' };

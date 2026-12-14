@@ -11,7 +11,6 @@ import { AgentMark, Button, Modal, ModalTitle, cx } from '../ui/kit.tsx';
 import { useDashed } from '../store.ts';
 import { TASK_DRAG_TYPE, dropTaskOnAgent, hasTaskDrag, jobChainAction, openChainBuilder, setTaskDrag, taskPrompt, useAgentMap, useMediaQuery } from '../hooks.ts';
 import { COMPACT_QUERY } from '../phone/nav.ts';
-import './chains.css';
 
 const STATUS_WORD: Record<JobChain['status'], string> = {
   draft: 'Draft',

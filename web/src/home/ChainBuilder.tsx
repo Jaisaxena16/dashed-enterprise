@@ -18,8 +18,6 @@ import { useDashed } from '../store.ts';
 import { createJobChain, taskPrompt } from '../hooks.ts';
 import { ClaudeMark, CreateWithClaude, CreateWithClaudeButton } from '../panels/CreateWithClaude.tsx';
 import { parkChain, resumeSteps, type ParkedChain, type StepDraft } from './chainPark.ts';
-import './chains.css';
-import '../panels/create.css';
 
 type Draft = StepDraft;
 

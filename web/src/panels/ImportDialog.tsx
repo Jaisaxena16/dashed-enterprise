@@ -11,7 +11,6 @@ import { AgentAvatar, Button, Empty, IconButton, Modal, Segmented, Spinner, cx, 
 import { Badge } from './vwKit.tsx';
 import { PERMISSION_LABEL } from './AgentWizard.tsx';
 import { FocusScope, useApiGet } from './SkillPicker.tsx';
-import './views.css';
 
 type Tab = 'claude-code' | 'plugin' | 'crewai' | 'autogen';
 

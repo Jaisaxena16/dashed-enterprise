@@ -10,8 +10,6 @@ import { errorText } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { AgentMark, Button, IconButton, Modal, cx } from '../ui/kit.tsx';
 import { FocusScope } from './SkillPicker.tsx';
-import './views.css';
-import './look.css';
 
 /** Moves the item at `from` by `step` places (clamped). Pure, for the tests. */
 export function moveItem<T>(list: readonly T[], from: number, step: number): T[] {

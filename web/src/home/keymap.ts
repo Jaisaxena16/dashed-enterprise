@@ -1,11 +1,9 @@
 // The keyboard map, written once. The "?" overlay (home/Shortcuts.tsx) and the footer
 // hint line are both built from this list, and every entry is a key that hooks.ts useHotkeys or a panel really handles.
 import { create } from 'zustand';
-import { VIEWS } from '../../../shared/views.ts';
+import { GO_KEYS_TEXT, VIEWS } from '../../../shared/views.ts';
 
 const MAIN_DEFS = VIEWS.filter((v) => v.key !== null);
-const GO_LETTERS = VIEWS.filter((v) => v.goKey).map((v) => v.goKey!.toUpperCase());
-const GO_LETTERS_TEXT = `${GO_LETTERS.slice(0, -1).join(', ')} or ${GO_LETTERS[GO_LETTERS.length - 1]}`;
 
 export interface KeyEntry {
   keys: string[][]; // alternatives, each a chord: [['Ctrl', 'K'], ['/']]
@@ -23,7 +21,7 @@ export const KEYMAP: KeySection[] = [
     entries: [
       { keys: [['Ctrl', 'K'], ['/']], what: 'Ask or start: open the command bar' },
       { keys: [[MAIN_DEFS[0].key!], [MAIN_DEFS[MAIN_DEFS.length - 1].key!]], what: `Switch pages: ${MAIN_DEFS.map((v) => `${v.key} ${v.label}`).join(', ')}` },
-      { keys: [['G', 'H']], what: `Go to a page by its letter: ${GO_LETTERS_TEXT} after G` },
+      { keys: [['G', 'H']], what: `Go to a page by its letter: ${GO_KEYS_TEXT} after G` },
       { keys: [['?']], what: 'Show or hide these shortcuts' },
       { keys: [['Ctrl', 'Z']], what: 'Undo the last change that shows an Undo' },
       { keys: [['Esc']], what: 'Close the open bar, drawer or dialog' },
@@ -57,6 +55,9 @@ export const FOOTER_KEYS: { keys: string[]; what: string }[] = [
   { keys: ['N'], what: 'next up' },
   { keys: ['?'], what: 'shortcuts' },
 ];
+
+/** The footer line as a sentence for a screen reader: the same keys, never a different count of pages. */
+export const KEY_HINT_TEXT = `Press J and K to move, Enter to select, ${MAIN_DEFS[0].key} to ${MAIN_DEFS[MAIN_DEFS.length - 1].key} for the pages, N for Next up and ? for every shortcut.`;
 
 /** Whether the "?" overlay is open. */
 export const useShortcuts = create<{ open: boolean; set: (v: boolean) => void }>((set) => ({ open: false, set: (open) => set({ open }) }));

@@ -12,7 +12,6 @@ import { StepConnect, StepDone, StepFolders, StepFound, StepOptional } from './s
 import { useCatalogue, useConnection } from './useWelcomeData.ts';
 import { setWelcomeOpen, takeFocusTarget, useWelcomeRequest } from './welcomeOpen.ts';
 import { INITIAL_WELCOME, SAVE_FAILED, STEP_COUNT, canContinue, canGoBack, dismissedAfter, enterAction, escapeAction, isLastStep, railFill, stepCounter, welcomeReducer, welcomeVisible, type Direction } from './welcomeLogic.ts';
-import './welcome.css';
 
 const SPRING_IN = { type: 'spring', stiffness: 380, damping: 32 } as const;
 

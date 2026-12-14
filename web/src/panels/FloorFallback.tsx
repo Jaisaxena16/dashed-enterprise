@@ -6,7 +6,6 @@ import { Bot } from 'lucide-react';
 import { AgentAvatar, Empty, StatePill, Thinking, cx } from '../ui/kit.tsx';
 import type { FigureSession } from '../../../shared/figure.ts';
 import { useDashed } from '../store.ts';
-import './sessions.css';
 import { RISE, STAGGER, TASK_DRAG_TYPE, hasTaskDrag, useFigures } from '../hooks.ts';
 
 export interface FloorFallbackProps {

@@ -253,6 +253,9 @@ const abs = (p: string) => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
 
 test('a folder to add must be a full path, not blank and not already listed', () => {
   assert.deepEqual(addFolder([], '  ', abs, false, '/home/me'), { ok: false, error: 'Type or paste the full path of a folder first.' });
+  const net = addFolder([], '\\\\server\\share', abs, true, 'C:\\Users\\me');
+  assert.equal(net.ok, false);
+  assert.match(net.ok ? '' : net.error, /another computer/);
   assert.deepEqual(addFolder([], 'projects', abs, false, '/home/me/projects'), { ok: false, error: 'Use a full folder path, such as /home/me/projects.' });
   assert.deepEqual(addFolder(['/home/me/a'], '/home/me/a/', abs, false, 'x'), { ok: false, error: 'That folder is already in the list.' });
   assert.deepEqual(addFolder(['C:\\Work'], 'c:/work', abs, true, 'x'), { ok: false, error: 'That folder is already in the list.' });
