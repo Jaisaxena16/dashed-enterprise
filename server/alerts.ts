@@ -1,0 +1,380 @@
+// Alerts when you are away (F3). Off by default. Sends a short message to your phone (ntfy) or a team chat (Teams, Slack, or any
+// webhook that takes JSON) when something needs you, a result is ready, a run failed, a limit held work back, or the weekly
+// report is made.
+//
+// Rules this file keeps:
+//  - Only the addresses the person typed are ever contacted. A webhook address lives in the data folder, is never logged,
+//    never audited and never sent to the browser (only a masked form). A token is never stored: only the NAME of the
+//    environment variable that holds it.
+//  - An alert says the kind of thing and the agent. Details are off by default; when on, the text is cleaned of keys and
+//    personal details and cut to 200 characters. File contents and request text are never included.
+//  - Quiet hours hold alerts and send one summary when they end (a failure goes at once if "Always send failures" is on).
+//  - Delivery has a 10 second limit and two retries with a pause between them. A failure is logged and audited (without the
+//    address) and shown under the channel.
+import { randomBytes, randomUUID } from 'node:crypto';
+import type { AuditKind } from './audit.ts';
+import { currentActor } from './audit.ts';
+import type { BaseDeps, Registry, Runner } from './contracts.ts';
+import { HttpError } from './http.ts';
+import { redact } from './redact.ts';
+import { createSettingsSaver } from './settings-saver.ts';
+import {
+  ALERT_EVENTS,
+  CHANNEL_KINDS,
+  DEFAULT_ALERTS,
+  MAX_CHANNELS,
+  alertLink,
+  alertText,
+  checkAlertSettings,
+  checkAlertUrl,
+  checkChannelName,
+  checkEnvName,
+  checkNtfyServer,
+  checkTopic,
+  cutDetail,
+  maskUrl,
+  outgoing,
+  readAlerts,
+  summaryText,
+  type AlertChannel,
+  type AlertChannelView,
+  type AlertCounts,
+  type AlertEvent,
+  type AlertFact,
+  type AlertsConfig,
+  type AlertsView,
+  type ChannelKind,
+  type Message,
+} from '../shared/alerts.ts';
+import { quietState } from '../shared/limits.ts';
+import { systemZone } from '../shared/cadence.ts';
+import type { NeedItem, Run } from '../shared/types.ts';
+
+const STORE = 'alerts';
+export const DEFAULT_TIMEOUT_MS = 10_000;
+export const DEFAULT_RETRY_DELAYS_MS = [1000, 4000];
+
+interface State {
+  version: 1;
+  config: AlertsConfig;
+  /** What quiet hours are holding, to be summarised when they end. */
+  held: AlertCounts;
+}
+
+export interface AlertsDeps extends BaseDeps {
+  runner: Pick<Runner, 'needs' | 'list' | 'get'>;
+  registry: Pick<Registry, 'get'>;
+  audit: { record(kind: AuditKind, actor: string, summary: string, ids?: Record<string, string | number>, data?: Record<string, unknown>): void };
+  now?: () => Date;
+  tz?: string;
+  /** For tests: a shorter wait and pauses, or another fetch. */
+  timeoutMs?: number;
+  retryDelaysMs?: number[];
+  env?: NodeJS.ProcessEnv;
+  fetchFn?: typeof fetch;
+}
+
+export interface SendResult {
+  ok: boolean;
+  /** Plain words: "Sent." or why not. Never an address. */
+  message: string;
+}
+
+export interface Alerts {
+  view(): AlertsView;
+  update(input: unknown): Promise<AlertsView>;
+  addChannel(input: unknown): Promise<AlertsView>;
+  updateChannel(id: string, input: unknown): Promise<AlertsView>;
+  removeChannel(id: string): Promise<AlertsView>;
+  /** One test message to one channel, whatever the switches say. One attempt, so the answer comes back quickly. */
+  test(id: string): Promise<SendResult>;
+  /** Something happened. Held by quiet hours, switched off by the settings, or sent to every channel that is on. */
+  notify(event: AlertEvent, fact?: AlertFact): Promise<void>;
+  /** Once a minute: sends the summary when quiet hours have ended. */
+  tick(): Promise<void>;
+  /** Waits for sends that are under way (tests, shutdown). */
+  idle(): Promise<void>;
+}
+
+const bad = (message: string): HttpError => new HttpError(400, message);
+
+/** A long random topic: the only thing keeping an ntfy topic private. */
+export const newTopic = (): string => `dashed-${randomBytes(18).toString('base64url')}`;
+
+export function createAlerts(deps: AlertsDeps): Alerts {
+  const { store, bus, log, runner, registry, audit } = deps;
+  const clock = deps.now ?? (() => new Date());
+  const tz = deps.tz ?? systemZone();
+  const env = deps.env ?? process.env;
+  const doFetch = deps.fetchFn ?? fetch;
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const delays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+
+  const raw = store.read<Partial<State> | null>(STORE, null);
+  let state: State = { version: 1, config: readAlerts(raw?.config), held: sanitiseCounts(raw?.held) };
+  const saver = createSettingsSaver<State>({
+    store: { write: (_name, value) => store.write(STORE, value) },
+    get: () => state,
+    set: (v) => void (state = v),
+    initial: state,
+    log,
+  });
+  const pending = new Set<Promise<unknown>>();
+  const track = <T>(p: Promise<T>): Promise<T> => {
+    pending.add(p);
+    void p.finally(() => pending.delete(p)).catch(() => undefined);
+    return p;
+  };
+
+  async function mutate(fn: (s: State) => void): Promise<void> {
+    const next = structuredClone(state);
+    fn(next);
+    await saver.save(next);
+  }
+  /** Delivery results change only the "last sent" notes: a failed save of these is logged, not raised. */
+  function noteResult(id: string, ok: boolean, reason?: string): void {
+    const ch = state.config.channels.find((c) => c.id === id);
+    if (!ch) return;
+    const at = clock().toISOString();
+    const next = structuredClone(state);
+    const c = next.config.channels.find((x) => x.id === id)!;
+    if (ok) {
+      c.lastOkAt = at;
+      delete c.lastFail;
+      delete c.lastFailAt;
+    } else {
+      c.lastFailAt = at;
+      c.lastFail = reason ?? 'the message could not be sent';
+    }
+    saver.save(next).catch((err) => log.warn('Could not save the alert delivery note', err instanceof Error ? err.message : String(err)));
+  }
+
+  const linkNow = (): string => alertLink(state.config.address, deps.settings().requestDesk.publicUrl);
+  const tokenSet = (c: AlertChannel): boolean => !!(c.tokenEnv && env[c.tokenEnv]);
+  const viewChannel = (c: AlertChannel): AlertChannelView => {
+    const { url, ...rest } = c;
+    return { ...rest, hasUrl: !!url, ...(url ? { urlMasked: maskUrl(url) } : {}), ...(c.kind === 'ntfy' ? { tokenSet: tokenSet(c) } : {}) };
+  };
+  const isQuiet = (): boolean => quietState(deps.settings().limits.quiet, clock(), tz).quiet;
+  const totalHeld = (): number => ALERT_EVENTS.reduce((n, k) => n + (state.held[k] ?? 0), 0);
+
+  // ------------------------------------------------------------ delivery
+
+  async function attempt(ch: AlertChannel, m: Message): Promise<{ ok: true } | { ok: false; reason: string; retry: boolean }> {
+    const out = outgoing(ch, m, ch.tokenEnv ? env[ch.tokenEnv] : undefined);
+    if (!out) return { ok: false, reason: 'the channel is missing its address', retry: false };
+    try {
+      const res = await doFetch(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+      void res.body?.cancel().catch(() => undefined);
+      if (res.status >= 200 && res.status < 300) return { ok: true };
+      if (res.status >= 300 && res.status < 400) return { ok: false, reason: `the server tried to send us somewhere else (${res.status}), which Dashed does not follow`, retry: false };
+      return { ok: false, reason: `the server answered ${res.status}`, retry: res.status >= 500 || res.status === 429 || res.status === 408 };
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, reason: `the server did not answer within ${Math.round(timeoutMs / 1000)} seconds`, retry: true };
+      return { ok: false, reason: 'the server could not be reached', retry: true };
+    }
+  }
+
+  async function deliver(ch: AlertChannel, m: Message, retries: number): Promise<SendResult> {
+    let last = 'the message could not be sent';
+    for (let i = 0; i <= retries; i++) {
+      const r = await attempt(ch, m);
+      if (r.ok) return { ok: true, message: 'Sent.' };
+      last = r.reason;
+      if (!r.retry || i === retries) break;
+      await new Promise((res) => setTimeout(res, delays[Math.min(i, delays.length - 1)] ?? 1000));
+    }
+    return { ok: false, message: last };
+  }
+
+  async function sendAll(m: Message): Promise<void> {
+    const targets = state.config.channels.filter((c) => c.enabled);
+    await Promise.all(
+      targets.map(async (ch) => {
+        const r = await deliver(ch, m, 2);
+        noteResult(ch.id, r.ok, r.message);
+        if (!r.ok) {
+          const text = `An alert to "${ch.name}" could not be sent: ${r.message}.`;
+          log.warn(text);
+          audit.record('alert.failed', 'system', text, { channel: ch.id }, { kind: ch.kind });
+        }
+      }),
+    );
+  }
+
+  // ------------------------------------------------------------ events
+
+  async function notify(event: AlertEvent, fact: AlertFact = { event }): Promise<void> {
+    const c = state.config;
+    if (!c.enabled || !c.events[event] || !c.channels.some((ch) => ch.enabled)) return;
+    if (isQuiet() && !(event === 'failed' && c.failuresAlways)) {
+      try {
+        await mutate((s) => void (s.held[event] = (s.held[event] ?? 0) + 1));
+      } catch (err) {
+        log.warn('Could not remember an alert held by quiet hours', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    const link = linkNow();
+    await sendAll({ text: alertText({ ...fact, event }, c.details), event, ...(link ? { link } : {}), at: clock().toISOString() });
+  }
+
+  /** Details are cleaned and cut; a run that took text from outside never contributes its own words. */
+  function detailOf(raw: string | undefined, run?: Run): string | undefined {
+    if (!state.config.details || !raw) return undefined;
+    if (run?.untrustedInput) return undefined;
+    return cutDetail(redact(raw));
+  }
+  const agentName = (id?: string): string | undefined => (id ? registry.get(id)?.name : undefined);
+
+  const seenNeeds = new Set<string>(runner.needs().map((n) => n.id));
+  const runState = new Map<string, string>(runner.list().map((r) => [r.id, r.status]));
+  bus.on((e) => {
+    if (e.t === 'need') {
+      const n: NeedItem = e.need;
+      if (n.status !== 'pending' || seenNeeds.has(n.id)) return;
+      seenNeeds.add(n.id);
+      const run = n.runId ? runner.get(n.runId) : undefined;
+      const event: AlertEvent = n.kind === 'review' ? 'review' : n.kind === 'held' ? 'held' : 'needs';
+      const detail = event === 'review' ? undefined : detailOf(n.title, run);
+      void track(notify(event, { event, ...(agentName(n.agentId) ? { agent: agentName(n.agentId) } : {}), needKind: n.kind, ...(detail ? { detail } : {}) }).catch((err) => log.warn('Alert failed', err instanceof Error ? err.message : String(err))));
+    } else if (e.t === 'run') {
+      const before = runState.get(e.run.id);
+      runState.set(e.run.id, e.run.status);
+      if (e.run.status === 'failed' && before !== 'failed') {
+        const detail = detailOf(e.run.error, e.run);
+        void track(notify('failed', { event: 'failed', ...(agentName(e.run.agentId) ? { agent: agentName(e.run.agentId) } : {}), ...(detail ? { detail } : {}) }).catch((err) => log.warn('Alert failed', err instanceof Error ? err.message : String(err))));
+      }
+    }
+  });
+
+  // ------------------------------------------------------------ configuration
+
+  function parseChannel(input: unknown, prev?: AlertChannel): AlertChannel {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw bad('Send the channel as a JSON object.');
+    const o = input as Record<string, unknown>;
+    const kind = (prev?.kind ?? o.kind) as ChannelKind;
+    if (!(kind in CHANNEL_KINDS)) throw bad('Choose ntfy, Microsoft Teams, Slack or another webhook.');
+    const ch: AlertChannel = { id: prev?.id ?? randomUUID().slice(0, 8), kind, name: prev?.name ?? '', enabled: prev?.enabled ?? true };
+    if (prev) for (const k of ['lastOkAt', 'lastFailAt', 'lastFail'] as const) if (prev[k]) ch[k] = prev[k];
+    if ('name' in o || !prev) {
+      const n = checkChannelName(o.name ?? prev?.name);
+      if (!n.ok) throw bad(n.error);
+      ch.name = n.value;
+    } else ch.name = prev.name;
+    if (typeof o.enabled === 'boolean') ch.enabled = o.enabled;
+    if (kind === 'ntfy') {
+      const s = checkNtfyServer('server' in o ? o.server : prev?.server);
+      if (!s.ok) throw bad(s.error);
+      const t = checkTopic('topic' in o ? o.topic : (prev?.topic ?? newTopic()));
+      if (!t.ok) throw bad(t.error);
+      const e = checkEnvName('tokenEnv' in o ? o.tokenEnv : prev?.tokenEnv);
+      if (!e.ok) throw bad(e.error);
+      ch.server = s.value;
+      ch.topic = t.value;
+      if (e.value) ch.tokenEnv = e.value;
+    } else {
+      // An empty address on an edit keeps the one already stored (the page only ever shows it masked).
+      const given = 'url' in o && typeof o.url === 'string' && o.url.trim() ? o.url : prev?.url;
+      const u = checkAlertUrl(given, 'webhook address');
+      if (!u.ok) throw bad(u.error);
+      ch.url = u.value;
+    }
+    return ch;
+  }
+
+  const changed = (summary: string): void => audit.record('alerts.changed', currentActor(), summary);
+  const mustFind = (id: string): AlertChannel => {
+    const c = state.config.channels.find((x) => x.id === id);
+    if (!c) throw new HttpError(404, 'There is no such alert channel.');
+    return c;
+  };
+
+  const self: Alerts = {
+    view(): AlertsView {
+      const { channels, ...rest } = state.config;
+      return { ...rest, channels: channels.map(viewChannel), link: linkNow(), quietNow: isQuiet(), heldCount: totalHeld() };
+    },
+
+    async update(input) {
+      const prev = state.config;
+      const checked = checkAlertSettings(input, prev);
+      if (!checked.ok) throw bad(checked.error);
+      await mutate((s) => void Object.assign(s.config, checked.value));
+      const bits: string[] = [];
+      if (checked.value.enabled !== prev.enabled) bits.push(checked.value.enabled ? 'switched on' : 'switched off');
+      for (const k of ALERT_EVENTS) if (checked.value.events[k] !== prev.events[k]) bits.push(`${k} ${checked.value.events[k] ? 'on' : 'off'}`);
+      if (checked.value.details !== prev.details) bits.push(`details ${checked.value.details ? 'on' : 'off'}`);
+      if (checked.value.failuresAlways !== prev.failuresAlways) bits.push(`always send failures ${checked.value.failuresAlways ? 'on' : 'off'}`);
+      if (checked.value.address !== prev.address) bits.push(checked.value.address ? 'address for alerts set' : 'address for alerts cleared');
+      if (bits.length) changed(`Alert settings changed: ${bits.join(', ')}.`);
+      return self.view();
+    },
+
+    async addChannel(input) {
+      if (state.config.channels.length >= MAX_CHANNELS) throw bad(`You can have up to ${MAX_CHANNELS} alert channels.`);
+      const ch = parseChannel(input);
+      await mutate((s) => void s.config.channels.push(ch));
+      changed(`Added the alert channel "${ch.name}" (${CHANNEL_KINDS[ch.kind].label}).`);
+      return self.view();
+    },
+
+    async updateChannel(id, input) {
+      const prev = mustFind(id);
+      const ch = parseChannel(input, prev);
+      await mutate((s) => void (s.config.channels = s.config.channels.map((c) => (c.id === id ? ch : c))));
+      changed(`Changed the alert channel "${ch.name}".`);
+      return self.view();
+    },
+
+    async removeChannel(id) {
+      const prev = mustFind(id);
+      await mutate((s) => void (s.config.channels = s.config.channels.filter((c) => c.id !== id)));
+      changed(`Removed the alert channel "${prev.name}".`);
+      return self.view();
+    },
+
+    async test(id) {
+      const ch = mustFind(id);
+      const link = linkNow();
+      const r = await track(deliver(ch, { text: 'This is a test alert from Dashed. If you can read this, alerts are working.', event: 'test', ...(link ? { link } : {}), at: clock().toISOString() }, 0));
+      noteResult(ch.id, r.ok, r.message);
+      audit.record('alert.test', currentActor(), r.ok ? `Sent a test alert to "${ch.name}".` : `A test alert to "${ch.name}" failed: ${r.message}.`, { channel: ch.id }, { ok: r.ok });
+      return r.ok ? { ok: true, message: 'The test alert was sent.' } : { ok: false, message: `The test alert failed: ${r.message}.` };
+    },
+
+    notify,
+
+    async tick() {
+      if (!totalHeld() || isQuiet()) return;
+      const counts = state.held;
+      try {
+        await mutate((s) => void (s.held = {}));
+      } catch (err) {
+        log.warn('Could not clear the held alert counts', err instanceof Error ? err.message : String(err));
+        return;
+      }
+      const c = state.config;
+      if (!c.enabled || !c.channels.some((ch) => ch.enabled)) return;
+      const link = linkNow();
+      await sendAll({ text: summaryText(counts), event: 'summary', ...(link ? { link } : {}), at: clock().toISOString() });
+    },
+
+    async idle() {
+      while (pending.size) await Promise.allSettled([...pending]);
+    },
+  };
+  return self;
+}
+
+function sanitiseCounts(v: unknown): AlertCounts {
+  const out: AlertCounts = {};
+  if (v && typeof v === 'object') for (const k of ALERT_EVENTS) {
+    const n = (v as Record<string, unknown>)[k];
+    if (typeof n === 'number' && Number.isInteger(n) && n > 0) out[k] = n;
+  }
+  return out;
+}
+
+export { DEFAULT_ALERTS };
