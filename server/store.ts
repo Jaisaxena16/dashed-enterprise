@@ -7,8 +7,10 @@
 // - A main file that cannot be parsed is renamed to <name>.corrupt-<time> and kept, never overwritten.
 // - .bak is only rotated from a main file that still parses, so a damaged file never replaces the last good copy.
 // - Using the .bak copy, or starting a file empty, raises a notice the app shows to the owner.
-// - A write that fails rolls the cached copy back, rejects with StoreWriteError, and health() says writable: false
-//   until a later write works.
+// - A write that fails rolls the cached copy back to the last copy that reached the disk, rejects with StoreWriteError,
+//   and so does every write that was already waiting behind it (it was built on a change that never reached the disk).
+//   health() lists the files that cannot be saved until a later write to each works.
+// - A read that fails only because the file is locked for a moment (EBUSY, EPERM, EACCES) is retried, never treated as damage.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureDir } from './paths.ts';
@@ -57,14 +59,26 @@ export interface JsonStoreOptions {
   /** Replaces the disk write (tests use it to make a write fail). */
   writeFile?: (file: string, text: string) => Promise<void>;
   log?: { warn: (msg: string, extra?: unknown) => void };
+  /** Replace the file reads and the quarantine rename (tests use them to simulate a locked file). */
+  readFileSync?: (file: string) => string;
+  renameSync?: (from: string, to: string) => void;
 }
+
+const sleepSync = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
 
 export class JsonStore {
   private cache = new Map<string, unknown>();
   private queues = new Map<string, Promise<void>>();
   private noticeList: StoreNotice[] = [];
   private noticeHandler?: (n: StoreNotice) => void;
-  private lastWriteError: string | undefined;
+  /** The text last known to be on disk for each store (what a failed write rolls back to). */
+  private durableText = new Map<string, string>();
+  /** Counts failed writes per store: a write queued before a failure is refused, because it was built on the lost change. */
+  private epochs = new Map<string, number>();
+  /** Stores whose last write failed, with the reason. */
+  private failing = new Map<string, string>();
   private lastWriteAt: string | undefined;
 
   constructor(
@@ -81,12 +95,27 @@ export class JsonStore {
   }
 
   /** Whether the last write worked. A failed write makes this false until a later write succeeds. */
-  health(): { writable: boolean; error?: string; lastWriteAt?: string } {
+  health(): { writable: boolean; error?: string; failing?: string[]; lastWriteAt?: string } {
+    const names = [...this.failing.keys()];
     return {
-      writable: this.lastWriteError === undefined,
-      ...(this.lastWriteError ? { error: this.lastWriteError } : {}),
+      writable: names.length === 0,
+      ...(names.length ? { error: this.failing.get(names[0]), failing: names } : {}),
       ...(this.lastWriteAt ? { lastWriteAt: this.lastWriteAt } : {}),
     };
+  }
+
+  /** A copy of what last reached the disk for this store (or what was read at start), or undefined when it was never read or written. */
+  durable<T = unknown>(name: string): T | undefined {
+    const text = this.durableText.get(name);
+    return text === undefined ? undefined : (JSON.parse(text) as T);
+  }
+
+  private remember(name: string, value: unknown): void {
+    try {
+      this.durableText.set(name, JSON.stringify(value));
+    } catch {
+      /* not serialisable: nothing to roll back to */
+    }
   }
 
   private raise(n: StoreNotice): void {
@@ -107,18 +136,24 @@ export class JsonStore {
     const main = this.tryParse<T>(file);
     if (main.ok) {
       this.cache.set(name, main.value);
+      this.remember(name, main.value);
       return main.value;
     }
     // The main file exists but cannot be read: keep it under a new name for inspection, never overwrite it.
-    const keptMain = main.missing ? undefined : this.quarantine(file);
+    // A file that is only locked is left exactly where it is.
+    const keptMain = main.missing || main.locked ? undefined : this.quarantine(file);
     const backup = this.tryParse<T>(`${file}.bak`);
     if (backup.ok) {
       this.cache.set(name, backup.value);
-      // Put the good copy back as the main file, so a restart before the next save reads it the normal way.
-      try {
-        fs.copyFileSync(`${file}.bak`, file);
-      } catch {
-        /* it is read from .bak again next time */
+      this.remember(name, backup.value);
+      // Put the good copy back as the main file, so a restart before the next save reads it the normal way. Only when the
+      // damaged file was moved aside (or there was none): a damaged file that could not be moved is never overwritten.
+      if (main.missing || keptMain) {
+        try {
+          fs.copyFileSync(`${file}.bak`, file);
+        } catch {
+          /* it is read from .bak again next time */
+        }
       }
       if (!main.missing) {
         this.raise({ kind: 'recovered', name, text: `Dashed restored your ${label} from the last good copy. The most recent change may be missing.`, keptAs: keptMain });
@@ -130,15 +165,27 @@ export class JsonStore {
       this.raise({ kind: 'empty', name, text: `Dashed could not read your ${label}, so it started with none. The damaged file was kept so nothing is lost.`, keptAs: keptMain ?? keptBak });
     }
     this.cache.set(name, fallback);
+    this.remember(name, fallback);
     return fallback;
   }
 
-  private tryParse<T>(file: string): { ok: true; value: T } | { ok: false; missing: boolean } {
-    let text: string;
-    try {
-      text = fs.readFileSync(file, 'utf8');
-    } catch (err) {
-      return { ok: false, missing: (err as NodeJS.ErrnoException).code === 'ENOENT' };
+  private tryParse<T>(file: string): { ok: true; value: T } | { ok: false; missing: boolean; locked?: boolean } {
+    const read = this.opts.readFileSync ?? ((f: string) => fs.readFileSync(f, 'utf8'));
+    let text = '';
+    for (let attempt = 0; ; attempt++) {
+      try {
+        text = read(file);
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') return { ok: false, missing: true };
+        // A lock that lasts a moment is not damage: try again before giving up on the file.
+        if ((code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') && attempt < 5) {
+          sleepSync(20 * 2 ** attempt);
+          continue;
+        }
+        return { ok: false, missing: false, locked: code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' };
+      }
     }
     try {
       return { ok: true, value: JSON.parse(text) as T };
@@ -151,7 +198,7 @@ export class JsonStore {
   private quarantine(file: string): string | undefined {
     const target = `${file}.corrupt-${stamp()}`;
     try {
-      fs.renameSync(file, target);
+      (this.opts.renameSync ?? fs.renameSync)(file, target);
       return path.basename(target);
     } catch {
       return undefined;
@@ -160,23 +207,28 @@ export class JsonStore {
 
   write<T>(name: string, value: T): Promise<void> {
     const file = this.file(name);
-    const had = this.cache.has(name);
-    const previous = this.cache.get(name);
     this.cache.set(name, value);
     const text = JSON.stringify(value, null, 1);
     const writeFile = this.opts.writeFile ?? atomicWrite;
+    const epoch = this.epochs.get(name) ?? 0;
     return this.enqueue(file, async () => {
+      // An earlier write to this file failed after this one was handed in: this one was built on a change that never
+      // reached the disk, so it is refused too instead of being saved on top of the last good copy.
+      if ((this.epochs.get(name) ?? 0) !== epoch) {
+        throw new StoreWriteError(labelFor(name), new Error('An earlier save of this file failed.'));
+      }
       try {
         await writeFile(file, text);
-        this.lastWriteError = undefined;
+        this.failing.delete(name);
+        this.remember(name, JSON.parse(text));
         this.lastWriteAt = new Date().toISOString();
       } catch (err) {
-        // The disk did not take it, so the cached copy goes back to what the disk holds.
-        if (this.cache.get(name) === value) {
-          if (had) this.cache.set(name, previous);
-          else this.cache.delete(name);
-        }
-        this.lastWriteError = String((err as Error)?.message ?? err);
+        // The disk did not take it, so the cached copy goes back to the last copy that reached the disk.
+        this.epochs.set(name, epoch + 1);
+        const back = this.durableText.get(name);
+        if (back !== undefined) this.cache.set(name, JSON.parse(back));
+        else this.cache.delete(name);
+        this.failing.set(name, String((err as Error)?.message ?? err));
         throw new StoreWriteError(labelFor(name), err);
       }
     });

@@ -601,7 +601,8 @@ class AgentRegistry implements Registry {
     try {
       await this.store.write('agents', this.data);
     } catch (err) {
-      this.data = JSON.parse(before) as AgentsFile;
+      // Back to the last copy that reached the disk (not this call's own snapshot: another save may have been in flight).
+      this.data = this.store.durable<AgentsFile>('agents') ?? (JSON.parse(before) as AgentsFile);
       throw err;
     }
   }

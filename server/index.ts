@@ -95,6 +95,8 @@ if (!settings.roots?.length) settings.roots = defaultRoots();
   setHouseRulesFile(settings.houseRulesFile, log);
 }
 const getSettings = () => settings;
+/** The settings as they last reached the disk (or were at start): a failed save puts these back, even when two saves overlapped. */
+let durableSettings: Settings = structuredClone(settings);
 
 function token(name: string): string {
   const file = path.join(DATA_DIR, name);
@@ -142,9 +144,10 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   try {
     await store.write('settings', settings);
   } catch (err) {
-    settings = prev; // the save failed, so nothing changed
+    settings = structuredClone(durableSettings); // the save failed: back to the last copy that reached the disk
     throw err;
   }
+  durableSettings = structuredClone(settings);
   recordSettingsChange(prev, settings);
   bus.emit({ t: 'settings', settings });
   return settings;
@@ -649,10 +652,11 @@ api
     try {
       await store.write('settings', settings);
     } catch (err) {
-      settings = prev; // the save failed, so nothing changed
-      setHouseRulesFile(prev.houseRulesFile);
+      settings = structuredClone(durableSettings); // the save failed: back to the last copy that reached the disk
+      setHouseRulesFile(settings.houseRulesFile);
       throw err;
     }
+    durableSettings = structuredClone(settings);
     recordSettingsChange(prev, settings);
     bus.emit({ t: 'settings', settings });
     runner.kick?.(); // a higher limit starts waiting sessions now, not at the next run end

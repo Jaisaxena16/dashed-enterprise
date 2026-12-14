@@ -925,7 +925,9 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     try {
       await deps.store.write(LOCAL_STORE, data);
     } catch (err) {
-      if (before !== undefined) Object.assign(data, JSON.parse(before) as LocalData);
+      // Back to the last copy that reached the disk (not this call's own snapshot: another save may have been in flight).
+      const durable = deps.store.durable<LocalData>(LOCAL_STORE) ?? (before !== undefined ? (JSON.parse(before) as LocalData) : undefined);
+      if (durable) Object.assign(data, durable);
       throw err;
     }
   }
