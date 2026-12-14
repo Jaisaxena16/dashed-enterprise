@@ -52,6 +52,8 @@ test('on the orange card the check fill is ink, and on the black card it is the 
   const tone = read('tone.css');
   assert.equal(token(tone, '--check-fill', '.tone-orange'), '#0d0c0a');
   assert.equal(token(tone, '--check-fill', '.tone-black')?.toLowerCase(), '#fd6029');
+  assert.equal(token(tone, '--control-edge', '.tone-orange'), '#793217', 'a track inside the orange card is a deep brown, not the grey (1.3:1 there)');
+  assert.ok(ratio('#793217', '#fd6029') >= 3);
   assert.ok(ratio('#0d0c0a', '#fd6029') >= 3);
   assert.ok(ratio('#fd6029', '#1d1d1f') >= 3);
 });

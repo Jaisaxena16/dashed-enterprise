@@ -469,7 +469,10 @@ async function restore(flags) {
   if (!checked.ok) stopWith(`${checked.problems.join('\n')}\nNothing was changed.`);
   const done = await restoreBackup(DATA_DIR, folder);
   say(`Restored ${done.files} files from ${folder}.`);
-  if (done.movedTo) say(`Your previous data was kept in ${done.movedTo}. Delete that folder yourself when you no longer need it.`);
+  if (done.movedTo) {
+    say(`Your previous data was kept in ${done.movedTo}. Delete that folder yourself when you no longer need it.`);
+    say('Your activity log and your list of backups were kept in place, so they are in the live data folder and are not in that folder. The restore is recorded in the activity log.');
+  }
   say('Start Dashed with npm start. Your browser opens it with a new sign-in link.');
 }
 

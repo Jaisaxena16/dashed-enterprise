@@ -285,7 +285,7 @@ function recordRestore(dataDir: string, at: Date, backup: string, movedTo: strin
     ts: at.toISOString(),
     kind: 'data.restored',
     actor: 'you',
-    summary: movedTo ? `Data restored from ${backup}. The data before it was kept in ${path.basename(movedTo)}.` : `Data restored from ${backup}.`,
+    summary: movedTo ? `Data restored from ${backup}. The data before it was kept in ${path.basename(movedTo)}. The activity log was kept in place and is not in that folder.` : `Data restored from ${backup}.`,
     ids: { backup, ...(movedTo ? { beforeRestore: path.basename(movedTo) } : {}) },
   };
   fs.appendFileSync(path.join(dir, `${at.toISOString().slice(0, 7)}.jsonl`), `${JSON.stringify(event)}\n`, 'utf8');

@@ -33,6 +33,7 @@ import { primeEnvSecrets, redact } from './redact.ts';
 import { readRunFile, revealRunFile } from './run-files.ts';
 import { JsonStore } from './store.ts';
 import { AUDIT_MAX_LIMIT, auditToCsv, auditToJsonl, createAudit, currentActor, runAs, settingsDiff } from './audit.ts';
+import { createSettingsSaver } from './settings-saver.ts';
 import { auditAgents, auditBus, auditTasks, createBackupService } from './audit-wire.ts';
 import { createNotices } from './notices.ts';
 import { rootsFromInput } from './settings-input.ts';
@@ -95,8 +96,8 @@ if (!settings.roots?.length) settings.roots = defaultRoots();
   setHouseRulesFile(settings.houseRulesFile, log);
 }
 const getSettings = () => settings;
-/** The settings as they last reached the disk (or were at start): a failed save puts these back, even when two saves overlapped. */
-let durableSettings: Settings = structuredClone(settings);
+/** Saves Settings and takes a failed save back to the last copy that reached the disk, even when two saves overlapped. */
+const settingsSaver = createSettingsSaver<Settings>({ store, get: () => settings, set: (v) => void (settings = v), initial: settings, log });
 
 function token(name: string): string {
   const file = path.join(DATA_DIR, name);
@@ -140,14 +141,7 @@ async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
   const prev = settings;
   const next: Settings = { ...settings, ...patch };
   if ('notion' in patch && patch.notion === undefined) delete next.notion;
-  settings = next;
-  try {
-    await store.write('settings', settings);
-  } catch (err) {
-    settings = structuredClone(durableSettings); // the save failed: back to the last copy that reached the disk
-    throw err;
-  }
-  durableSettings = structuredClone(settings);
+  await settingsSaver.save(next);
   recordSettingsChange(prev, settings);
   bus.emit({ t: 'settings', settings });
   return settings;
@@ -195,7 +189,7 @@ const requestDesk = createRequestDesk({ requests, settings: getSettings, dataDir
   // A new port or bind that could not start: the old one keeps serving, so the saved settings go back to match it.
   onRollback: (prev) => {
     settings = { ...settings, requestDesk: { ...settings.requestDesk, ...prev } };
-    void store.write('settings', settings);
+    settingsSaver.saveCurrentInBackground();
     bus.emit({ t: 'settings', settings });
   },
  });
@@ -650,13 +644,11 @@ api
     settings = next;
     setHouseRulesFile(settings.houseRulesFile); // a new file or new text: the next run reads it fresh
     try {
-      await store.write('settings', settings);
+      await settingsSaver.save(next);
     } catch (err) {
-      settings = structuredClone(durableSettings); // the save failed: back to the last copy that reached the disk
-      setHouseRulesFile(settings.houseRulesFile);
+      setHouseRulesFile(settings.houseRulesFile); // the settings are back to the last saved copy
       throw err;
     }
-    durableSettings = structuredClone(settings);
     recordSettingsChange(prev, settings);
     bus.emit({ t: 'settings', settings });
     runner.kick?.(); // a higher limit starts waiting sessions now, not at the next run end

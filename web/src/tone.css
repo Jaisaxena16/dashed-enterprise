@@ -18,6 +18,7 @@
 
 .tone-orange {
   --check-fill: #0d0c0a; /* ink on the orange card: 6.4:1 */
+  --control-edge: #793217; /* range and progress tracks on the orange card: 3.0:1 on the orange (the grey would be 1.3:1); the ink fill stays darker */
   --tone-bg: #fd6029;
   --ink: #0d0c0a;
   --ink-2: #0d0c0a;

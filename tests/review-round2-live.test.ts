@@ -1,62 +1,109 @@
-// Review round 2 (M9): the audit route over real HTTP, restore refusing while Dashed is running, and `npm run update`
-// refusing on a dirty tree and showing the real npm ci failure. A real server process on port 4795 with scratch folders
-// and the fake runner; the update tests run in throwaway git repositories, never in this one.
+// Review round 2 and 3 (M7, M9, N4): the audit route over real HTTP, restore refusing while Dashed is running, and
+// `npm run update` refusing on a dirty tree and showing the real npm ci failure, also on the path where Dashed was running.
+// Real server processes on ports the operating system picks (never a fixed one) with scratch folders and the fake runner.
+// A server counts as ours only when its /api/health fingerprint matches the stop token in its own scratch data folder, so
+// a foreign program that happens to hold a port is never mistaken for Dashed. The update tests run in throwaway git
+// repositories, never in this one.
 // Run: npx tsx --test tests/review-round2-live.test.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { SESSION_COOKIE } from '../shared/api.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CLI = path.join(ROOT, 'scripts', 'dashed.mjs');
-const PORT = 4795;
-const BASE = `http://127.0.0.1:${PORT}`;
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-r2live-'));
-const env = {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A port the operating system hands out. The Vite dev port (port + 2) and the request form port are kept clear of it. */
+async function freePort(): Promise<number> {
+  for (;;) {
+    const port = await new Promise<number>((resolve, reject) => {
+      const s = net.createServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => {
+        const p = (s.address() as net.AddressInfo).port;
+        s.close(() => resolve(p));
+      });
+    });
+    if (port < 60_000) return port;
+  }
+}
+
+const envFor = (port: number, name: string) => ({
   ...process.env,
-  DASHED_PORT: String(PORT),
-  DASHED_DATA_DIR: path.join(scratch, 'data'),
-  DASHED_DESKTOP_DIR: path.join(scratch, 'desktop'),
-  DASHED_STARTUP_DIR: path.join(scratch, 'startup'),
-  DASHED_LAUNCHAGENTS_DIR: path.join(scratch, 'la'),
-  CLAUDE_CONFIG_DIR: path.join(scratch, 'claude'),
+  DASHED_PORT: String(port),
+  DASHED_DATA_DIR: path.join(scratch, name, 'data'),
+  DASHED_DESKTOP_DIR: path.join(scratch, name, 'desktop'),
+  DASHED_STARTUP_DIR: path.join(scratch, name, 'startup'),
+  DASHED_LAUNCHAGENTS_DIR: path.join(scratch, name, 'la'),
+  CLAUDE_CONFIG_DIR: path.join(scratch, name, 'claude'),
   DASHED_FAKE_RUNNER: '1',
   DASHED_NO_OPEN: '1',
-};
-let server: ChildProcess;
-let cookie = '';
+});
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const api = (p: string, init: RequestInit & { auth?: boolean } = {}) =>
-  fetch(`${BASE}${p}`, { ...init, headers: { ...(init.auth === false ? {} : { cookie }), origin: BASE, 'x-dashed': '1', ...(init.body ? { 'content-type': 'application/json' } : {}), ...(init.headers as object) } });
+/** True only when the server on `port` is the Dashed whose stop token is in `dataDir` (the same hash the CLI checks). */
+async function isOurs(port: number, dataDir: string): Promise<boolean> {
+  try {
+    const token = fs.readFileSync(path.join(dataDir, 'stop.token'), 'utf8').trim();
+    const want = createHash('sha256').update(`dashed-health|${token}`).digest('hex').slice(0, 32);
+    const body = (await (await fetch(`http://127.0.0.1:${port}/api/health`)).json()) as { id?: string };
+    return body.id === want;
+  } catch {
+    return false;
+  }
+}
 
-before(async () => {
-  server = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'server', 'index.ts'), '--no-open'], { cwd: ROOT, env, stdio: 'ignore' });
+async function startServer(name: string): Promise<{ child: ChildProcess; port: number; base: string; env: NodeJS.ProcessEnv; dataDir: string }> {
+  const port = await freePort();
+  const env = envFor(port, name);
+  const dataDir = env.DASHED_DATA_DIR as string;
+  const child = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'server', 'index.ts'), '--no-open'], { cwd: ROOT, env, stdio: 'ignore' });
   const until = Date.now() + 60_000;
-  for (;;) {
-    try {
-      if ((await fetch(`${BASE}/api/health`)).ok) break;
-    } catch {
-      /* not up yet */
-    }
+  while (!(await isOurs(port, dataDir))) {
     assert.ok(Date.now() < until, 'the server did not start');
     await sleep(300);
   }
-  const link = fs.readFileSync(path.join(scratch, 'data', 'launch.url'), 'utf8').trim();
+  return { child, port, base: `http://127.0.0.1:${port}`, env, dataDir };
+}
+
+let main: Awaited<ReturnType<typeof startServer>>;
+let cookie = '';
+const api = (p: string, init: RequestInit & { auth?: boolean } = {}) =>
+  fetch(`${main.base}${p}`, {
+    ...init,
+    headers: { ...(init.auth === false ? {} : { cookie }), origin: main.base, 'x-dashed': '1', ...(init.body ? { 'content-type': 'application/json' } : {}), ...(init.headers as object) },
+  });
+
+before(async () => {
+  main = await startServer('main');
+  const link = fs.readFileSync(path.join(main.dataDir, 'launch.url'), 'utf8').trim();
   const res = await fetch(link, { redirect: 'manual' });
-  const set = res.headers.get('set-cookie') ?? '';
-  const m = new RegExp(`${SESSION_COOKIE}=[^;]+`).exec(set);
+  const m = new RegExp(`${SESSION_COOKIE}=[^;]+`).exec(res.headers.get('set-cookie') ?? '');
   assert.ok(m, 'the launch link gives a session cookie');
   cookie = m[0];
 });
 
 after(() => {
-  server?.kill();
+  main?.child.kill();
   fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+test('a foreign program on a port is not taken for Dashed', async () => {
+  const fake = net.createServer((sock) => sock.end('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{"ok":true}'));
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  try {
+    assert.equal(await isOurs((fake.address() as net.AddressInfo).port, main.dataDir), false);
+    assert.equal(await isOurs(main.port, main.dataDir), true);
+  } finally {
+    fake.close();
+  }
 });
 
 test('GET /api/audit needs the session, and answers JSON, CSV and JSON lines with the right headers', async () => {
@@ -81,12 +128,12 @@ test('GET /api/audit needs the session, and answers JSON, CSV and JSON lines wit
 });
 
 test('restore refuses while Dashed is running, and changes nothing', () => {
-  const dataBefore = fs.readdirSync(path.join(scratch, 'data')).sort();
-  const r = spawnSync(process.execPath, [CLI, 'restore', path.join(scratch, 'no-such-backup')], { cwd: ROOT, env, encoding: 'utf8' });
+  const before = fs.readdirSync(main.dataDir).sort();
+  const r = spawnSync(process.execPath, [CLI, 'restore', path.join(scratch, 'no-such-backup')], { cwd: ROOT, env: main.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(`${r.stdout}${r.stderr}`, /Dashed is running\. Run npm stop first/);
-  assert.deepEqual(fs.readdirSync(path.join(scratch, 'data')).sort(), dataBefore);
-  assert.ok(!fs.readdirSync(scratch).some((n) => n.includes('before-restore')));
+  assert.deepEqual(fs.readdirSync(main.dataDir).sort(), before);
+  assert.ok(!fs.readdirSync(path.dirname(main.dataDir)).some((n) => n.includes('before-restore')));
 });
 
 /** A throwaway git checkout of the scripts, with a bare remote, so `update` can run for real without touching this repo. */
@@ -106,15 +153,14 @@ function checkout() {
   git(work, 'commit', '-m', 'one');
   git(work, 'remote', 'add', 'origin', remote);
   git(work, 'push', '-u', 'origin', 'main');
-  return { dir, work };
+  return { dir, work, cli: path.join(work, 'scripts', 'dashed.mjs') };
 }
-const updateEnv = () => ({ ...env, DASHED_PORT: '4797', DASHED_DATA_DIR: path.join(scratch, 'update-data') });
 
-test('update refuses to run over changes that are not committed, and changes nothing', () => {
+test('update refuses to run over changes that are not committed, and changes nothing', async () => {
   const c = checkout();
   try {
     fs.writeFileSync(path.join(c.work, 'my-notes.txt'), 'mine');
-    const r = spawnSync(process.execPath, [path.join(c.work, 'scripts', 'dashed.mjs'), 'update'], { cwd: c.work, env: updateEnv(), encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [c.cli, 'update'], { cwd: c.work, env: envFor(await freePort(), 'upd1'), encoding: 'utf8' });
     assert.equal(r.status, 1);
     assert.match(`${r.stdout}${r.stderr}`, /not committed, so it will not update over them/);
     assert.equal(fs.readFileSync(path.join(c.work, 'my-notes.txt'), 'utf8'), 'mine');
@@ -123,13 +169,33 @@ test('update refuses to run over changes that are not committed, and changes not
   }
 });
 
-test('update shows the real reason when npm ci does not finish', () => {
+test('update shows the real reason when npm ci does not finish', async () => {
   const c = checkout();
   try {
-    const r = spawnSync(process.execPath, [path.join(c.work, 'scripts', 'dashed.mjs'), 'update'], { cwd: c.work, env: updateEnv(), encoding: 'utf8', timeout: 120_000 });
+    const r = spawnSync(process.execPath, [c.cli, 'update'], { cwd: c.work, env: envFor(await freePort(), 'upd2'), encoding: 'utf8', timeout: 120_000 });
     assert.equal(r.status, 1);
     assert.match(`${r.stdout}${r.stderr}`, /npm ci did not finish/);
   } finally {
+    fs.rmSync(c.dir, { recursive: true, force: true });
+  }
+});
+
+test('M7: with Dashed running, the failure is printed before the restart is tried, and a failed restart does not hide it', async () => {
+  const running = await startServer('upd3');
+  const c = checkout();
+  try {
+    const r = spawnSync(process.execPath, [c.cli, 'update'], { cwd: c.work, env: running.env, encoding: 'utf8', timeout: 180_000 });
+    const out = `${r.stdout}${r.stderr}`;
+    assert.equal(r.status, 1, out);
+    const failureAt = out.indexOf('npm ci did not finish');
+    const restartAt = out.indexOf('Starting Dashed again');
+    assert.ok(failureAt >= 0, out);
+    assert.ok(restartAt > failureAt, 'the cause comes before the restart');
+    assert.ok((out.match(/npm ci did not finish/g) ?? []).length === 1, 'said once');
+  } finally {
+    running.child.kill();
+    // The update started a server of its own from the throwaway folder only if it could; make sure nothing is left on the port.
+    spawnSync(process.execPath, [CLI, 'stop'], { cwd: ROOT, env: running.env, encoding: 'utf8' });
     fs.rmSync(c.dir, { recursive: true, force: true });
   }
 });

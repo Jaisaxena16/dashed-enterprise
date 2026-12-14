@@ -40,6 +40,8 @@ test('I2: restore keeps the audit trail written since the backup and adds a data
     assert.equal(last.actor, 'you');
     assert.equal(last.ids.backup, made.name);
     assert.ok(String(last.ids.beforeRestore).includes('before-restore'));
+    assert.match(last.summary, /activity log was kept in place/i, 'says the live log is not in the before-restore folder');
+    assert.equal(fs.existsSync(path.join(out.movedTo as string, 'audit')), false, 'it moved, it was not copied');
     assert.ok(out.movedTo);
   } finally {
     fs.rmSync(s.root, { recursive: true, force: true });
