@@ -90,10 +90,30 @@ before(async () => {
   cookie = m[0];
 });
 
-after(() => {
-  main?.child.kill();
-  fs.rmSync(scratch, { recursive: true, force: true });
+after(async () => {
+  if (main && main.child.exitCode === null) {
+    const exited = new Promise((r) => main.child.once('exit', r));
+    main.child.kill();
+    await Promise.race([exited, sleep(10_000)]);
+  }
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+
+/** spawn and collect output without blocking the event loop, so child processes this test started can be reaped. */
+function runAsync(cmd: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }, timeoutMs: number): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (d: string) => (stdout += d));
+    child.stderr.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
+  });
+}
 
 test('a foreign program on a port is not taken for Dashed', async () => {
   const fake = net.createServer((sock) => sock.end('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{"ok":true}'));
@@ -184,7 +204,9 @@ test('M7: with Dashed running, the failure is printed before the restart is trie
   const running = await startServer('upd3');
   const c = checkout();
   try {
-    const r = spawnSync(process.execPath, [c.cli, 'update'], { cwd: c.work, env: running.env, encoding: 'utf8', timeout: 180_000 });
+    // Run the update asynchronously: a spawnSync here blocks this process, so the server child it started could not be
+    // reaped once the update stops it, and on Mac and Linux the unreaped (zombie) process would still answer kill(pid, 0).
+    const r = await runAsync(process.execPath, [c.cli, 'update'], { cwd: c.work, env: running.env }, 180_000);
     const out = `${r.stdout}${r.stderr}`;
     assert.equal(r.status, 1, out);
     const failureAt = out.indexOf('npm ci did not finish');
