@@ -1,6 +1,6 @@
 {
   "name": "dashed",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "A local command centre for your Claude Code agents.",
   "type": "module",
@@ -14,6 +14,9 @@
     "start": "node scripts/dashed.mjs start",
     "stop": "node scripts/dashed.mjs stop",
     "status": "node scripts/dashed.mjs status",
+    "backup": "node scripts/dashed.mjs backup",
+    "restore": "node scripts/dashed.mjs restore",
+    "update": "node scripts/dashed.mjs update",
     "uninstall": "node scripts/dashed.mjs uninstall",
     "serve": "tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.web.json",
