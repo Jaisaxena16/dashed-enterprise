@@ -63,8 +63,13 @@ export class Router {
       let ok = true;
       for (let i = 0; i < parts.length; i++) {
         const want = r.parts[i];
-        if (want.startsWith(':')) params[want.slice(1)] = decodeURIComponent(parts[i]);
-        else if (want !== parts[i]) {
+        if (want.startsWith(':')) {
+          try {
+            params[want.slice(1)] = decodeURIComponent(parts[i]);
+          } catch {
+            throw new HttpError(400, 'That address is not valid.');
+          }
+        } else if (want !== parts[i]) {
           ok = false;
           break;
         }
@@ -92,6 +97,8 @@ export interface AppOptions {
    * loopback address only, answers 202 and then calls onStop. Anything else answers 404 with no body. Without it the route does not exist.
    */
   stop?: { token: string; onStop: () => void };
+  /** Extra fields for /api/health (version, uptime, whether the data folder can be written). */
+  health?: () => Record<string, unknown>;
   /** Called for /api/events (SSE) after auth. */
   onEvents: (req: IncomingMessage, res: ServerResponse) => void;
   /** Development: Vite middleware. */
@@ -132,7 +139,13 @@ function cookies(req: IncomingMessage): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of String(req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    // A cookie from another local app can hold a bad escape. It is skipped, never allowed to break every request.
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      /* skip this cookie */
+    }
   }
   return out;
 }
@@ -187,11 +200,15 @@ async function readBody(req: IncomingMessage, max = MAX_BODY): Promise<any> {
   }
   if (!chunks.length) return {};
   const text = Buffer.concat(chunks).toString('utf8');
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     throw new HttpError(400, 'Body must be JSON');
   }
+  // Every handler reads fields from the body, so null, a list, a number or text is refused here, once.
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new HttpError(400, 'Send a JSON object.');
+  return parsed;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -256,8 +273,14 @@ export function createApp(opts: AppOptions): http.Server {
     // must arrive in full within a minute.
     const isUpload = req.method === 'POST' && (req.url ?? '').split('?')[0] === routePath(ROUTES.uploadsCreate);
     if (isUpload) {
-      req.socket.setTimeout(UPLOAD_IDLE_MS, () => req.destroy());
-      res.on('close', () => req.socket.setTimeout(0));
+      // One named listener per upload, removed when it ends, so a long keep-alive connection never piles them up.
+      const onIdle = () => req.destroy();
+      req.socket.setTimeout(UPLOAD_IDLE_MS);
+      req.socket.on('timeout', onIdle);
+      res.on('close', () => {
+        req.socket.off('timeout', onIdle);
+        req.socket.setTimeout(0);
+      });
     } else {
       const t = setTimeout(() => {
         if (!req.complete) req.destroy();
@@ -347,7 +370,13 @@ async function handleApi(
     // Is Dashed answering? Used by npm start to tell "already running" from "not running". The id is a one-way hash of
     // the stop token, so the command line can check that this really is Dashed before it opens the launch link here.
     if (url.pathname === '/api/health' && method === 'GET') {
-      sendJson(res, 200, opts.stop ? { ok: true, id: healthId(opts.stop.token) } : { ok: true });
+      let extra: Record<string, unknown> = {};
+      try {
+        extra = opts.health?.() ?? {};
+      } catch {
+        /* health must always answer */
+      }
+      sendJson(res, 200, { ok: true, ...(opts.stop ? { id: healthId(opts.stop.token) } : {}), ...extra });
       return;
     }
     // A new device asking to sign in: no cookie yet, every other check still applies (the host check ran first).
