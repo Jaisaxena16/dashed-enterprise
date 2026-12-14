@@ -43,6 +43,17 @@ export function appDataDir(
   if (own && (platform === 'win32' ? path.win32 : path.posix).isAbsolute(own)) return own;
   return dataDirFor(appDataBase(platform, env, home), port, platform);
 }
+/** A relative DASHED_DATA_DIR means a folder under the current folder, never "ignore it and use the default". */
+export function absoluteDataDirEnv(value: string | undefined, cwd: string = process.cwd(), platform: NodeJS.Platform = process.platform): string | undefined {
+  const own = value?.trim();
+  if (!own) return undefined;
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  return p.isAbsolute(own) ? own : p.resolve(cwd, own);
+}
+{
+  const resolved = absoluteDataDirEnv(process.env.DASHED_DATA_DIR);
+  if (resolved) process.env.DASHED_DATA_DIR = resolved;
+}
 /** The folder that holds Dashed's data folder on this OS (and the sibling folders of other apps that keep data there). */
 export const APP_DATA_BASE = appDataBase();
 /** Runtime data: outside the repo, because run logs hold whatever agents read. */

@@ -90,6 +90,8 @@ interface Paths {
   workFolders: () => string[];
   localAppData: string;
   dataDir: string;
+  /** False when CLAUDE_CONFIG_DIR is set: discovery then stays inside that folder and ignores the desktop app's copies. */
+  desktopFallback: boolean;
 }
 
 interface PluginRoot {
@@ -582,8 +584,9 @@ function discoverPluginRoots(p: Paths, probe: ProbeResult | null): { base: Plugi
     }
   }
 
-  // 5. Fallback when nothing is synced yet: the desktop app's own plugin copies under AppData.
-  if (!buckets.length) {
+  // 5. Fallback when nothing is synced yet: the desktop app's own plugin copies under AppData. Not read when
+  // CLAUDE_CONFIG_DIR points Claude Code at its own folder: those copies belong to a different setup.
+  if (!buckets.length && p.desktopFallback) {
     for (const app of listDir(path.join(p.localAppData, 'Claude-Data'))) {
       if (!app.startsWith('claude_')) continue;
       const appDir = path.join(p.localAppData, 'Claude-Data', app);
@@ -1168,6 +1171,7 @@ class Catalogue implements SkillCatalogue {
       workFolders: opts.workFolders ?? (() => []),
       localAppData: opts.localAppData ?? APP_DATA_BASE,
       dataDir: opts.dataDir ?? DATA_DIR,
+      desktopFallback: !this.env.CLAUDE_CONFIG_DIR?.trim(),
     };
   }
 

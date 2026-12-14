@@ -36,10 +36,28 @@ export function sweepLogs(dir: string = LOGS_DIR, now: Date = new Date(), keepDa
   return removed;
 }
 
-export function createLogger(): Logger {
-  ensureDir(LOGS_DIR);
-  sweepLogs();
-  setInterval(() => sweepLogs(), 86_400_000).unref();
+/** One day's log file stops growing here (20 MB), so a noisy day cannot fill the disk. */
+export const LOG_DAY_MAX_BYTES = 20 * 1024 * 1024;
+
+export interface LoggerOptions {
+  /** Where the daily files go. */
+  dir?: string;
+  /**
+   * Also print to the console. A detached Dashed (npm start) has its console sent to logs/server.log, so printing there as well
+   * wrote every line twice; by default it prints only when a person is watching a terminal.
+   */
+  console?: boolean;
+  maxDayBytes?: number;
+}
+
+export function createLogger(opts: LoggerOptions = {}): Logger {
+  const dir = opts.dir ?? LOGS_DIR;
+  const toConsole = opts.console ?? (Boolean(process.stdout.isTTY) || process.env.DASHED_LOG_CONSOLE === '1');
+  const maxDayBytes = opts.maxDayBytes ?? LOG_DAY_MAX_BYTES;
+  ensureDir(dir);
+  sweepLogs(dir);
+  setInterval(() => sweepLogs(dir), 86_400_000).unref();
+  const sizes = new Map<string, number>();
   const line = (level: string, msg: string, extra?: unknown) => {
     const time = new Date().toISOString();
     let text = `${time} ${level.padEnd(5)} ${msg}`;
@@ -48,10 +66,17 @@ export function createLogger(): Logger {
       text += ` | ${e}`;
     }
     text = redact(text);
-    const out = level === 'ERROR' ? console.error : level === 'WARN' ? console.warn : console.log;
-    out(text);
+    if (toConsole) {
+      const out = level === 'ERROR' ? console.error : level === 'WARN' ? console.warn : console.log;
+      out(text);
+    }
     try {
-      fs.appendFileSync(path.join(LOGS_DIR, `dashed-${time.slice(0, 10)}.log`), `${text}\n`);
+      const file = path.join(dir, `dashed-${time.slice(0, 10)}.log`);
+      const used = sizes.get(file) ?? (fs.existsSync(file) ? fs.statSync(file).size : 0);
+      if (used > maxDayBytes) return;
+      const out = used + text.length > maxDayBytes ? `${time} WARN  This day's log reached its size limit, so later lines are not kept.` : text;
+      fs.appendFileSync(file, `${out}\n`);
+      sizes.set(file, used + out.length + 1);
     } catch {
       /* logging must never crash the server */
     }

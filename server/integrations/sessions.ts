@@ -265,6 +265,31 @@ async function eachLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+/** How many settings.json.dashed-backup-* copies stay beside Claude Code's settings.json. */
+export const SETTINGS_BACKUPS_KEPT = 5;
+
+/** Removes the oldest backups Dashed made of settings.json, keeping the newest few. Returns the names removed. */
+export async function pruneSettingsBackups(settingsFile: string, keep: number = SETTINGS_BACKUPS_KEPT): Promise<string[]> {
+  const dir = path.dirname(settingsFile);
+  const prefix = `${path.basename(settingsFile)}.dashed-backup-`;
+  let names: string[] = [];
+  try {
+    names = (await fs.promises.readdir(dir)).filter((n) => n.startsWith(prefix)).sort();
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
+    try {
+      await fs.promises.rm(path.join(dir, name), { force: true });
+      removed.push(name);
+    } catch {
+      /* stays until next time */
+    }
+  }
+  return removed;
+}
+
 export function createSessionsWith(deps: SessionsDeps, opts: SessionsOptions = {}): Sessions {
   const projectsDir = opts.projectsDir ?? path.join(CLAUDE_DIR, 'projects');
   const settingsFile = opts.settingsFile ?? path.join(CLAUDE_DIR, 'settings.json');
@@ -566,6 +591,7 @@ export function createSessionsWith(deps: SessionsDeps, opts: SessionsOptions = {
       try {
         // 0600: the backup holds the same settings (and any tokens in them) as the original.
         await fs.promises.writeFile(file, buf, { flag: 'wx', mode: 0o600 });
+        await pruneSettingsBackups(settingsFile);
         return;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {

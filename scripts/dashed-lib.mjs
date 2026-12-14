@@ -53,7 +53,7 @@ export const NODE_MIN = '24.0';
 
 // ---------------------------------------------------------------- arguments
 
-export const COMMANDS = ['setup', 'start', 'stop', 'uninstall', 'status', 'help'];
+export const COMMANDS = ['setup', 'start', 'stop', 'uninstall', 'status', 'help', 'version', 'backup', 'restore', 'update'];
 
 /** Flags that take no value, and the name each one sets. */
 const SWITCHES = {
@@ -84,6 +84,16 @@ export function parseArgs(argv) {
       command ??= 'help';
       continue;
     }
+    if (arg === '--version' || arg === '-v') {
+      command ??= 'version';
+      continue;
+    }
+    if (arg === '--out' || arg.startsWith('--out=')) {
+      const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
+      if (value === undefined || value === '') errors.push('--out needs a folder, for example --out "D:\\dashed-backups".');
+      else flags.out = String(value);
+      continue;
+    }
     if (arg === '--folders' || arg.startsWith('--folders=')) {
       const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : argv[++i];
       if (value === undefined) errors.push('--folders needs a list of folders, for example --folders "C:\\work,C:\\notes".');
@@ -105,6 +115,7 @@ export function parseArgs(argv) {
       continue;
     }
     if (command === undefined) command = arg;
+    else if (command === 'restore' && flags.folder === undefined) flags.folder = arg;
     else errors.push(`Unexpected extra word "${arg}".`);
   }
   command ??= 'help';
@@ -117,8 +128,12 @@ export const HELP = `Dashed
   npm run setup       Check your computer, build Dashed, add shortcuts and start it
   npm start           Start Dashed (hidden) and open it
   npm stop            Stop Dashed
-  npm run status      Say whether Dashed is running
+  npm run status      Say whether Dashed is running, its version, port, data folder, uptime and process id
+  npm run backup      Copy your data into a timestamped folder (add: -- --out "D:\\backups" to choose where)
+  npm run restore -- "<backup folder>"   Put a backup back (Dashed must be stopped; the current data is kept aside)
+  npm run update      Update Dashed from git, rebuild it and restart it if it was running
   npm run uninstall   Remove the shortcuts, the login item and the session hook
+  node scripts/dashed.mjs --version   Print the version
 
 Options (add them after --, for example: npm run setup -- --yes)
   --yes               Take every default and ask nothing
@@ -129,6 +144,7 @@ Options (add them after --, for example: npm run setup -- --yes)
   --startup | --no-startup     setup: answer the start-when-I-sign-in question
   --folders "a,b"     setup: the folders your agents may work in (full paths, comma-separated)
   --delete-data       uninstall: also delete Dashed's data folder (you must type delete)
+  --out "folder"      backup: the folder the timestamped backup is made in (default: the backups folder in your data folder)
 `;
 
 // ---------------------------------------------------------------- versions
@@ -383,13 +399,15 @@ export function rotateLog(file, fsApi, maxBytes = 5 * 1024 * 1024) {
   }
 }
 
-const JSON_STORES = ['agents', 'brief', 'catalogue-cache', 'claude', 'claude-limits', 'claude-usage', 'grants', 'keep-sessions', 'limits', 'needs', 'pid-starts', 'pids', 'requests', 'runs', 'settings', 'usage', 'worktree-meta'];
+const JSON_STORES = ['agents', 'brief', 'catalogue-cache', 'chainRuns', 'claude', 'claude-limits', 'claude-usage', 'dispatch-chains', 'dispatch-jobs', 'grants', 'keep-sessions', 'limits', 'needs', 'notices', 'orchestrator', 'pid-starts', 'pids', 'requests', 'runs', 'settings', 'tasks-local', 'usage', 'worktree-meta'];
 /** Every file and folder Dashed writes in its data folder, by name. */
 export const DATA_ENTRIES = [
   ...JSON_STORES.flatMap((n) => [`${n}.json`, `${n}.json.bak`]),
   'env', 'hook.token', 'launch.url', 'session.token', 'stop.token', 'pid', 'port', 'request-desk.issued', 'request-desk.slug',
-  'logs', 'no-git-hooks', 'outputs', 'runs', 'scratch', 'uploads', 'worktrees',
+  'audit', 'backups', 'logs', 'no-git-hooks', 'outputs', 'runs', 'scratch', 'uploads', 'worktrees',
 ];
+/** Files that hold a secret or only mean something to a running Dashed. Uninstall removes them even when the data is kept. */
+export const LEFTOVER_FILES = ['launch.url', 'session.token', 'hook.token', 'stop.token', 'pid', 'port'];
 
 /** A path in one comparable form: resolved, no trailing separator, lower case where the OS ignores case. */
 export function normalizePath(p, platform = process.platform) {
@@ -424,7 +442,58 @@ export function deletionPlan(dir, { home, repo, platform = process.platform, lis
   const mod = platform === 'win32' ? path.win32 : path.posix;
   if (/^dashed-app(-\d+)?$/.test(mod.basename(mod.resolve(dir)))) return { ok: true, whole: true, names: [] };
   const have = new Set(list());
-  return { ok: true, whole: false, names: DATA_ENTRIES.filter((n) => have.has(n)) };
+  // A damaged data file that Dashed set aside (tasks-local.json.corrupt-<time>) is Dashed's too.
+  const kept = [...have].filter((n) => /^[a-z0-9-]+\.json(\.bak)?\.corrupt-/i.test(n) && JSON_STORES.includes(n.split('.json')[0]));
+  return { ok: true, whole: false, names: [...DATA_ENTRIES.filter((n) => have.has(n)), ...kept] };
+}
+
+/** DASHED_DATA_DIR given as a relative path means a folder under the folder the command was run from, never "ignore it". */
+export function absoluteDataDirEnv(value, cwd = process.cwd(), platform = process.platform) {
+  const own = String(value ?? '').trim();
+  if (!own) return undefined;
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  return p.isAbsolute(own) ? own : p.resolve(cwd, own);
+}
+
+/**
+ * A plain sentence when Dashed cannot use this folder as its data folder (it is a file, is read-only, or cannot be made),
+ * otherwise undefined. Makes the folder and writes then removes a small probe file; `fsApi` is injected for tests.
+ */
+export function dataFolderProblem(dir, fsApi) {
+  const why = (err) => {
+    const code = err?.code;
+    if (code === 'ENOTDIR' || code === 'EEXIST') return 'a file, not a folder, is in the way';
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS') return 'it is read-only or Dashed is not allowed to write there';
+    if (code === 'ENOENT') return 'its parent folder does not exist or cannot be made';
+    return String(err?.message ?? err).replace(/^[A-Z]+: /, '').slice(0, 120);
+  };
+  try {
+    fsApi.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.write-test-${process.pid}`);
+    fsApi.writeFileSync(probe, 'ok');
+    fsApi.rmSync(probe, { force: true });
+    return undefined;
+  } catch (err) {
+    return `Dashed cannot use ${dir} as its data folder: ${why(err)}. Set DASHED_DATA_DIR to a folder you can write to, or fix that folder, then try again.`;
+  }
+}
+
+/** "3 hours 12 minutes" for a number of seconds. */
+export function uptimeText(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const unit = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (d) return `${unit(d, 'day')} ${unit(h, 'hour')}`;
+  if (h) return `${unit(h, 'hour')} ${unit(m, 'minute')}`;
+  if (m) return unit(m, 'minute');
+  return unit(s, 'second');
+}
+
+/** True when `git status --porcelain` output shows changes to tracked or new files. */
+export function treeIsDirty(porcelain) {
+  return String(porcelain ?? '').split(/\r?\n/).some((l) => l.trim() !== '');
 }
 
 // ---------------------------------------------------------------- opening a link and running npm

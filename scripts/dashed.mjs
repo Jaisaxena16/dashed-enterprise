@@ -9,6 +9,11 @@ import readline from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   HELP,
+  LEFTOVER_FILES,
+  absoluteDataDirEnv,
+  dataFolderProblem,
+  treeIsDirty,
+  uptimeText,
   LAUNCH_AGENT_LABEL,
   NODE_MIN,
   carriedEnv,
@@ -47,10 +52,20 @@ const HOME = os.homedir();
   const early = parseArgs(process.argv.slice(2)).flags;
   if (early.port) process.env.DASHED_PORT = early.port;
   if (early.dataDir) process.env.DASHED_DATA_DIR = early.dataDir;
+  // A relative folder means a folder under where the command was run, the same as the server reads it.
+  const own = absoluteDataDirEnv(process.env.DASHED_DATA_DIR);
+  if (own) process.env.DASHED_DATA_DIR = own;
 }
 const PORT = resolvePort(process.env);
 const DATA_DIR = resolveDataDir(process.env, PLATFORM, HOME, PORT);
 const LOGS_DIR = path.join(DATA_DIR, 'logs');
+const VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+})();
 const START_WAIT_MS = 30_000;
 const STOP_WAIT_MS = 10_000;
 
@@ -96,12 +111,18 @@ function runningPort() {
 }
 
 async function healthy(port) {
+  return (await healthInfo(port)) !== undefined;
+}
+
+/** What /api/health answers (ok, id, version, uptimeSec, writable), or undefined when nothing that answers like Dashed is there. */
+async function healthInfo(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return false;
-    return (await res.json())?.ok === true;
+    if (!res.ok) return undefined;
+    const body = await res.json();
+    return body?.ok === true ? body : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -163,6 +184,8 @@ async function ts(rel) {
 }
 
 function ensureDataDirs() {
+  const problem = dataFolderProblem(DATA_DIR, fs);
+  if (problem) stopWith(problem);
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   if (PLATFORM !== 'win32') fs.chmodSync(DATA_DIR, 0o700);
   fs.mkdirSync(LOGS_DIR, { recursive: true });
@@ -304,7 +327,9 @@ async function start(flags) {
   child.on('error', (err) => (early = `Dashed could not start: ${err.message}`));
   // Exit code 0 means the port was already taken by a running Dashed: carry on to the health check instead of failing.
   child.on('exit', (code) => {
-    if (code !== 0) early = `Dashed stopped while starting (exit code ${code}). The log is ${path.join(LOGS_DIR, 'server.log')}.`;
+    // Exit code 3 is the server saying another program, not Dashed, already holds the port.
+    if (code === 3) early = `Port ${PORT} is used by another program. Set DASHED_PORT to another port.`;
+    else if (code !== 0) early = `Dashed stopped while starting (exit code ${code}). The reason is in the newest dashed-*.log file in ${LOGS_DIR}.`;
   });
   child.unref();
   fs.closeSync(log);
@@ -314,7 +339,7 @@ async function start(flags) {
     if (await healthy(runningPort())) break;
     await sleep(300);
   }
-  if (!(await healthy(runningPort()))) stopWith(`Dashed did not answer within ${START_WAIT_MS / 1000} seconds. The log is ${path.join(LOGS_DIR, 'server.log')}.`);
+  if (!(await healthy(runningPort()))) stopWith(`Dashed did not answer within ${START_WAIT_MS / 1000} seconds. The reason is in the newest dashed-*.log file in ${LOGS_DIR}.`);
   say('Dashed is running.');
   if (!flags.noOpen) await openDashed(runningPort());
 }
@@ -403,8 +428,78 @@ async function stop() {
 }
 
 async function status() {
-  const running = await healthy(runningPort());
-  say(running ? `Dashed is running on port ${runningPort()}.` : 'Dashed is stopped.');
+  const port = runningPort();
+  const info = await healthInfo(port);
+  say(info ? `Dashed is running on port ${port}.` : 'Dashed is stopped.');
+  say(`Version: ${info?.version ?? VERSION}`);
+  say(`Port: ${port}`);
+  say(`Data folder: ${DATA_DIR}`);
+  if (info) {
+    if (Number.isFinite(info.uptimeSec)) say(`Uptime: ${uptimeText(info.uptimeSec)}`);
+    const pid = readPid();
+    if (pid) say(`Process id: ${pid}`);
+    if (info.writable === false) say('Warning: Dashed could not save its last change to the data folder. Check free space and permissions.');
+  }
+}
+
+// ---------------------------------------------------------------- version, backup, restore, update
+
+async function backup(flags) {
+  if (!fs.existsSync(DATA_DIR)) stopWith(`There is no data folder yet (${DATA_DIR}), so there is nothing to back up.`);
+  const { createBackup, pruneBackups, BACKUPS_DIRNAME } = await ts('server/backup.ts');
+  const parent = flags.out ? path.resolve(flags.out) : path.join(DATA_DIR, BACKUPS_DIRNAME);
+  const made = await createBackup(DATA_DIR, parent, { version: VERSION });
+  if (!flags.out) pruneBackups(parent);
+  say(`Backup made: ${made.dir}`);
+  say(`${made.manifest.files.length} files, ${(made.bytes / 1024 / 1024).toFixed(1)} MB. Sign-in tokens, logs and the request form's secret link are not in it.`);
+  if (await healthy(runningPort())) say('Dashed is running, so changes from the last few seconds may not be in this copy.');
+}
+
+async function restore(flags) {
+  if (!flags.folder) stopWith('Say which backup to restore, for example: npm run restore -- "D:\\backups\\dashed-backup-2026-12-14T01-02-03-000Z"');
+  const folder = path.resolve(flags.folder);
+  if (await healthy(runningPort())) stopWith('Dashed is running. Run npm stop first, then restore, so nothing is written while the data is swapped.');
+  const pid = readPid();
+  if (pid && pidAlive(pid) && looksLikeNode(pid)) stopWith(`Dashed seems to be running (process ${pid}). Run npm stop first, then restore.`);
+  const { restoreBackup, verifyBackup } = await ts('server/backup.ts');
+  const checked = await verifyBackup(folder);
+  if (!checked.ok) stopWith(`${checked.problems.join('\n')}\nNothing was changed.`);
+  const done = await restoreBackup(DATA_DIR, folder);
+  say(`Restored ${done.files} files from ${folder}.`);
+  if (done.movedTo) say(`Your previous data was kept in ${done.movedTo}. Delete that folder yourself when you no longer need it.`);
+  say('Start Dashed with npm start. Your browser opens it with a new sign-in link.');
+}
+
+async function update(flags) {
+  const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true });
+  const inside = git(['rev-parse', '--is-inside-work-tree']);
+  if (inside.status !== 0 || inside.stdout.trim() !== 'true') stopWith('This copy of Dashed is not a git checkout, so it cannot update itself. Download the newest version instead.');
+  const dirty = git(['status', '--porcelain']);
+  if (dirty.status !== 0) stopWith('git could not read the state of Dashed\'s own folder. Nothing was changed.');
+  if (treeIsDirty(dirty.stdout)) stopWith('There are changes in Dashed\'s own folder that are not committed, so it will not update over them. Commit or discard them, then run npm run update again. Nothing was changed.');
+  const wasRunning = await healthy(runningPort());
+  const before = VERSION;
+  if (wasRunning) {
+    say('Stopping Dashed for the update...');
+    await stop();
+  }
+  let failure;
+  const pull = spawnSync('git', ['pull', '--ff-only'], { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  if (pull.status !== 0) failure = 'git could not bring in the new version without a merge, so nothing was updated. Check your connection and that you have not changed the main branch, then try again.';
+  else if (!runNpm(['ci'])) failure = 'npm ci did not finish. Fix the message above, then run npm run update again.';
+  else if (!runNpm(['run', 'build'])) failure = 'The build did not finish. Fix the message above, then run npm run update again.';
+  if (wasRunning) {
+    say('Starting Dashed again...');
+    await start({ ...flags, noOpen: true });
+  }
+  if (failure) stopWith(failure);
+  let after = before;
+  try {
+    after = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? before;
+  } catch {
+    /* keep the old text */
+  }
+  say(after === before ? `Dashed is up to date (version ${after}).` : `Updated Dashed from ${before} to ${after}.`);
 }
 
 // ---------------------------------------------------------------- the hook, through the server's own installer
@@ -569,6 +664,8 @@ async function uninstall(flags) {
   try {
     // Stop first: a running Dashed would put its files back.
     await stop();
+    // The launch link, the sign-in key and the hook token are secrets that mean nothing once Dashed is removed. The data stays.
+    if (fs.existsSync(DATA_DIR)) for (const name of LEFTOVER_FILES) fs.rmSync(dataFile(name), { force: true });
     const dirs = targetDirs();
     const { shortcut, loginItem } = shortcutPaths(PLATFORM, dirs);
     for (const [file, what] of [
@@ -633,6 +730,10 @@ async function main() {
     return;
   }
   if (command === 'help') return say(HELP);
+  if (command === 'version') return say(`Dashed ${VERSION}`);
+  if (command === 'backup') return backup(flags);
+  if (command === 'restore') return restore(flags);
+  if (command === 'update') return update(flags);
   if (command === 'setup') return setup(flags);
   if (command === 'start') return start(flags);
   if (command === 'stop') {
