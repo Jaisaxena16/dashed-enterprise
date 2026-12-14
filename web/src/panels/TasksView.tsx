@@ -63,6 +63,7 @@ import { setDragPin, useWindowedList } from '../ui/useWindow.ts';
 import { taskAssignUndo, taskMoveUndo } from '../ui/insight.ts';
 import { useTaskSelection } from './taskSelect.ts';
 import { Badge, LeadStat, PageHero } from './vwKit.tsx';
+import { ResultMark } from './ResultBlock.tsx';
 import { Select } from '../ui/Select.tsx';
 import { BoardSkeleton } from '../ui/ViewFallback.tsx';
 import { fileCountLabel } from '../ui/attachLogic.ts';
@@ -1162,6 +1163,7 @@ const TaskCard = memo(function TaskCard({ task, agents, intro, index, setSize, f
         </div>
         {typeof task.progress === 'number' ? <Progress value={task.progress} /> : null}
         {task.update ? <ChiefUpdate update={task.update} /> : null}
+        <ResultMark task={task} />
         <div className="vw-task__foot">
           <AssignControl task={task} agent={agent} agents={agents} pulse={pulse} />
           <span className="vw-spacer" />

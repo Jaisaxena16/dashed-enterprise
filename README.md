@@ -58,6 +58,12 @@ Dashed keeps a copy of your data in a second file for every store, and if a file
 
 Tasks live in Dashed, on your computer. You can add, edit, group and hand out tasks with no other account.
 
+When an agent finishes a task you started, the answer comes back to the task as a Result: a short summary, the files it wrote and when it finished. The task moves to a status you have called review (a "Waiting" status with the word review in its name), or stays where it is and says "Ready for review". Open the task to Accept it, which moves it to your first finished status, or Send back with a note, which carries on the same agent session with your note. A failed run shows its error with Try again, and a run you started from the command bar has Save as task in its drawer.
+
+## Schedules
+
+Agents, then Schedules, lists the work that starts by itself: the Morning briefing and any schedule you add. Each one has a name, an agent, the words it is given, the days and the time, and an optional spend limit. Nothing runs while Autopilot is off, nothing starts the moment you switch a schedule on, and a time missed while Dashed was closed catches up only if it is under six hours old. Home shows the next few under Coming up.
+
 Notion is optional. If you set `NOTION_TOKEN` and choose a data source in Settings, Dashed reads your tasks from Notion and writes the changes you make back. Without it, nothing is ever requested from Notion.
 
 ## Requests

@@ -15,6 +15,7 @@ import { announce, focusKey, useNotionLinked, useTaskLists } from '../taskLists.
 import { revealRow } from '../ui/useWindow.ts';
 import { AgentMark, Button, IconButton, Modal, cx } from '../ui/kit.tsx';
 import { Select, Suggest } from '../ui/Select.tsx';
+import { ResultBlock } from './ResultBlock.tsx';
 import { AttachButton, AttachChips, AttachDrop, useAttach } from '../ui/Attach.tsx';
 import { BUSY_TITLE, chipsFromIds, taskFilesPatch, type LoadState } from '../ui/attachLogic.ts';
 import { FocusScope } from './SkillPicker.tsx';
@@ -336,6 +337,7 @@ export function TaskFormHost() {
               }}
             >
               <div className="vw-mbody">
+                {editing?.result ? <ResultBlock task={editing} /> : null}
                 <Row id={`${uid}-title`} label="Title" error={shown('title')}>
                   <input
                     id={`${uid}-title`}

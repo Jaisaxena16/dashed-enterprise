@@ -44,6 +44,7 @@ import type {
   Settings,
   SkillInfo,
   Task,
+  TaskResult,
   TaskStatus,
   TaskUpdate,
   VsFolder,
@@ -383,6 +384,8 @@ export interface Tasks {
   addComment(id: string, text: string): Promise<Task>;
   applyStatuses(items: { taskId: string; to: TaskStatus }[]): Promise<{ ok: number; failed: string[] }>;
   linkRun(taskId: string, runId: string): Promise<void>;
+  /** What the last run for a task came back with (server/results.ts). undefined clears it. */
+  setResult(id: string, result: TaskResult | undefined): Promise<Task>;
   /** Start polling (every 2 minutes) and do a first refresh. */
   start(): void;
   stop(): void;

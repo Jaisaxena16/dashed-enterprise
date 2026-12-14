@@ -12,6 +12,7 @@ import {
   FileText,
   FolderOpen,
   Hand,
+  ListPlus,
   Info,
   MessageSquareText,
   PauseCircle,
@@ -24,7 +25,7 @@ import {
 import { ROUTES, type RunFollowUpRequest } from '../../../shared/api.ts';
 import { installedLabel, loadLabel, runLoad } from '../../../shared/routing.ts';
 import type { FigureState } from '../../../shared/figure.ts';
-import type { AgentDef, NeedItem, Run, RunAttachment, RunStatus, RunStep, StepKind } from '../../../shared/types.ts';
+import type { AgentDef, NeedItem, Run, RunAttachment, RunStatus, RunStep, StepKind, Task } from '../../../shared/types.ts';
 import { AgentAvatar, Button, DiffView, Drawer, NumberTicker, Pill, SPRING, Thinking, cx, fmtCost, fmtDuration, shortPath } from '../ui/kit.tsx';
 import { Markdown } from '../ui/Markdown.tsx';
 import { AttachButton, AttachChips, AttachDrop, ICONS, useAttach } from '../ui/Attach.tsx';
@@ -211,6 +212,22 @@ function RunToolbar({ run }: { run: Run }) {
   const live = isLive(run);
   const keep = isKeepSession(run);
   const canPause = keep && (run.status === 'working' || run.status === 'starting');
+  // A finished run that no task owns (started from the command bar) can become a task with its result attached.
+  const [saving, setSaving] = useState(false);
+  const owned = useDashed((st) => st.tasks.some((t) => t.runIds?.includes(run.id) || t.result?.runId === run.id));
+  const saveable = !run.taskId && !owned && (run.status === 'done' || run.status === 'failed' || (run.status === 'idle' && !!run.goalDoneAt));
+  const saveAsTask = async () => {
+    setSaving(true);
+    try {
+      const task = await api.post<Task>(path(ROUTES.runSaveAsTask, { id: run.id }));
+      useDashed.getState().apply({ t: 'task', task });
+      useDashed.getState().toast('success', 'Saved as a task, with the result attached.');
+    } catch (err) {
+      useDashed.getState().toast('error', errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
   // A pause or an end is over when the status moves on (or the session closes).
   useEffect(() => {
     setWorking(null);
@@ -238,6 +255,11 @@ function RunToolbar({ run }: { run: Run }) {
       {live && !confirming ? (
         <Button variant="danger" icon={Square} loading={working === 'end'} onClick={() => (keep ? setConfirming(true) : void end())}>
           {keep ? 'End session' : 'Stop'}
+        </Button>
+      ) : null}
+      {saveable ? (
+        <Button icon={ListPlus} loading={saving} onClick={() => void saveAsTask()}>
+          Save as task
         </Button>
       ) : null}
       {run.folder ? (

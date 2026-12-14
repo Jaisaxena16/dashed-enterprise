@@ -261,6 +261,7 @@ function harness(opts: { script: (call: Call, index: number) => Spec; agents?: A
     addComment: async () => notUsed(),
     applyStatuses: async () => ({ ok: 0, failed: [] }),
     linkRun: async () => {},
+    setResult: async () => notUsed(),
     start: () => {},
     stop: () => {},
   };

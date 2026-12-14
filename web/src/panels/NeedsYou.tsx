@@ -219,6 +219,8 @@ export function NeedActions({ need }: { need: NeedItem }) {
           </Button>
         </div>
       );
+    case 'review':
+      return <ReviewBox need={need} />;
     case 'session':
       return (
         <div className="need-actions">
@@ -280,6 +282,51 @@ export function NeedActions({ need }: { need: NeedItem }) {
     default:
       return null;
   }
+}
+
+/** A result to review: Accept, or Send back with a note (the note is required, so the agent knows what to change). */
+function ReviewBox({ need }: { need: NeedItem }) {
+  const busy = useBusy((s) => s.busy[need.id]);
+  const [backing, setBacking] = useState(false);
+  const [text, setText] = useState('');
+  const id = useId();
+  if (backing) {
+    return (
+      <form
+        className="need-reply"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim() && !busy) void sendDecision(need, 'deny', text.trim());
+        }}
+      >
+        <label className="fx-sr" htmlFor={id}>
+          What should the agent change?
+        </label>
+        <textarea id={id} className="textarea need-reply__box" rows={2} maxLength={2000} autoFocus value={text} placeholder="What should the agent change?" onChange={(e) => setText(e.target.value)} />
+        <div className="need-actions">
+          <Button variant="primary" type="submit" loading={busy === 'deny'} disabled={!text.trim() || (!!busy && busy !== 'deny')}>
+            Send back with note
+          </Button>
+          <Button variant="ghost" type="button" disabled={!!busy} onClick={() => setBacking(false)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="need-actions">
+      <Button variant="primary" loading={busy === 'allow'} disabled={!!busy && busy !== 'allow'} onClick={() => void sendDecision(need, 'allow')}>
+        Accept
+      </Button>
+      <Button disabled={!!busy} onClick={() => setBacking(true)}>
+        Send back
+      </Button>
+      <Button variant="ghost" loading={busy === 'dismiss'} disabled={!!busy && busy !== 'dismiss'} onClick={() => void sendDecision(need, 'dismiss')}>
+        Dismiss
+      </Button>
+    </div>
+  );
 }
 
 /**

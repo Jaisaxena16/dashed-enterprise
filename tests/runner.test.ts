@@ -147,6 +147,7 @@ function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Part
     linkRun: async (taskId, runId) => {
       links.push([taskId, runId]);
     },
+    setResult: async () => notUsed(),
     start: () => {},
     stop: () => {},
   };

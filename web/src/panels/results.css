@@ -1,0 +1,118 @@
+/* Results: the small mark on a task card and the Result block in the task form. Light only, 44 px targets. */
+
+.rs-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--sl-accent-wash);
+  color: var(--ink);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.rs-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.rs-mark--sent-back {
+  background: var(--bg-2);
+  color: var(--ink-2);
+}
+.rs-mark--failed {
+  background: var(--ink);
+  color: var(--on-dark);
+}
+.rs-block {
+  display: grid;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-4);
+  padding: var(--s-4);
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-md);
+  background: var(--g-2);
+}
+.rs-block--failed {
+  border-color: var(--ink);
+  border-width: 2px;
+}
+.rs-block__title {
+  margin: 0;
+  font-size: var(--fs-16, 16px);
+  font-weight: 650;
+}
+.rs-block__summary,
+.rs-block__error,
+.rs-block__note,
+.rs-block__meta,
+.rs-block__problem {
+  margin: 0;
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rs-block__error,
+.rs-block__problem {
+  font-weight: 600;
+}
+.rs-block__more,
+.rs-block__run {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  justify-self: start;
+}
+.rs-block__run {
+  min-height: 0;
+  padding: 0;
+}
+.rs-block__more:hover,
+.rs-block__run:hover {
+  text-decoration: underline;
+}
+.rs-block__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rs-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--control-edge);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-14);
+  cursor: pointer;
+}
+.rs-file svg {
+  width: 16px;
+  height: 16px;
+}
+.rs-block__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.rs-block__back {
+  display: grid;
+  gap: var(--s-2);
+}
+.rs-block__label {
+  font-size: var(--fs-14);
+  font-weight: 600;
+}

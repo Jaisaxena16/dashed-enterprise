@@ -53,6 +53,7 @@ import { createSessions } from './integrations/sessions.ts';
 import { createVsCode } from './integrations/vscode.ts';
 import { createOrchestrator } from './orchestrator.ts';
 import { createSchedules } from './schedules.ts';
+import { createResults } from './results.ts';
 import { fillUserEnv } from './user-env.ts';
 import { createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
@@ -195,6 +196,8 @@ const schedules = createSchedules({
   briefingAt: () => orchestrator.brief()?.at,
 });
 orchestrator.onTick(() => schedules.tick());
+// Results come back to the task: a finished run leaves its answer there, with Accept and Send back (server/results.ts).
+const results = createResults({ ...base, runner, tasks, audit });
 const requests = createRequests(base);
 const serviceDesk = createServiceDesk({ ...base, runner, registry, requests, structured });
 // The request desk: the form other people use to send requests, on its own port (server/request-desk.ts).
@@ -458,8 +461,10 @@ api
     return { ok: true };
   })
 
-  .add(ROUTES.needDecide, ({ params, body }) => {
-    return runner.decide(params.id, body.decision, body.note);
+  .add(ROUTES.needDecide, async ({ params, body }) => {
+    // A Review item is settled by Accept or Send back (the note is required), so it goes through the results service first.
+    const review = await results.decideNeed(params.id, body.decision, body.note);
+    return review ?? runner.decide(params.id, body.decision, body.note);
   })
   .add(ROUTES.needSnooze, ({ params, body }) => runner.snooze(params.id, body?.until))
   .add(ROUTES.jobs, () => ({ items: snapshotJobs() }))
@@ -492,16 +497,24 @@ api
     }
     return { task };
   })
-  .add(ROUTES.tasksUpdate, ({ params, body }) => {
+  .add(ROUTES.tasksUpdate, async ({ params, body }) => {
     const attachments = attachmentIds(body?.attachments);
-    return tasks.update(params.id, { ...body, ...(attachments ? { attachments } : {}) });
+    const task = await tasks.update(params.id, { ...body, ...(attachments ? { attachments } : {}) });
+    await results.onTaskChanged(params.id);
+    return task;
   })
   .add(ROUTES.tasksRemove, async ({ params }) => {
     // Never delete a task an agent is still working on: its run would lose the page it reports to.
     const open = runner.list().filter((r) => r.taskId === params.id && isOpenRun(r));
     if (open.length) throw new HttpError(409, `An agent is still working on this task. Stop ${open.length === 1 ? 'that run' : 'those runs'} first, then delete the task.`);
-    return tasks.remove(params.id);
+    const removed = await tasks.remove(params.id);
+    await results.onTaskRemoved(params.id);
+    return removed;
   })
+  .add(ROUTES.resultAccept, ({ params }) => results.accept(params.id))
+  .add(ROUTES.resultSendBack, ({ params, body }) => results.sendBack(params.id, body?.note))
+  .add(ROUTES.resultRetry, ({ params }) => results.retry(params.id))
+  .add(ROUTES.runSaveAsTask, ({ params }) => results.saveAsTask(params.id))
   .add(ROUTES.tasksPostUpdate, ({ params }) => tasks.postUpdate(params.id))
   .add(ROUTES.tasksRefresh, async () => {
     await tasks.refresh();

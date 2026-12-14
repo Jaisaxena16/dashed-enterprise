@@ -349,6 +349,9 @@ class FakeTasks implements Tasks {
     return { ok: items.length, failed: [] };
   }
   async linkRun(): Promise<void> {}
+  async setResult(): Promise<Task> {
+    throw new Error('not used');
+  }
   start(): void {}
   stop(): void {}
 }

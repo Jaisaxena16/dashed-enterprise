@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0 - Schedules and results
+
+### Schedules
+
+- Agents, then Schedules, adds work that starts by itself: pick an agent, the words it is given, the days and the time, and an optional spend limit. The Morning briefing is the first one. Run now starts one at once without changing its usual times.
+- Nothing starts while Autopilot is off, switching a schedule on never starts it straight away, and a missed time catches up only when it is less than six hours old. A schedule can also create a task for each run.
+- Home shows the next few under Coming up.
+
+### Results come back to the task
+
+- When a run that belongs to a task finishes, the task keeps a Result: the agent's answer (with Show all for a long one), the files it wrote, the run and the time. The task card shows Result ready, or Sent back, or Run failed.
+- The task moves to the status you have called review (a Waiting status with review in its name). If you have none it stays where it is and says Ready for review.
+- Accept moves the task to your first finished status. Send back needs a note and carries on the same agent session with it; the task shows Sent back until the next result arrives. Both are recorded in the activity log.
+- Needs you gets a "Review: task" item for each result, answered with the same two buttons. It goes if you delete the task or finish it another way.
+- A failed run shows its error with Try again. A run started from the command bar has Save as task in its drawer.
+
 ## Unreleased - QA fixes
 
 ### Speed

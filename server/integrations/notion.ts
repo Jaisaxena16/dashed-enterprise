@@ -25,10 +25,13 @@ import type {
   NotionConnection,
   NotionField,
   NotionProps,
+  ResultState,
+  RunStatus,
   Settings,
   StatusRole,
   Task,
   TaskOption,
+  TaskResult,
   TaskState,
   TaskStatusDef,
   TaskUpdate,
@@ -431,6 +434,8 @@ interface LocalFields {
   agentId?: string;
   folder?: string;
   update?: TaskUpdate;
+  /** What the last run for this task came back with (server/results.ts). Dashed only: never written to Notion. */
+  result?: TaskResult;
   runIds?: string[];
   /** Upload ids attached to the task. Dashed only: never written to Notion. */
   attachments?: string[];
@@ -466,6 +471,27 @@ function loadValues(raw: unknown): LocalValues | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+const RESULT_STATES: readonly ResultState[] = ['ready', 'accepted', 'sent-back', 'failed'];
+const RESULT_RUN_STATUS: readonly RunStatus[] = ['done', 'failed', 'idle', 'stopped', 'interrupted'];
+
+/** A saved result, checked: unknown fields are dropped and a broken one is ignored. */
+function loadResult(raw: unknown): TaskResult | undefined {
+  const v = obj(raw);
+  if (!RESULT_STATES.includes(v.state as ResultState) || typeof v.runId !== 'string' || !v.runId || typeof v.at !== 'string') return undefined;
+  const out: TaskResult = {
+    state: v.state as ResultState,
+    runId: v.runId,
+    at: v.at,
+    runStatus: RESULT_RUN_STATUS.includes(v.runStatus as RunStatus) ? (v.runStatus as RunStatus) : 'done',
+    summary: typeof v.summary === 'string' ? v.summary : '',
+    files: arr(v.files).filter((f): f is string => typeof f === 'string').slice(0, 200),
+  };
+  if (typeof v.error === 'string' && v.error) out.error = v.error;
+  if (typeof v.note === 'string' && v.note) out.note = v.note;
+  if (typeof v.decidedAt === 'string' && v.decidedAt) out.decidedAt = v.decidedAt;
+  return out;
+}
+
 function loadLocal(raw: unknown, lists: Lists): LocalData {
   const o = obj(raw);
   const data: LocalData = { version: 1, nextLocal: 1, fields: {}, tasks: [] };
@@ -476,6 +502,8 @@ function loadLocal(raw: unknown, lists: Lists): LocalData {
     if (typeof v.agentId === 'string' && v.agentId) fields.agentId = v.agentId;
     if (typeof v.folder === 'string' && v.folder) fields.folder = v.folder;
     if (v.update && typeof v.update === 'object') fields.update = v.update as TaskUpdate;
+    const result = loadResult(v.result);
+    if (result) fields.result = result;
     const runs = arr(v.runIds).filter((r): r is string => typeof r === 'string');
     if (runs.length) fields.runIds = runs.slice(-MAX_RUN_IDS);
     const files = arr(v.attachments).filter((u): u is string => typeof u === 'string' && UPLOAD_ID.test(u)).slice(0, MAX_ATTACHMENTS);
@@ -856,6 +884,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       if (f.agentId) out.agentId = f.agentId;
       if (f.folder) out.folder = f.folder;
       if (f.update) out.update = f.update;
+      if (f.result) out.result = { ...f.result, files: [...f.result.files] };
       if (f.runIds?.length) out.runIds = [...f.runIds];
       if (f.attachments?.length) out.attachments = [...f.attachments];
       out = withValues(out, f.values);
@@ -966,7 +995,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     const f = data.fields[id];
     if (!f) return;
     if (f.values && !Object.keys(f.values).length) delete f.values;
-    if (!f.agentId && !f.folder && !f.update && !f.runIds?.length && !f.attachments?.length && !f.values) delete data.fields[id];
+    if (!f.agentId && !f.folder && !f.update && !f.result && !f.runIds?.length && !f.attachments?.length && !f.values) delete data.fields[id];
   }
 
   /** Applies agentId, folder and attachments. Returns true when anything changed. */
@@ -1624,6 +1653,16 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       if (localChanged) await persist();
       if (changed) publishList();
       return { ok, failed };
+    },
+
+    async setResult(id: string, result: TaskResult | undefined): Promise<Task> {
+      const task = mustFind(id);
+      const before = snapshotData();
+      if (result) fieldsFor(task.id).result = { ...result, files: [...result.files] };
+      else delete data.fields[task.id]?.result;
+      tidyFields(task.id);
+      await persist(before);
+      return publishTask(task);
     },
 
     async linkRun(taskId: string, runId: string): Promise<void> {

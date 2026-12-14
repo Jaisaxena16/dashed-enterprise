@@ -176,6 +176,7 @@ function harness(opts: { tasks?: Task[]; gate?: Promise<void> } = {}): Harness {
     addComment: async () => notUsed(),
     applyStatuses: async () => ({ ok: 0, failed: [] }),
     linkRun: async () => {},
+    setResult: async () => notUsed(),
     start: () => {},
     stop: () => {},
   };
