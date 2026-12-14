@@ -5,7 +5,7 @@
   "description": "A local command centre for your Claude Code agents.",
   "type": "module",
   "engines": {
-    "node": ">=22.15"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "tsx watch --clear-screen=false server/index.ts --dev",

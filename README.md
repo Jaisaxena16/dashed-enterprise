@@ -10,7 +10,7 @@ Dashed connects to your own Claude Code. It uses your sign-in or your API key an
 ## What you need
 
 - A computer running Windows, Mac or Linux.
-- Node 22.15 or newer, from [nodejs.org](https://nodejs.org). The current LTS version is a good choice.
+- Node 24 or newer, from [nodejs.org](https://nodejs.org). The current LTS version is a good choice.
 - Claude Code, installed and signed in. Install it with `npm install -g @anthropic-ai/claude-code`, then run `claude` once in a terminal and sign in.
 - Git, if you want agents to make changes in a private copy of a project and show you the difference before anything is kept.
 
@@ -94,7 +94,7 @@ This removes the desktop shortcut, the start-at-sign-in item and the session hoo
 
 ## Troubleshooting
 
-- **"Dashed needs Node 22.15 or newer."** Install the current LTS from nodejs.org, open a new terminal and run `npm run setup` again.
+- **"Dashed needs Node 24.0 or newer."** Install the current LTS from nodejs.org, open a new terminal and run `npm run setup` again.
 - **"Claude Code is not installed, or it is not on your PATH."** Run `npm install -g @anthropic-ai/claude-code`, then open a new terminal and run `npm run setup` again.
 - **"Claude Code is not signed in."** Open a terminal, run `claude` and sign in. Then press Refresh on the Connection card in Settings, or run `npm run setup` again.
 - **"Dashed did not answer within 30 seconds."** Open the log it names (`logs/server.log` in Dashed's data folder). Another program may be using port 4650. Set `DASHED_PORT` to a free port, or stop that program.

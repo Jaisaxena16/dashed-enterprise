@@ -48,8 +48,8 @@ export function windowsArgs(base, carried) {
 export function encodePowerShell(script) {
   return Buffer.from(script, 'utf16le').toString('base64');
 }
-/** The oldest Node Dashed supports: the tests use node:module registerHooks, and Node 20 reached end of life in April 2026. Matches "engines" in package.json. */
-export const NODE_MIN = '22.15';
+/** The oldest Node Dashed supports: 24, the current LTS and the version CI tests on Windows, Mac and Linux. Matches "engines" in package.json. */
+export const NODE_MIN = '24.0';
 
 // ---------------------------------------------------------------- arguments
 

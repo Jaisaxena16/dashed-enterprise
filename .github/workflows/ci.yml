@@ -22,10 +22,6 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
         node: ['24']
-        include:
-          # The oldest Node that package.json "engines" allows.
-          - os: ubuntu-latest
-            node: '22.15'
     defaults:
       run:
         shell: bash
