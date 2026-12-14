@@ -36,8 +36,9 @@ export interface ResultsDeps extends BaseDeps {
 
 export interface Results {
   accept(taskId: string): Promise<Task>;
-  sendBack(taskId: string, note: unknown): Promise<Task>;
-  retry(taskId: string): Promise<Task>;
+  /** `check` runs before anything changes, with the agent that will start: the limits ask here (a 409 "over-limit" stops it). */
+  sendBack(taskId: string, note: unknown, check?: (agentId: string) => void): Promise<Task>;
+  retry(taskId: string, check?: (agentId: string) => void): Promise<Task>;
   saveAsTask(runId: string): Promise<Task>;
   /**
    * The person answers the Review item itself (the Needs you list). Allow accepts, Deny sends back (a note is required),
@@ -164,13 +165,15 @@ export function createResults(deps: ResultsDeps): Results {
       return updated;
     },
 
-    async sendBack(taskId, noteIn) {
+    async sendBack(taskId, noteIn, check) {
       const task = mustTask(taskId);
       if (typeof noteIn !== 'string' || !noteIn.trim()) throw bad('Write a note saying what to change, so the agent knows what to do next.');
       const note = noteIn.trim();
       if (note.length > MAX_NOTE) throw bad(`Keep the note under ${MAX_NOTE} characters.`);
       const r = task.result;
       if (!r || r.state !== 'ready') throw conflict('There is no result waiting for review on this task.');
+      const parentRun = runner.get(r.runId);
+      if (check && parentRun) check(parentRun.agentId);
       // Sent back first, so a quick follow-up cannot finish before it and be overwritten.
       await tasks.setResult(taskId, { ...r, state: 'sent-back', note, decidedAt: new Date().toISOString() });
       let child: Run;
@@ -195,12 +198,13 @@ export function createResults(deps: ResultsDeps): Results {
       return tasks.get(taskId) ?? updated;
     },
 
-    async retry(taskId) {
+    async retry(taskId, check) {
       const task = mustTask(taskId);
       const r = task.result;
       if (!r || r.state !== 'failed') throw conflict('Only a run that failed can be tried again.');
       const run = runner.get(r.runId);
       if (!run) throw new HttpError(404, 'The earlier run is no longer here, so there is nothing to try again.');
+      check?.(run.agentId);
       await runner.start({
         agentId: run.agentId,
         prompt: run.prompt,

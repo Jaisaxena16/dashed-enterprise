@@ -9,12 +9,14 @@
 //   that moment is never caught up. "Run now" is the separate button.
 // - A run missed while the computer slept or Dashed was stopped runs once on return, only for a schedule that was already on and
 //   a run less than six hours old. Older ones are skipped and noted.
-// - A run that a limit holds back (canStart, filled in by the limits feature) is held, not dropped: it starts when the limit allows.
+// - A run that a limit holds back (canStart, server/limits.ts) is held, not dropped: it shows in Needs you and starts when the limit allows,
+//   or at once with "Start anyway".
 import { randomBytes } from 'node:crypto';
 import type { AuditKind } from './audit.ts';
 import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner, Tasks } from './contracts.ts';
 import { HttpError } from './http.ts';
+import { heldAdvice, type StartCheck } from '../shared/limits.ts';
 import { checkCadence, cadenceWords, latestSlot, nextSlot, systemZone, type Cadence } from '../shared/cadence.ts';
 import type { ScheduleInput } from '../shared/api.ts';
 import { AUTOPILOT_PAUSED, findOptionByRef, hasDoneRole } from '../shared/tasks.ts';
@@ -28,8 +30,8 @@ export const BRIEFING_ID = 'briefing';
 export const MAX_SCHEDULES = 100;
 const MAX_PROMPT = 20_000;
 
-/** The hook the limits feature fills in: may an automated or manual start go ahead now? Today it always may. */
-export type StartCheck = { ok: true } | { ok: false; reason: string };
+/** Do the limits (server/limits.ts) allow a start now? An automated start that is refused is held; a manual one is asked about. */
+export type { StartCheck };
 export type CanStart = (origin: RunOrigin, agentId: string) => StartCheck;
 export const allowEveryStart: CanStart = () => ({ ok: true });
 
@@ -88,6 +90,11 @@ export interface SchedulesDeps extends BaseDeps {
   now?: () => Date;
   tz?: string;
   canStart?: CanStart;
+  /** Told when a due run is first held, and when it is let go (it started, was switched off or deleted). */
+  holds?: {
+    held(s: { id: string; name: string; agentId: string }, check: Extract<StartCheck, { ok: false }>): void;
+    released(id: string): void;
+  };
 }
 
 export interface Schedules {
@@ -95,8 +102,13 @@ export interface Schedules {
   create(input: unknown): Promise<ScheduleView>;
   update(id: string, input: unknown): Promise<ScheduleView>;
   remove(id: string): Promise<void>;
-  /** Run once, now, whether or not Autopilot is on. */
-  runNow(id: string): Promise<ScheduleView>;
+  /**
+   * Run once, now, whether or not Autopilot is on. A limit asks first: without `startAnyway` it refuses with 409 and the
+   * question ("This goes over your daily limit of $25."), with the detail "over-limit".
+   */
+  runNow(id: string, opts?: { startAnyway?: boolean }): Promise<ScheduleView>;
+  /** "Start anyway" on a held run: begins the due run now, whatever the limit says. False when nothing is held. */
+  startHeld(id: string): Promise<boolean>;
   /** One scheduler check. The orchestrator's timer calls this every minute. */
   tick(): Promise<void>;
 }
@@ -367,15 +379,18 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
         }
         const check = canStart('autopilot', s.agentId);
         if (!check.ok) {
-          if (!s.heldSlot) {
-            audit.record('schedule.ran', 'autopilot', `Schedule "${s.name}" is held: ${check.reason}`, { schedule: s.id }, { status: 'held' });
+          const first = !s.heldSlot;
+          if (first) {
+            audit.record('schedule.ran', 'autopilot', `Schedule "${s.name}" is held: ${check.reason}.`, { schedule: s.id }, { status: 'held' });
           }
           s.heldSlot = d.slot.toISOString();
           s.lastStatus = 'held';
-          s.lastNote = check.reason;
+          s.lastNote = `Held: ${check.reason}. ${heldAdvice(check)}`;
           changed = true;
+          if (first) deps.holds?.held({ id: s.id, name: s.name, agentId: s.agentId }, check);
           continue;
         }
+        deps.holds?.released(s.id);
         await begin(s, 'due', d.slot);
         changed = false; // begin() saved and published
       }
@@ -462,6 +477,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
         s.since = clock().toISOString();
         delete s.heldSlot;
       }
+      if (!s.enabled || fields.includes('when')) deps.holds?.released(s.id);
       if (!s.enabled) delete s.heldSlot;
       try {
         await save();
@@ -477,6 +493,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     async remove(id) {
       if (id === BRIEFING_ID) throw new HttpError(409, 'The morning briefing is built in and cannot be deleted. Turn Autopilot off to pause it.');
       const s = find(id);
+      deps.holds?.released(id);
       const before = items;
       items = items.filter((x) => x.id !== id);
       try {
@@ -489,7 +506,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
       publish();
     },
 
-    async runNow(id) {
+    async runNow(id, opts) {
       if (id === BRIEFING_ID) {
         await deps.runBriefing();
         audit.record('schedule.ran', currentActor(), 'The morning briefing ran (Run now).', { schedule: BRIEFING_ID }, { why: 'now', status: 'done' });
@@ -500,9 +517,24 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
       const last = s.lastRunId ? deps.runner.get(s.lastRunId) : undefined;
       if (last && isOpenRun(last)) throw new HttpError(409, 'The last run of this schedule is still going. Wait for it to finish first.');
       const check = canStart('manual', s.agentId);
-      if (!check.ok) throw new HttpError(409, check.reason);
+      if (!check.ok) {
+        if (!opts?.startAnyway) throw new HttpError(409, `${check.ask} Start anyway?`, 'over-limit');
+        audit.record('limit.overridden', currentActor(), `Started "${s.name}" anyway: ${check.reason}.`, { schedule: s.id, agent: s.agentId }, { kind: check.kind });
+      }
       await begin(s, 'now');
       return viewOf(s);
+    },
+
+    async startHeld(id) {
+      const s = items.find((x) => x.id === id);
+      if (!s || !s.heldSlot) return false;
+      const slot = new Date(s.heldSlot);
+      const last = s.lastRunId ? deps.runner.get(s.lastRunId) : undefined;
+      if (last && isOpenRun(last)) return false;
+      audit.record('limit.overridden', currentActor(), `Started the held schedule "${s.name}" anyway.`, { schedule: s.id, agent: s.agentId });
+      deps.holds?.released(id);
+      await begin(s, 'due', slot);
+      return true;
     },
 
     tick,

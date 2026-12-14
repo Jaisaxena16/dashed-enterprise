@@ -4,6 +4,7 @@
 import { DEFAULT_REQUEST_AREAS, DEFAULT_REQUEST_DESK, readRequestDesk, type RequestDeskSettings } from './request-desk.ts';
 import { DEFAULT_TASK_CATEGORIES, DEFAULT_TASK_PRIORITIES, DEFAULT_TASK_STATUSES, NOTION_FIELDS, loadOptions, loadStatuses } from './tasks.ts';
 import type { Cadence } from './cadence.ts';
+import { readLimits, type LimitsSettings } from './limits.ts';
 
 export type ISODate = string;
 
@@ -82,6 +83,8 @@ export interface AgentDef {
   useWorktree: boolean; // change agents in a git repo edit a per-run worktree
   maxTurns: number;
   maxBudgetUsd?: number;
+  /** Most this agent may spend in one local day, in dollars (an estimate). New runs of it are held past this. */
+  dailyLimitUsd?: number;
   autoStart: boolean; // Chief of Staff / Autopilot may start it without asking (read agents only)
   /** Its figure in the studio. Unset: the built-in look for a built-in agent, the plain figure for any other. */
   look?: AgentLook;
@@ -275,7 +278,7 @@ export interface RunStep {
  * reply: a keep-working session asked you something; allowing with a note sends the note as your reply.
  * review: an agent's result for a task is waiting for you (Accept, or Send back with a note). Decided through the task's result routes.
  */
-export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply' | 'review';
+export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply' | 'review' | 'held';
 export type Risk = 'low' | 'medium' | 'high';
 export type NeedStatus = 'pending' | 'allowed' | 'denied' | 'expired' | 'dismissed';
 
@@ -306,6 +309,8 @@ export interface NeedItem {
   jobId?: string;
   /** The owner put it aside until this time (shared/snooze.ts): it stays pending but leaves the counts and the list top. */
   snoozedUntil?: ISODate;
+  /** A held item: the run or the schedule a limit is holding back. Start anyway releases it. */
+  hold?: { runId?: string; scheduleId?: string };
 }
 
 // ---------------------------------------------------------------- dispatch jobs
@@ -714,6 +719,8 @@ export interface Settings {
   notion?: NotionConnection;
   /** True once the first-run welcome has been finished or skipped. False shows it. Settings can turn it back to false. */
   welcomeDone: boolean;
+  /** Spending limits, the plan guard, quiet hours and the weekly report (shared/limits.ts). */
+  limits: LimitsSettings;
 }
 
 function readNotionConnection(v: unknown): NotionConnection | undefined {
@@ -757,6 +764,7 @@ export const DEFAULT_SETTINGS: Settings = {
   taskListsRev: 0,
   requestDesk: DEFAULT_REQUEST_DESK,
   welcomeDone: false,
+  limits: readLimits(undefined),
 };
 
 /**
@@ -790,6 +798,7 @@ export function migrateSettings(saved: Partial<Settings>, customAgents = 0): Set
   out.taskPriorities = loadOptions(saved.taskPriorities, 'priority');
   out.taskCategories = loadOptions(saved.taskCategories, 'category');
   out.requestDesk = readRequestDesk(saved.requestDesk);
+  out.limits = readLimits(saved.limits);
   if (typeof out.taskListsRev !== 'number' || !Number.isInteger(out.taskListsRev) || out.taskListsRev < 0) out.taskListsRev = 0;
   return out;
 }

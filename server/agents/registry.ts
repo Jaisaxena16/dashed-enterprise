@@ -70,9 +70,10 @@ export interface RegistryOptions {
 
 type RegistryDeps = Parameters<CreateRegistry>[0];
 
-type Fields = Partial<Omit<AgentDef, 'folder' | 'maxBudgetUsd' | 'effort' | 'look' | 'paused'>> & {
+type Fields = Partial<Omit<AgentDef, 'folder' | 'maxBudgetUsd' | 'dailyLimitUsd' | 'effort' | 'look' | 'paused'>> & {
   folder?: string | null;
   maxBudgetUsd?: number | null;
+  dailyLimitUsd?: number | null;
   effort?: Effort | null;
   look?: AgentLook | null;
   paused?: boolean | null;
@@ -246,6 +247,7 @@ class AgentRegistry implements Registry {
     if (f.paused) def.paused = true;
     if (f.folder) def.folder = f.folder;
     if (typeof f.maxBudgetUsd === 'number') def.maxBudgetUsd = f.maxBudgetUsd;
+    if (typeof f.dailyLimitUsd === 'number') def.dailyLimitUsd = f.dailyLimitUsd;
     if (sourceRef) def.sourceRef = sourceRef;
     const before = JSON.stringify(this.data);
     this.data.custom.push(def);
@@ -791,6 +793,15 @@ class AgentRegistry implements Registry {
         const n = Number(v);
         if (!Number.isFinite(n) || n <= 0 || n > 1000) throw bad('The budget must be a number of US dollars above 0 and up to 1000.');
         f.maxBudgetUsd = Math.round(n * 100) / 100;
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(input, 'dailyLimitUsd')) {
+      const v = (input as Record<string, unknown>).dailyLimitUsd;
+      if (v === null || v === '' || v === undefined) f.dailyLimitUsd = mode === 'create' ? undefined : null;
+      else {
+        const n = Number(v);
+        if (!Number.isFinite(n) || n <= 0 || n > 100000) throw bad('The daily limit must be a number of US dollars above 0 and up to 100000.');
+        f.dailyLimitUsd = Math.round(n * 100) / 100;
       }
     }
     if (checks.brief && (mode === 'create' || has('instructions')) && !(f.instructions ?? '').trim()) {

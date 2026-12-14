@@ -109,7 +109,10 @@ function agent(id: string): AgentDef {
   } as AgentDef;
 }
 
-function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: CanStart; startFails?: string } = {}) {
+type Holds = NonNullable<Parameters<typeof createSchedules>[0]['holds']>;
+const refusal = (kind: 'daily' | 'plan' = 'daily') => ({ ok: false as const, kind, reason: 'the daily limit of $5 is reached', wait: 'wait until tomorrow', ask: 'This goes over your daily limit of $5.' });
+
+function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: CanStart; startFails?: string; holds?: Holds } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-schedules-'));
   dirs.push(dir);
   const store = new JsonStore(dir);
@@ -166,6 +169,7 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: Ca
     now: () => clock,
     tz: MEL,
     ...(opts.canStart ? { canStart: opts.canStart } : {}),
+    ...(opts.holds ? { holds: opts.holds } : {}),
   });
   const finish = (runId: string, status: Run['status'], error?: string) => {
     const r = runs.get(runId)!;
@@ -287,7 +291,7 @@ describe('creating and changing schedules', () => {
 
   test('a held start waits and starts when the limit allows, however late', async () => {
     let allowed = false;
-    const h = harness({ now: at(8, 0), canStart: () => (allowed ? { ok: true } : { ok: false, reason: 'The daily limit of $5 is reached.' }) });
+    const h = harness({ now: at(8, 0), canStart: () => (allowed ? { ok: true } : refusal()) });
     await h.svc.create(input());
     h.setNow(at(8, 31));
     await h.svc.tick();
@@ -301,6 +305,43 @@ describe('creating and changing schedules', () => {
     await h.svc.tick();
     assert.equal(h.started.length, 1);
     assert.equal(h.audits.filter((a) => a.data?.status === 'held').length, 1, 'the hold is recorded once');
+  });
+
+  test('a held slot tells Needs you once, and lets it go when it starts; Start anyway runs it at once and is audited', async () => {
+    const calls: string[] = [];
+    const h = harness({ now: at(8, 0), canStart: () => refusal(), holds: { held: (s, c) => void calls.push(`held ${s.id} ${c.kind}`), released: (id) => void calls.push(`released ${id}`) } });
+    const s = await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    await h.svc.tick();
+    assert.deepEqual(calls, [`held ${s.id} daily`], 'told once, not on every minute');
+    assert.match(h.svc.list()[1].lastNote ?? '', /^Held: the daily limit of \$5 is reached\. Start anyway or wait until tomorrow\.$/);
+    assert.equal(await h.svc.startHeld(s.id), true);
+    assert.equal(h.started.length, 1, 'started at once although the limit still says no');
+    assert.ok(h.audits.some((a) => a.kind === 'limit.overridden' && a.ids?.schedule === s.id));
+    assert.equal(calls.at(-1), `released ${s.id}`);
+    assert.equal(await h.svc.startHeld(s.id), false, 'nothing is held now');
+  });
+
+  test('Run now over a limit asks first; Start anyway runs it and is audited', async () => {
+    const h = harness({ now: at(8, 0), canStart: (o) => (o === 'manual' ? refusal() : { ok: true }) });
+    const s = await h.svc.create(input());
+    await assert.rejects(h.svc.runNow(s.id), (e: { status?: number; detail?: string; message?: string }) => e.status === 409 && e.detail === 'over-limit' && /daily limit of \$5\. Start anyway\?/.test(e.message ?? ''));
+    assert.equal(h.started.length, 0);
+    await h.svc.runNow(s.id, { startAnyway: true });
+    assert.equal(h.started.length, 1);
+    assert.ok(h.audits.some((a) => a.kind === 'limit.overridden'));
+  });
+
+  test('switching a held schedule off, or deleting it, lets its item go', async () => {
+    const calls: string[] = [];
+    const h = harness({ now: at(8, 0), canStart: () => refusal(), holds: { held: () => undefined, released: (id) => void calls.push(`released ${id}`) } });
+    const s = await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    await h.svc.update(s.id, { enabled: false });
+    await h.svc.remove(s.id);
+    assert.equal(calls.filter((c) => c === `released ${s.id}`).length, 2);
   });
 
   test('the hook is asked with the origin and agent', async () => {

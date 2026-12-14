@@ -54,6 +54,10 @@ import { createVsCode } from './integrations/vscode.ts';
 import { createOrchestrator } from './orchestrator.ts';
 import { createSchedules } from './schedules.ts';
 import { createResults } from './results.ts';
+import { createLimits, type Limits } from './limits.ts';
+import { createAlerts } from './alerts.ts';
+import { createReports } from './reports.ts';
+import { checkLimits, nextDayStart, nextMonthStart, startKind } from '../shared/limits.ts';
 import { fillUserEnv } from './user-env.ts';
 import { createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
@@ -130,6 +134,7 @@ store.onNotice((n) => {
 });
 const backups = createBackupService({ dataDir: DATA_DIR, version: VERSION, audit, log });
 let runner!: Runner;
+let limits!: Limits;
 let sessions!: Sessions;
 const structured: StructuredFn = (req) => runner.structured(req);
 const base = { store, bus, log, settings: getSettings };
@@ -169,7 +174,22 @@ const uploads = createUploads({
   maxBytes: () => clampInt(settings.uploadMaxMb, 1, 4096, DEFAULT_SETTINGS.uploadMaxMb) * 1024 * 1024,
   log,
 });
-runner = createRunner({ ...base, registry, policy, catalogue, router: skillRouter, dashedTools, tasks, uploads });
+runner = createRunner({
+  ...base,
+  registry,
+  policy,
+  catalogue,
+  router: skillRouter,
+  dashedTools,
+  tasks,
+  uploads,
+  // Spending limits, the plan guard and quiet hours (server/limits.ts): work Dashed starts on its own is held, not dropped.
+  startGate: (input) => limits.gate(input),
+  allowanceUsd: (agentId) => limits.allowance(agentId),
+  onHold: (run, check) => limits.onHold(run, check),
+  onRelease: (run) => limits.onRelease(run),
+});
+limits = createLimits({ ...base, runner, registry, audit, startHeldSchedule: (id) => schedules.startHeld(id) });
 auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });
 const vscode = createVsCode({ log, settings: getSettings });
 const orchestrator = createOrchestrator({ ...base, runner, registry, tasks, sessions, structured });
@@ -194,8 +214,16 @@ const schedules = createSchedules({
   updateSettings,
   runBriefing: () => orchestrator.triage({}),
   briefingAt: () => orchestrator.brief()?.at,
+  canStart: (origin, agentId) => limits.check(origin, agentId),
+  holds: { held: (s, check) => limits.holdSchedule(s, check), released: (id) => limits.releaseSchedule(id) },
 });
+// Alerts when you are away (F3) and the weekly report (F4).
+const alerts = createAlerts({ ...base, runner, registry, audit });
+const reports = createReports({ ...base, audit, runner, registry, alerts });
 orchestrator.onTick(() => schedules.tick());
+orchestrator.onTick(() => limits.tick());
+orchestrator.onTick(() => alerts.tick());
+orchestrator.onTick(() => reports.tick());
 // Results come back to the task: a finished run leaves its answer there, with Accept and Send back (server/results.ts).
 const results = createResults({ ...base, runner, tasks, audit });
 const requests = createRequests(base);
@@ -399,6 +427,7 @@ api
 
   .add(ROUTES.runStart, ({ body }) => {
     const attachments = attachmentIds(body.attachments);
+    if (startKind(body.origin ?? 'manual') === 'manual') limits.gateOwner(typeof body.agentId === 'string' ? body.agentId : undefined, body.startAnyway);
     return runner.start({
       agentId: need(body.agentId, 'agentId'),
       prompt: need(body.prompt, 'prompt'),
@@ -436,10 +465,14 @@ api
     await runner.stop(params.id, 'Stopped from Dashed');
     return { ok: true };
   })
-  .add(ROUTES.runFollowUp, ({ params, body }) => runner.followUp(params.id, need(body.text, 'text'), attachmentIds(body.attachments)))
+  .add(ROUTES.runFollowUp, ({ params, body }) => {
+    limits.gateOwner(runner.get(params.id)?.agentId, body?.startAnyway);
+    return runner.followUp(params.id, need(body.text, 'text'), attachmentIds(body.attachments));
+  })
   .add(ROUTES.runMessage, ({ params, body }) => {
     const text = need(body?.text, 'text');
     if (text.length > 20_000) throw new HttpError(400, 'The message is too long (at most 20,000 characters).');
+    limits.gateOwner(runner.get(params.id)?.agentId, body?.startAnyway);
     return runner.send(params.id, text, attachmentIds(body?.attachments));
   })
   .add(ROUTES.runPause, async ({ params }) => {
@@ -483,6 +516,7 @@ api
   .add(ROUTES.tasksList, () => ({ items: tasks.list() }))
   .add(ROUTES.tasksCreate, async ({ body }) => {
     const attachments = attachmentIds(body.attachments);
+    if (body.start && typeof body.agentId === 'string' && body.agentId) limits.gateOwner(body.agentId, body.startAnyway); // asked before the task is made
     const task = await tasks.create({ ...body, title: need(body.title, 'title'), ...(attachments ? { attachments } : {}) });
     if (body.start && task.agentId) {
       const run = await runner.start({
@@ -512,8 +546,8 @@ api
     return removed;
   })
   .add(ROUTES.resultAccept, ({ params }) => results.accept(params.id))
-  .add(ROUTES.resultSendBack, ({ params, body }) => results.sendBack(params.id, body?.note))
-  .add(ROUTES.resultRetry, ({ params }) => results.retry(params.id))
+  .add(ROUTES.resultSendBack, ({ params, body }) => results.sendBack(params.id, body?.note, (agentId) => limits.gateOwner(agentId, body?.startAnyway)))
+  .add(ROUTES.resultRetry, ({ params, body }) => results.retry(params.id, (agentId) => limits.gateOwner(agentId, body?.startAnyway)))
   .add(ROUTES.runSaveAsTask, ({ params }) => results.saveAsTask(params.id))
   .add(ROUTES.tasksPostUpdate, ({ params }) => tasks.postUpdate(params.id))
   .add(ROUTES.tasksRefresh, async () => {
@@ -533,10 +567,25 @@ api
     await schedules.remove(params.id);
     return { ok: true };
   })
-  .add(ROUTES.scheduleRunNow, ({ params }) => schedules.runNow(params.id))
+  .add(ROUTES.scheduleRunNow, ({ params, body }) => schedules.runNow(params.id, { startAnyway: body?.startAnyway === true }))
+  .add(ROUTES.alerts, () => alerts.view())
+  .add(ROUTES.alertsUpdate, ({ body }) => alerts.update(body))
+  .add(ROUTES.alertChannelAdd, ({ body }) => alerts.addChannel(body))
+  .add(ROUTES.alertChannelUpdate, ({ params, body }) => alerts.updateChannel(params.id, body))
+  .add(ROUTES.alertChannelRemove, ({ params }) => alerts.removeChannel(params.id))
+  .add(ROUTES.alertChannelTest, ({ params }) => alerts.test(params.id))
+  .add(ROUTES.reports, () => ({ items: reports.list() }))
+  .add(ROUTES.reportMake, () => reports.make())
+  .add(ROUTES.spend, () => {
+    const now = new Date();
+    return { ...limits.spend(), dayEnds: nextDayStart(now).toISOString(), monthEnds: nextMonthStart(now).toISOString() };
+  })
 
   .add(ROUTES.triage, ({ body }) => orchestrator.triage(body ?? {}))
-  .add(ROUTES.command, ({ body }) => orchestrator.command(need(body.text, 'text'), attachmentIds(body.attachments)))
+  .add(ROUTES.command, ({ body }) => {
+    limits.gateOwner(undefined, body?.startAnyway); // the agent is chosen inside, so the overall limits are asked here
+    return orchestrator.command(need(body.text, 'text'), attachmentIds(body.attachments));
+  })
   .add(ROUTES.requestsList, () => ({ items: requests.list() }))
   .add(ROUTES.requestUpdate, async ({ params, body }) => {
     const id = requestId(params.id);
@@ -567,6 +616,7 @@ api
   .add(ROUTES.sessionContinue, async ({ params, body }) => {
     const s = sessions.list().find((x) => x.id === params.id);
     if (!s) throw new HttpError(404, 'No such session');
+    limits.gateOwner(body.agentId || 'builder', body.startAnyway);
     return runner.start({
       agentId: body.agentId || 'builder',
       prompt: need(body.prompt, 'prompt'),
@@ -645,6 +695,11 @@ api
       const checked = checkRequestDesk(picked.requestDesk, settings.requestDesk, [PORT, PORT + 2]);
       if (!checked.ok) throw new HttpError(400, checked.error);
       picked.requestDesk = checked.value;
+    }
+    if ('limits' in picked) {
+      const checked = checkLimits(picked.limits, settings.limits);
+      if (!checked.ok) throw new HttpError(400, checked.error);
+      picked.limits = checked.value;
     }
     if ('roots' in picked) {
       const roots = rootsFromInput(picked.roots);
@@ -734,6 +789,7 @@ function pickSettings(body: Record<string, unknown>): Partial<Settings> {
     'claudeAiConnectors',
     'billing',
     'requestDesk',
+    'limits',
     'welcomeDone',
   ];
   for (const k of keys) if (k in body) (out as Record<string, unknown>)[k] = body[k];

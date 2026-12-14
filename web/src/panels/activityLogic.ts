@@ -30,6 +30,12 @@ export const ACTIVITY_KINDS: readonly KindOption[] = [
   { value: 'schedule.ran', label: 'Schedule ran' },
   { value: 'result.accepted', label: 'Result accepted' },
   { value: 'result.sent-back', label: 'Result sent back' },
+  { value: 'limit.held', label: 'Run held by a limit' },
+  { value: 'limit.overridden', label: 'Started anyway over a limit' },
+  { value: 'alerts.changed', label: 'Alert settings changed' },
+  { value: 'alert.failed', label: 'Alert could not be sent' },
+  { value: 'alert.test', label: 'Test alert sent' },
+  { value: 'report.made', label: 'Weekly report made' },
 ];
 
 export const ALL_KINDS = 'all';

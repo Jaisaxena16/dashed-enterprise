@@ -49,6 +49,7 @@ import type {
   TaskUpdate,
   VsFolder,
 } from '../shared/types.ts';
+import type { StartCheck } from '../shared/limits.ts';
 import type { Bus } from './events.ts';
 import type { JsonStore } from './store.ts';
 
@@ -154,6 +155,8 @@ export interface StartRunInput {
   attachments?: string[];
   /** Most this one run may spend, in dollars (a schedule's own limit). The smaller of this and the agent's limit applies. */
   maxBudgetUsd?: number;
+  /** The person chose "Start anyway": the spending, plan and quiet-hours checks (server/limits.ts) are skipped for this run. */
+  overrideLimit?: boolean;
 }
 
 export interface Runner {
@@ -162,6 +165,8 @@ export interface Runner {
   start(input: StartRunInput): Promise<Run>;
   stop(runId: string, reason?: string): Promise<void>;
   followUp(runId: string, text: string, attachments?: string[]): Promise<Run>;
+  /** Let a run that a limit is holding go ahead now ("Start anyway"). False when it is not waiting. */
+  startAnyway?(runId: string): boolean;
   /** Your message into a keep-working session (see ROUTES.runMessage). */
   send(runId: string, text: string, attachments?: string[]): Promise<Run>;
   /** End the current turn of a keep-working session; it stays open (idle). */
@@ -231,6 +236,17 @@ export interface RunnerDeps extends BaseDeps {
   claudeJson?: () => unknown;
   /** The person's ~/.claude folder (user settings). Replaced in tests. */
   claudeDir?: string;
+  /**
+   * May this first turn start now? Asked each time the queue is looked at, only for work Dashed starts on its own. A run it
+   * refuses stays queued (held) and starts by itself when the answer changes.
+   */
+  startGate?: (input: StartRunInput) => StartCheck;
+  /** Dollars left of the daily and monthly allowance for this agent, or undefined when no limit is set. Caps what one run may spend. */
+  allowanceUsd?: (agentId: string) => number | undefined;
+  /** A run was just held, with the reason. Called once per hold. */
+  onHold?: (run: Run, check: Extract<StartCheck, { ok: false }>) => void;
+  /** A held run was let go, by the limit lifting or by "Start anyway". */
+  onRelease?: (run: Run) => void;
 }
 export type CreateRunner = (deps: RunnerDeps) => Runner;
 

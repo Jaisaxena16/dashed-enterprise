@@ -28,6 +28,12 @@ export const AUDIT_KINDS = [
   'schedule.ran',
   'result.accepted',
   'result.sent-back',
+  'limit.held',
+  'limit.overridden',
+  'alerts.changed',
+  'alert.failed',
+  'alert.test',
+  'report.made',
 ] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number];
 

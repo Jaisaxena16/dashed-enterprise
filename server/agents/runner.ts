@@ -21,6 +21,7 @@ import type { CanUseTool, HookCallback, McpServerConfig, Options, PermissionResu
 import type { AgentDef, ClaudeLimitWindow, Decision, IntegrationStatus, NeedItem, NeedStatus, ParkReason, RoutePick, Run, RunAttachment, RunOrigin, RunStatus, RunStep, RunTokens, StepKind } from '../../shared/types.ts';
 import { OPEN_RUN_STATUSES, SLOT_RUN_STATUSES } from '../../shared/types.ts';
 import { checkSnooze } from '../../shared/snooze.ts';
+import { AUTOMATED_ORIGINS } from '../../shared/limits.ts';
 import type { CreateRunner, KeepTiming, PolicyVerdict, QueryFn, RunAllow, Runner, RunnerDeps, SessionReport, StartRunInput, StructuredRequest, ToolContext } from '../contracts.ts';
 import { INPUTS_DIR, attachmentBlock, uniqueName } from '../attachments.ts';
 import { HttpError } from '../http.ts';
@@ -655,6 +656,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
   const queue: string[] = [];
   const queued = new Map<string, Queued>();
+  /** Runs a limit is holding back right now, by run id, with the reason last given. */
+  const held = new Map<string, string>();
   const active = new Map<string, Active>();
   const waiters = new Map<string, Waiter>();
   const deciding = new Set<string>();
@@ -1466,6 +1469,18 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     return n;
   }
 
+  /** The limit check for a queued run's first turn. Work the person started, a later turn of a session, and "Start anyway" are never held. */
+  function gateFor(q: Queued): ReturnType<NonNullable<RunnerDeps['startGate']>> | undefined {
+    if (!deps.startGate || q.internal.segment || q.input.overrideLimit) return undefined;
+    if (!AUTOMATED_ORIGINS.includes(q.input.origin)) return undefined;
+    try {
+      return deps.startGate(q.input);
+    } catch (err) {
+      log.warn('The limit check failed, so the run was not held', errText(err));
+      return undefined;
+    }
+  }
+
   /**
    * Start queued runs while slots are free. The queue is scanned in order, and a run whose agent
    * already has its share of open sessions is skipped (it stays queued), so one busy agent never
@@ -1486,7 +1501,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       const q = queued.get(id);
       if (!run || !q || run.status !== 'queued') {
         queue.splice(i, 1);
-        if (!run || run.status !== 'queued') queued.delete(id);
+        if (!run || run.status !== 'queued') { queued.delete(id); held.delete(id); }
         continue;
       }
       if (active.has(id) || applying.has(id)) {
@@ -1505,6 +1520,33 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         touch(run, true);
         notifyFinished(run);
         continue;
+      }
+      const gate = gateFor(q);
+      if (gate && !gate.ok) {
+        // A limit holds this run: it stays queued, says why, and starts by itself when the answer changes.
+        const why = `Held: ${gate.reason}`;
+        if (run.currentStep !== why) {
+          run.currentStep = why;
+          touch(run);
+        }
+        if (!held.has(id)) {
+          held.set(id, gate.reason);
+          try {
+            deps.onHold?.({ ...run }, gate);
+          } catch (err) {
+            log.warn('Could not record a held run', errText(err));
+          }
+        } else held.set(id, gate.reason);
+        i++;
+        continue;
+      }
+      if (held.delete(id)) {
+        if (run.currentStep?.startsWith('Held: ')) run.currentStep = undefined;
+        try {
+          deps.onRelease?.({ ...run });
+        } catch (err) {
+          log.warn('Could not record a released run', errText(err));
+        }
       }
       if (!q.internal.segment && q.input.keepWorking) {
         // The cap is on open keep-working sessions; one-off runs (chains, Autopilot, follow-ups) are never held by it.
@@ -1535,6 +1577,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       const q = queued.get(id);
       if (!run || !q || run.status !== 'queued' || active.has(id) || applying.has(id)) continue;
       if (!registry.get(run.agentId)) continue;
+      if (gateFor(q)?.ok === false) continue;
       if (!q.internal.segment && q.input.keepWorking && openSessionsOf(run.agentId, id) >= perAgent) continue;
       return true;
     }
@@ -1913,8 +1956,15 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         if (left <= 1e-6) return goIdle(run, a, BUDGET_DONE);
         budget = left;
       }
-      // A schedule's own limit for one run: the smaller of it and the agent's.
-      if (q.input.maxBudgetUsd && q.input.maxBudgetUsd > 0) budget = budget === undefined ? q.input.maxBudgetUsd : Math.min(budget, q.input.maxBudgetUsd);
+      // One run never spends more than the smallest of: the agent's own limit, a schedule's limit for the run, and what is left
+      // of the daily and monthly allowance (unless the person chose "Start anyway").
+      const caps: number[] = [];
+      if (budget !== undefined) caps.push(budget);
+      if (agent.maxBudgetUsd && agent.maxBudgetUsd > 0) caps.push(agent.maxBudgetUsd);
+      if (q.input.maxBudgetUsd && q.input.maxBudgetUsd > 0) caps.push(q.input.maxBudgetUsd);
+      const allowance = q.input.overrideLimit ? undefined : deps.allowanceUsd?.(agent.id);
+      if (allowance !== undefined && allowance > 0) caps.push(allowance);
+      budget = caps.length ? Math.min(...caps) : undefined;
 
       const mcp = mcpFor(run, a, cwd);
       // Read once per turn: the note and the options below use the same answer.
@@ -2805,6 +2855,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         const i = queue.indexOf(runId);
         if (i >= 0) queue.splice(i, 1);
         queued.delete(runId);
+        held.delete(runId);
         run.status = 'stopped';
         run.error = truncate(redact(why), 500);
         run.endedAt = nowIso();
@@ -2898,6 +2949,15 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
     pause(runId: string): Promise<void> {
       return pauseSession(runId);
+    },
+
+    startAnyway(runId: string): boolean {
+      const q = queued.get(runId);
+      const run = runs.get(runId);
+      if (!q || !run || run.status !== 'queued') return false;
+      q.input.overrideLimit = true;
+      pump();
+      return true;
     },
 
     async decide(needId: string, decision: Decision, note?: string): Promise<NeedItem> {

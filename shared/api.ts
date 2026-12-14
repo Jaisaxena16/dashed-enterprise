@@ -167,6 +167,8 @@ export interface AgentInput {
   useWorktree?: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;
+  /** Most this agent may spend in a local day. null on an update clears it. */
+  dailyLimitUsd?: number | null;
   autoStart?: boolean;
   /** Its figure in the studio. null on an update goes back to the default look. */
   look?: AgentDef['look'] | null;
@@ -286,6 +288,8 @@ export interface StartRunRequest {
   untrustedInput?: boolean;
   /** Upload ids (at most 20) to attach. A run for a task also gets the task's own attachments: the task's files first, then these, deduped by id, 20 at most. */
   attachments?: string[];
+  /** The person answered "Start anyway" to a spending, plan or quiet-hours question (409 with detail "over-limit"). */
+  startAnyway?: boolean;
 }
 /** POST /api/job-chains */
 export interface CreateJobChainRequest {
@@ -307,12 +311,14 @@ export interface ReassignJobRequest {
 }
 export interface RunMessageRequest {
   text: string;
+  startAnyway?: boolean;
   /** Upload ids (at most 20) to attach to this message. */
   attachments?: string[];
 }
 /** POST /api/runs/:id/follow-up */
 export interface RunFollowUpRequest {
   text: string;
+  startAnyway?: boolean;
   /** Upload ids (at most 20) to attach to the follow-up. */
   attachments?: string[];
 }
@@ -552,6 +558,15 @@ export const ROUTES = {
   scheduleRemove: 'DELETE /api/schedules/:id',
   /** Run it once now, whether or not Autopilot is on. Answers the schedule. */
   scheduleRunNow: 'POST /api/schedules/:id/run',
+  alerts: 'GET /api/alerts',
+  alertsUpdate: 'PUT /api/alerts',
+  alertChannelAdd: 'POST /api/alerts/channels',
+  alertChannelUpdate: 'PATCH /api/alerts/channels/:id',
+  alertChannelRemove: 'DELETE /api/alerts/channels/:id',
+  alertChannelTest: 'POST /api/alerts/channels/:id/test',
+  reports: 'GET /api/reports',
+  reportMake: 'POST /api/reports/make',
+  spend: 'GET /api/spend',
 
   /** Results come back to the task. Accept moves it to the first finished status. */
   resultAccept: 'POST /api/tasks/:id/result/accept',

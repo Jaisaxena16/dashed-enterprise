@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import type { ServerEvent } from '../shared/api.ts';
 import type { AgentDef, Grant, NeedItem, Run, Settings } from '../shared/types.ts';
-import type { DashedTools, Logger, QueryFn, Registry, Runner, SkillCatalogue, SkillRouter, Tasks } from '../server/contracts.ts';
+import type { DashedTools, Logger, QueryFn, Registry, Runner, RunnerDeps, SkillCatalogue, SkillRouter, Tasks } from '../server/contracts.ts';
 
 import { isolateAppData } from './helpers/paths.ts';
 // A private data folder and the fake SDK BEFORE any server module is imported.
@@ -18,7 +18,7 @@ const APP_DATA = isolateAppData(TMP);
 process.env.DASHED_FAKE_RUNNER = '1';
 fs.mkdirSync(APP_DATA, { recursive: true });
 
-const { createRunner } = await import('../server/agents/runner.ts');
+const { createRunner, fakeQuery } = await import('../server/agents/runner.ts');
 const { createPolicy } = await import('../server/agents/policy.ts');
 const { createDashedTools } = await import('../server/agents/dashed-tools.ts');
 const { agentSystemAppend, dataBlock } = await import('../server/agents/rules.ts');
@@ -89,7 +89,7 @@ interface Harness {
 
 const runners: Runner[] = [];
 
-function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean } = {}): Harness {
+function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> } = {}): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const grants: Grant[] = [];
@@ -154,7 +154,7 @@ function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Part
   // One store per harness, as in production (one JsonStore per process). Two JsonStore instances on
   // the same folder can collide on temp file names when they write in the same millisecond.
   const store = new JsonStore(opts.storeDir ?? path.join(DATA_DIR, `store-${runners.length + 1}`));
-  const runner = createRunner({ store, bus, log, settings: () => settings, registry, policy: createPolicy(), catalogue, router, dashedTools, tasks, claudeJson: () => ({ projects: Object.fromEntries(TRUSTED) }), claudeDir: path.join(TMP, 'no-user-claude'), ...(opts.query ? { query: opts.query } : {}) });
+  const runner = createRunner({ store, bus, log, settings: () => settings, registry, policy: createPolicy(), catalogue, router, dashedTools, tasks, claudeJson: () => ({ projects: Object.fromEntries(TRUSTED) }), claudeDir: path.join(TMP, 'no-user-claude'), ...(opts.query ? { query: opts.query } : {}), ...(opts.gate ?? {}) });
   runners.push(runner);
   return { runner, events, grants, links, errors, settings, agents };
 }
@@ -983,4 +983,95 @@ test('trust: with Use all on, project .mcp.json servers you have not approved ar
   const off = await optionsFor({ useAllMcpServers: false }, {}, ['someserver'], folder);
   assert.equal(off.strictMcpConfig, true);
   assert.deepEqual((off.settings as Record<string, string[]>).disabledMcpjsonServers, ['never'], 'only your own disabled list, nothing is loaded anyway');
+});
+
+// ---------------------------------------------------------------- limits hold the work Dashed starts on its own
+
+const refused = { ok: false as const, kind: 'daily' as const, reason: 'the daily limit of $5 is reached', wait: 'wait until tomorrow', ask: 'This goes over your daily limit of $5.' };
+
+test('limits: an automated start is held while a limit says no, says why, and starts by itself when the answer changes', async () => {
+  let allow = false;
+  const held: string[] = [];
+  const released: string[] = [];
+  const h = harness({
+    agents: [agentDef({ level: 'read' })],
+    gate: { startGate: () => (allow ? { ok: true } : refused), onHold: (r, c) => void held.push(`${r.id} ${c.kind}`), onRelease: (r) => void released.push(r.id) },
+  });
+  const run = await h.runner.start({ agentId: 'fixer', prompt: 'Look at the pipeline', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 60));
+  const waiting = h.runner.get(run.id)!;
+  assert.equal(waiting.status, 'queued', 'held, not dropped and not started');
+  assert.equal(waiting.currentStep, 'Held: the daily limit of $5 is reached');
+  assert.deepEqual(held, [`${run.id} daily`]);
+  h.runner.kick?.();
+  h.runner.kick?.();
+  assert.equal(held.length, 1, 'the hold is announced once, however often the queue is looked at');
+  allow = true;
+  h.runner.kick?.();
+  await waitFor(() => h.runner.get(run.id)?.status !== 'queued', 'the run to start');
+  assert.deepEqual(released, [run.id]);
+  assert.notEqual(h.runner.get(run.id)?.currentStep?.startsWith('Held'), true);
+});
+
+test('limits: a start the person made is never held by the runner (the page asked first)', async () => {
+  const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => refused } });
+  for (const origin of ['manual', 'command', 'drag', 'session'] as const) {
+    const run = await h.runner.start({ agentId: 'fixer', prompt: `go ${origin}`, origin, folder: project() });
+    await waitFor(() => h.runner.get(run.id)?.status !== 'queued', `a ${origin} run to start`);
+  }
+});
+
+test('limits: every automated origin is held (autopilot, chain and the chief of staff)', async () => {
+  const held: string[] = [];
+  const h = harness({ agents: [agentDef({ level: 'read' })], concurrency: undefined, gate: { startGate: () => refused, onHold: (r: { id: string }) => void held.push(r.id) } } as never);
+  const ids: string[] = [];
+  for (const origin of ['autopilot', 'chain', 'chief'] as const) ids.push((await h.runner.start({ agentId: 'fixer', prompt: `go ${origin}`, origin, folder: project() })).id);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual([...held].sort(), [...ids].sort());
+  for (const id of ids) assert.equal(h.runner.get(id)?.status, 'queued');
+});
+
+test('limits: Start anyway lets one held run go although the limit still says no; stopping a held run ends it', async () => {
+  const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => refused } });
+  const a = await h.runner.start({ agentId: 'fixer', prompt: 'one', origin: 'autopilot', folder: project() });
+  const b = await h.runner.start({ agentId: 'fixer', prompt: 'two', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(h.runner.startAnyway?.(a.id), true);
+  await waitFor(() => h.runner.get(a.id)?.status !== 'queued', 'the released run to start');
+  assert.equal(h.runner.get(b.id)?.status, 'queued', 'the other one is still held');
+  assert.equal(h.runner.startAnyway?.('nope'), false);
+  await h.runner.stop(b.id);
+  assert.equal(h.runner.get(b.id)?.status, 'stopped');
+  assert.equal(h.runner.startAnyway?.(b.id), false, 'a stopped run cannot be released');
+});
+
+// ---------------------------------------------------------------- one run never spends more than the smallest limit
+
+async function budgetSeen(agentBudget: number | undefined, runBudget: number | undefined, extra: Partial<RunnerDeps> & { override?: boolean } = {}): Promise<number | undefined> {
+  const seen: (number | undefined)[] = [];
+  const h = harness({
+    agents: [agentDef({ level: 'read', ...(agentBudget !== undefined ? { maxBudgetUsd: agentBudget } : {}) })],
+    query: ((p: Parameters<typeof fakeQuery>[0]) => {
+      seen.push((p.options as { maxBudgetUsd?: number }).maxBudgetUsd);
+      return fakeQuery(p);
+    }) as QueryFn,
+    gate: { ...(extra.allowanceUsd ? { allowanceUsd: extra.allowanceUsd } : {}) } as never,
+  });
+  const run = await h.runner.start({ agentId: 'fixer', prompt: 'Budget check', origin: 'autopilot', folder: project(), ...(runBudget !== undefined ? { maxBudgetUsd: runBudget } : {}), ...(extra.override ? { overrideLimit: true } : {}) });
+  await waitFor(() => h.runner.get(run.id)?.endedAt, 'the run to end');
+  return seen[0];
+}
+
+test('budget: a schedule cannot raise a run above the agent own limit (the smaller of the two wins)', async () => {
+  assert.equal(await budgetSeen(0.5, 1.5), 0.5);
+  assert.equal(await budgetSeen(2, 0.75), 0.75);
+  assert.equal(await budgetSeen(undefined, 1.5), 1.5);
+  assert.equal(await budgetSeen(0.5, undefined), 0.5);
+});
+
+test('budget: what is left of the daily and monthly allowance caps one run too, unless the person chose Start anyway', async () => {
+  assert.equal(await budgetSeen(2, 1.5, { allowanceUsd: () => 0.4 }), 0.4);
+  assert.equal(await budgetSeen(0.3, 1.5, { allowanceUsd: () => 0.4 }), 0.3);
+  assert.equal(await budgetSeen(2, 1.5, { allowanceUsd: () => undefined }), 1.5);
+  assert.equal(await budgetSeen(2, 1.5, { allowanceUsd: () => 0.4, override: true }), 1.5);
 });
