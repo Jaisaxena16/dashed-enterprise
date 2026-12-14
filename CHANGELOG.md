@@ -36,6 +36,12 @@ Safer data, a real audit trail and easier upkeep.
 - If a change cannot be saved, the change is undone and the answer is a plain sentence with status 503. Health reports the data folder as not writable until a save works again.
 - Backups: **Back up now** in Settings, `npm run backup`, `npm run restore`, and an automatic daily backup that keeps the newest 10.
 
+- Two saves at the same moment can no longer leave a change on disk that was reported as failed, or erase one reported as saved: after a failed save every save already waiting behind it is refused too, and everything goes back to the last copy that reached the disk. `/api/health` names the files that cannot be saved.
+- A data file that is only locked for a moment is read again instead of being treated as damaged, and a damaged file that cannot be moved aside is never overwritten.
+- A restore keeps the live activity log and adds a line for the restore, refuses a backup that lists sign-in keys or other files a backup never holds, and says where your old data is if anything goes wrong. A backup that fails part way is removed, and unchanged uploads are linked to the earlier backup instead of copied again.
+- The activity download holds every line, not just the newest 10,000. `npm run update` says why `npm ci` failed before it starts Dashed again.
+- Checked boxes and range sliders use a deeper orange and a darker track so they are easy to see on every background.
+
 ### Audit trail
 
 - Every run, approval, task, agent and settings change, request form link change, received request, backup and recovery is written to a monthly file. Secrets are never written.
