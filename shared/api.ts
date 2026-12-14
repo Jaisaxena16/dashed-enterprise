@@ -53,6 +53,32 @@ export function requestDeskPortFor(port: number): number {
 
 // ---------------------------------------------------------------- snapshot and events
 
+/** A message Dashed keeps in front of the owner until they dismiss it (for example, that a damaged file was recovered). */
+export interface AppNotice {
+  id: string;
+  kind: 'recovered' | 'empty' | 'info';
+  text: string;
+  at: string;
+}
+
+/** One line of the audit trail (server/audit.ts), as the Activity log shows it. */
+export interface AuditItem {
+  ts: string;
+  kind: string;
+  actor: string;
+  summary: string;
+  ids?: Record<string, string | number>;
+  data?: Record<string, unknown>;
+}
+
+export interface BackupItem {
+  name: string;
+  created: string;
+  version: string;
+  files: number;
+  bytes: number;
+}
+
 export interface Snapshot {
   bootId: string;
   seq: number;
@@ -74,6 +100,8 @@ export interface Snapshot {
   stats: { skills: number; mcpServers: number; sessionsOutsideToday: number; runsToday: number };
   /** Devices waiting to be let in with "Add a device". Never the code or the secret. */
   pairing?: PairingInfo[];
+  /** Notices the owner has not dismissed yet. */
+  notices?: AppNotice[];
 }
 
 export type ServerEvent =
@@ -98,6 +126,7 @@ export type ServerEvent =
   | { t: 'requests'; requests: EmployeeRequest[] }
   | { t: 'request'; request: EmployeeRequest; arrived?: boolean }
   | { t: 'pairing'; pairing: PairingInfo[] }
+  | { t: 'notices'; notices: AppNotice[] }
   | { t: 'toast'; level: 'info' | 'success' | 'warn' | 'error'; text: string };
 
 /** SSE frames carry `id: <bootId>:<seq>` and `data: <ServerEvent JSON>`. On reconnect the client
@@ -516,6 +545,15 @@ export const ROUTES = {
 
   settingsGet: 'GET /api/settings',
   settingsUpdate: 'PUT /api/settings',
+
+  /** The audit trail, newest first. Query: from, to (YYYY-MM-DD), kind, limit. With format=csv or format=jsonl it downloads the file instead. */
+  audit: 'GET /api/audit',
+  /** Hide a notice. */
+  noticeDismiss: 'POST /api/notices/:id/dismiss',
+  /** The finished backups in DATA_DIR/backups, newest first. */
+  backups: 'GET /api/backups',
+  /** Make a backup now (the last 10 are kept). Answers the BackupItem. */
+  backupNow: 'POST /api/backup',
 
   /** The plan usage card's refresh button. No body. Returns IntegrationStatus['claude'] after asking; once per 30 s (429 with the wait). */
   claudeUsageRefresh: 'POST /api/claude/usage/refresh',

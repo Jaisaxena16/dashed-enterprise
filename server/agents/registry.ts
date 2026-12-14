@@ -194,8 +194,9 @@ class AgentRegistry implements Registry {
     }
     if (!next.length) throw bad('None of those agents were found, so the order did not change.');
     for (const id of known) if (!seen.has(id)) next.push(id);
+    const before = JSON.stringify(this.data);
     this.data.order = next;
-    await this.saveAgents();
+    await this.saveAgents(before);
     this.bus.emit({ t: 'agents.order', ids: next });
     return this.list();
   }
@@ -246,8 +247,9 @@ class AgentRegistry implements Registry {
     if (f.folder) def.folder = f.folder;
     if (typeof f.maxBudgetUsd === 'number') def.maxBudgetUsd = f.maxBudgetUsd;
     if (sourceRef) def.sourceRef = sourceRef;
+    const before = JSON.stringify(this.data);
     this.data.custom.push(def);
-    await this.saveAgents();
+    await this.saveAgents(before);
     const shown = this.present(def);
     this.bus.emit({ t: 'agent', agent: shown });
     if (input.saveAsClaudeAgent === true) await this.saveAsClaudeAgent(shown);
@@ -265,6 +267,7 @@ class AgentRegistry implements Registry {
     const now = new Date().toISOString();
     const level = f.level ?? current.level;
     if (level === 'change' && (f.autoStart ?? current.autoStart)) f.autoStart = false;
+    const before = JSON.stringify(this.data);
     if (current.builtin) {
       this.data.builtinEdits[id] = { ...(this.data.builtinEdits[id] ?? {}), ...f, updatedAt: now };
     } else {
@@ -272,7 +275,7 @@ class AgentRegistry implements Registry {
       if (i < 0) throw new HttpError(404, 'That agent was not found.');
       this.data.custom[i] = applyEdits(this.data.custom[i], { ...f, updatedAt: now });
     }
-    await this.saveAgents();
+    await this.saveAgents(before);
     const updated = this.get(id);
     if (!updated) throw new HttpError(404, 'That agent was not found.');
     this.bus.emit({ t: 'agent', agent: updated });
@@ -287,12 +290,13 @@ class AgentRegistry implements Registry {
       throw bad(`${agent.name} is a built-in agent, so it cannot be removed. You can edit it instead.`);
     }
     // Only the definition goes: its runs, their outputs and the run history stay where they are (store 'runs').
+    const before = JSON.stringify(this.data);
     this.data.custom = this.data.custom.filter((d) => d.id !== id);
     if (this.data.order) this.data.order = this.data.order.filter((x) => x !== id);
-    await this.saveAgents();
-    const before = this.grantList.length;
+    await this.saveAgents(before);
+    const grantsBefore = this.grantList.length;
     this.grantList = this.grantList.filter((g) => g.agentId !== id);
-    if (this.grantList.length !== before) await this.store.write('grants', this.grantList);
+    if (this.grantList.length !== grantsBefore) await this.store.write('grants', this.grantList);
     this.bus.emit({ t: 'agent.removed', id });
   }
 
@@ -592,8 +596,14 @@ class AgentRegistry implements Registry {
     return Array.isArray(raw) ? raw.filter((g): g is Grant => isObj(g) && typeof g.id === 'string' && typeof g.agentId === 'string' && typeof g.folder === 'string') : [];
   }
 
-  private async saveAgents(): Promise<void> {
-    await this.store.write('agents', this.data);
+  /** Saves the agents. When the disk refuses, the change is taken back (`before` is the agents as they were) and the error goes on. */
+  private async saveAgents(before: string): Promise<void> {
+    try {
+      await this.store.write('agents', this.data);
+    } catch (err) {
+      this.data = JSON.parse(before) as AgentsFile;
+      throw err;
+    }
   }
 
   private withEdits(def: AgentDef): AgentDef {

@@ -15,6 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CSRF_HEADER, HOOK_HEADER, ROUTES, SESSION_COOKIE } from '../shared/api.ts';
 import { redact } from './redact.ts';
 import { PairError, type Pairing } from './pairing.ts';
+import { StoreWriteError } from './store.ts';
 import type { SessionKeys } from './session-keys.ts';
 
 export class HttpError extends Error {
@@ -77,6 +78,12 @@ export class Router {
       if (ok) return { handler: r.handler, params };
     }
     return null;
+  }
+
+  /** Wraps every route added so far, for example to run each one as a named actor. */
+  wrapAll(wrap: (handler: Handler) => Handler): this {
+    for (const r of this.routes) r.handler = wrap(r.handler);
+    return this;
   }
 }
 
@@ -483,6 +490,12 @@ async function handleApi(
     }
     if (err instanceof PairError) {
       sendJson(res, err.status, { error: err.message });
+      return;
+    }
+    if (err instanceof StoreWriteError) {
+      // The disk refused the save and the change was taken back, so the person is told, never shown a half-saved state.
+      opts.log.error(`API ${method} ${url.pathname} could not save ${err.storeName}`, err.cause);
+      sendJson(res, 503, { error: `Dashed could not save your ${err.storeName}, so nothing was changed. Check that its data folder has free space and is not read-only, then try again.` });
       return;
     }
     const message = redact(String((err as Error)?.message ?? err));

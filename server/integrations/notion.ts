@@ -914,8 +914,20 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     return task;
   }
 
-  async function persist(): Promise<void> {
-    await deps.store.write(LOCAL_STORE, data);
+  /** The saved tasks as text, taken before a change so a failed save can put them back. */
+  const snapshotData = (): string => JSON.stringify(data);
+
+  /**
+   * Saves the local tasks. When the disk refuses, the change is taken back from `before` (a snapshotData() taken before it
+   * was made), so Dashed never shows a task that was not saved, and the error goes on to the route (503).
+   */
+  async function persist(before?: string): Promise<void> {
+    try {
+      await deps.store.write(LOCAL_STORE, data);
+    } catch (err) {
+      if (before !== undefined) Object.assign(data, JSON.parse(before) as LocalData);
+      throw err;
+    }
   }
 
   function publishList(): void {
@@ -1378,6 +1390,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const folder = inputFolder(r.folder);
       const attachments = inputAttachments(r.attachments);
       const L = lists();
+      const before = snapshotData();
       const fallbackStatus = firstWithRole(L.statuses, 'todo') ?? L.statuses[0];
       const ids = resolveRefs(f);
       const statusId = ids.statusId ?? fallbackStatus.id;
@@ -1424,7 +1437,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         data.tasks.push(task);
       }
       applyLocalFields(task.id, agentId, folder, attachments);
-      await persist();
+      await persist(before);
       return publishTask(task);
     },
 
@@ -1438,6 +1451,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const ids = resolveRefs(f);
       const cur = merged(task);
       const change = changedFields(cur, f, ids);
+      const before = snapshotData();
 
       if (task.source === 'local') {
         const i = data.tasks.findIndex((t) => t.id === task.id);
@@ -1445,7 +1459,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         if (changed) next.lastEdited = iso();
         data.tasks[i] = next;
         applyLocalFields(task.id, agentId, folder, attachments);
-        await persist();
+        await persist(before);
         return publishTask(next);
       }
 
@@ -1476,7 +1490,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const lv = localValuesFrom(local, resolveRefs(change));
       const valuesChanged = Object.keys(lv).length > 0;
       if (valuesChanged) setValue(task.id, lv);
-      if (localChanged || valuesChanged) await persist();
+      if (localChanged || valuesChanged) await persist(before);
       if (page) {
         const fallback: Task = { ...task, lastEdited: iso() };
         if (change.title !== undefined) fallback.title = cleanLine(change.title, LIMITS.title);
@@ -1493,10 +1507,11 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
 
     async remove(id: string): Promise<{ id: string; where: 'local' | 'notion' }> {
       const task = mustFind(id);
+      const before = snapshotData();
       if (task.source === 'local') {
         data.tasks = data.tasks.filter((t) => t.id !== task.id);
         delete data.fields[task.id];
-        await persist();
+        await persist(before);
         publishList();
         deps.log.info(`Task deleted (Dashed only): ${truncate(task.title, 80)}`);
         return { id: task.id, where: 'local' };
@@ -1512,7 +1527,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       notesEditable.delete(task.id);
       editSeq += 1; // a refresh already under way must not bring it back
       delete data.fields[task.id];
-      await persist();
+      await persist(before);
       publishList();
       deps.log.info(`Task moved to the Notion trash: ${truncate(task.title, 80)}`);
       return { id: task.id, where: 'notion' };
@@ -1520,8 +1535,9 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
 
     async setUpdate(id: string, update: TaskUpdate): Promise<Task> {
       const task = mustFind(id);
+      const before = snapshotData();
       fieldsFor(task.id).update = inputUpdate(update, iso(), lists().statuses);
-      await persist();
+      await persist(before);
       return publishTask(task);
     },
 
@@ -1537,8 +1553,9 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       } catch (err) {
         throw writeProblem(err);
       }
+      const before = snapshotData();
       fieldsFor(task.id).update = { ...update, postedToNotion: iso() };
-      await persist();
+      await persist(before);
       return publishTask(task);
     },
 
