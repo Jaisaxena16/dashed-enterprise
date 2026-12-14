@@ -119,6 +119,8 @@ async function renameRetry(from: string, to: string): Promise<void> {
   }
 }
 
+const CUT_OFF = 'The upload was cut off before it finished.';
+
 /** Stream the request body into an open file, counting bytes. Resolves with over:true (and stops storing) past `max`. */
 function receive(req: IncomingMessage, fh: fs.promises.FileHandle, max: number): Promise<{ size: number; over: boolean }> {
   return new Promise((resolve, reject) => {
@@ -157,8 +159,9 @@ function receive(req: IncomingMessage, fh: fs.promises.FileHandle, max: number):
       );
     };
     const onEnd = () => settle(() => void writing.then(() => resolve({ size, over: false }), reject));
-    const onError = (err: Error) => settle(() => reject(err));
-    const onClose = () => settle(() => reject(new HttpError(400, 'The upload was cut off before it finished.')));
+    // A browser that closes the connection mid-upload raises "aborted" (or a reset): that is the same as the cut-off below.
+    const onError = (err: Error) => settle(() => reject(err.message === 'aborted' || (err as NodeJS.ErrnoException).code === 'ECONNRESET' ? new HttpError(400, CUT_OFF) : err));
+    const onClose = () => settle(() => reject(new HttpError(400, CUT_OFF)));
     req.on('data', onData);
     req.on('end', onEnd);
     req.on('error', onError);
@@ -259,6 +262,7 @@ export function createUploads(deps: UploadsDeps): Uploads {
       } catch (err) {
         await fh.close().catch(() => {});
         await fs.promises.rm(part, { force: true });
+        if (err instanceof HttpError && err.message === CUT_OFF) log.info(`An upload was cut off by the browser (${name}), so the unfinished file was removed.`);
         throw err;
       }
       await fh.close();

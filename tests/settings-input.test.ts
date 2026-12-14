@@ -12,3 +12,9 @@ test('roots must be a list of strings', () => {
     assert.match((r as { error: string }).error, /list of folder paths/);
   }
 });
+
+test('SEC-05: a form title or area name with hidden direction characters is refused', async () => {
+  const { checkTitle } = await import('../shared/request-desk.ts');
+  assert.equal(checkTitle('Help desk').ok, true);
+  for (const bad of ['Help\u202Edesk', 'Help\u200Bdesk', 'Help\u2066desk\u2069'])assert.equal(checkTitle(bad).ok, false, JSON.stringify(bad));
+});

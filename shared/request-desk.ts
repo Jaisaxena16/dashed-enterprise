@@ -47,7 +47,7 @@ export const DEFAULT_REQUEST_DESK: RequestDeskSettings = {
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
-const hasControl = (s: string): boolean => /[\u0000-\u001f\u007f<>]/.test(s);
+const hasControl = (s: string): boolean => /[\u0000-\u001f\u007f<>\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\u061c\ufeff]/.test(s);
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };

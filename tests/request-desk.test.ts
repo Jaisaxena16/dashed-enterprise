@@ -192,8 +192,8 @@ describe('submitting', () => {
     assert.equal(requests.list()[0].tool, 'automations');
   });
 
-  test('a filled honeypot, or a form sent in under four seconds, stores nothing and still looks like success', async () => {
-    for (const extra of [{ website: 'http://spam.example' }, { elapsedMs: 800 }, { elapsedMs: undefined }, { elapsedMs: 'fast' }]) {
+  test('a filled honeypot, or a form with no timer at all, stores nothing and still looks like success', async () => {
+    for (const extra of [{ website: 'http://spam.example' }, { elapsedMs: undefined }, { elapsedMs: 'fast' }]) {
       const r = await post(good(extra));
       assert.equal(r.status, 200);
       const out = JSON.parse(r.body);
@@ -205,6 +205,50 @@ describe('submitting', () => {
     // The fake status link opens nothing.
     const fake = JSON.parse((await post(good({ website: 'x' }))).body).status as string;
     assert.equal((await call('GET', fake)).status, 404);
+  });
+
+  test('SEC-09: a real person who sends the form in under four seconds is asked to wait and try again, and nothing is stored', async () => {
+    const r = await post(good({ elapsedMs: 800 }));
+    assert.equal(r.status, 429);
+    const out = JSON.parse(r.body);
+    assert.equal(out.ok, false);
+    assert.match(out.error, /try again|send it again/i);
+    assert.ok(Number(r.headers['retry-after']) > 0);
+    assert.equal(requests.list().length, 0);
+    // The same form a little later goes through.
+    assert.equal((await post(good({ elapsedMs: 4500 }))).status, 200);
+    assert.equal(requests.list().length, 1);
+  });
+
+  test('SEC-05: hidden direction and zero-width characters are removed from what is stored', async () => {
+    const r = await post(good({ title: 'Invoice‮gnp.exe​ broken', name: 'Al⁦ex⁩ Example', answers: { doing: 'Booking‮ a visit', happened: 'No email﻿ came out', when: 'today' } }));
+    assert.equal(r.status, 200, r.body);
+    const saved = requests.list()[0];
+    for (const text of [saved.title, saved.name, saved.answers.doing ?? '', saved.answers.happened ?? '']) assert.ok(!/[​‎‏‪-‮⁦-⁩﻿]/.test(text), JSON.stringify(text));
+    assert.equal(saved.title, 'Invoicegnp.exe broken');
+  });
+
+  test('SEC-08: one address cannot hold more than a few dozen connections open', async () => {
+    const cap = 8;
+    await desk.stop();
+    desk = createRequestDesk({ requests, settings: () => settings, dataDir: tmp, log, bodyTimeoutMs: 300, limits: { maxPerAddress: cap } });
+    await desk.apply();
+    const sockets: net.Socket[] = [];
+    const closed: boolean[] = [];
+    for (let i = 0; i < cap + 4; i++) {
+      await new Promise<void>((resolve) => {
+        const s = net.connect(desk.port(), '127.0.0.1', () => resolve());
+        s.on('close', () => closed.push(true));
+        s.on('error', () => undefined);
+        sockets.push(s);
+      });
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(closed.length, 4, 'the connections past the cap were closed');
+    // A normal request still works from a fresh connection once others are gone.
+    sockets.forEach((s) => s.destroy());
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await call('GET', base())).status, 200);
   });
 
   test('every field is checked, and the answer names the fields', async () => {

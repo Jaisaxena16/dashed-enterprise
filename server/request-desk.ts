@@ -39,8 +39,10 @@ export const MAX_UNTRIAGED = 100;
 /** The most addresses the rate limiters remember. Past it the oldest are forgotten first. */
 export const MAX_RATE_KEYS = 10_000;
 export const SWEEP_MS = 60_000;
-export const SOCKET_TIMEOUT_MS = 30_000;
+export const SOCKET_TIMEOUT_MS = 15_000;
 export const MAX_CONNECTIONS = 256;
+/** One address (or one reverse proxy) may hold this many connections open at once. */
+export const MAX_CONNECTIONS_PER_ADDRESS = 32;
 export const BUSY_MESSAGE = 'The form is busy. Try again in a little while.';
 export const SAVE_FAILED = 'The request could not be saved. Try again in a moment.';
 /** The policy for every page the desk serves. */
@@ -100,7 +102,8 @@ const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '
 /** JSON safe to place inside a script element: no "<" and no line separators, so nothing can close or break out of it. */
 export const scriptJson = (v: unknown): string => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
-const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+// Control characters, and the ones that hide or reorder text (direction overrides, zero-width): a title must read as it is stored.
+const CTRL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\u061c\ufeff]/g;
 const clean = (s: string): string => s.replace(CTRL, '');
 
 function safeEqual(a: string, b: string): boolean {
@@ -170,7 +173,7 @@ export interface RequestDeskDeps {
   bodyTimeoutMs?: number;
   socketTimeoutMs?: number;
   /** Other limits for tests. */
-  limits?: { submitsPerHour?: number; globalPerHour?: number; maxUntriaged?: number };
+  limits?: { submitsPerHour?: number; globalPerHour?: number; maxUntriaged?: number; maxPerAddress?: number };
   /** Called when a new port or bind could not start and the desk kept the old one, so the app can put the saved settings back. */
   onRollback?: (previous: { bind: 'local' | 'network'; port: number }) => void;
 }
@@ -513,9 +516,12 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return json(res, 400, { ok: false, errors: { form: 'Something in your request needs another look.' } });
     const b = body as Record<string, unknown>;
     // The hidden "website" field is for people who never see it, and no person finishes this form in four seconds.
+    // A filled trap field, or no timer at all, is a program: it is told it worked and nothing is stored. A real timer that reads
+    // under four seconds is more likely a quick person (or autofill), so they are asked, plainly, to wait a moment and send again.
     const trap = typeof b.website === 'string' && b.website.trim() !== '';
-    const fast = typeof b.elapsedMs !== 'number' || !Number.isFinite(b.elapsedMs) || b.elapsedMs < MIN_FILL_MS;
-    if (trap || fast) return json(res, 200, fakeAnswer(base));
+    const noTimer = typeof b.elapsedMs !== 'number' || !Number.isFinite(b.elapsedMs);
+    if (trap || noTimer) return json(res, 200, fakeAnswer(base));
+    if ((b.elapsedMs as number) < MIN_FILL_MS) return json(res, 429, { ok: false, error: 'That was quick. Please wait a few seconds, then send it again.' }, { 'Retry-After': '5' });
     const { errors, value } = validate(b);
     if (!value) return json(res, 400, { ok: false, errors });
     // Across every sender: a flood from many addresses fills the inbox just as well as one address does.
@@ -602,9 +608,26 @@ a:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius
       const server = http.createServer({ connectionsCheckingInterval: 2000, maxHeaderSize: 8192 }, handle);
       server.timeout = deps.socketTimeoutMs ?? SOCKET_TIMEOUT_MS;
       server.maxConnections = MAX_CONNECTIONS;
-      server.headersTimeout = 10_000;
-      server.requestTimeout = 20_000;
-      server.keepAliveTimeout = 5_000;
+      server.headersTimeout = 5_000;
+      server.requestTimeout = 15_000;
+      server.keepAliveTimeout = 3_000;
+      // One address cannot use up every connection: past the cap a new connection is closed at once.
+      const perAddress = new Map<string, number>();
+      const cap = deps.limits?.maxPerAddress ?? MAX_CONNECTIONS_PER_ADDRESS;
+      server.on('connection', (socket) => {
+        const ip = socket.remoteAddress ?? 'unknown';
+        const n = (perAddress.get(ip) ?? 0) + 1;
+        if (n > cap) {
+          socket.destroy();
+          return;
+        }
+        perAddress.set(ip, n);
+        socket.once('close', () => {
+          const left = (perAddress.get(ip) ?? 1) - 1;
+          if (left <= 0) perAddress.delete(ip);
+          else perAddress.set(ip, left);
+        });
+      });
       server.maxHeadersCount = 50;
       server.once('error', reject);
       server.listen(port, bind === 'network' ? '0.0.0.0' : '127.0.0.1', () => {

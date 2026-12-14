@@ -20,7 +20,7 @@ import type {
 import { REQUEST_STATUSES } from '../../shared/types.ts';
 import type { BaseDeps } from '../contracts.ts';
 import { HttpError } from '../http.ts';
-import { redact, truncate } from '../redact.ts';
+import { redactSecrets, truncate } from '../redact.ts';
 
 export const KEEP = 100;
 /** The file holds more than the list shows; once it passes this, the oldest closed requests are dropped. */
@@ -160,7 +160,8 @@ const pad = (n: number): string => String(n).padStart(4, '0');
 export const refFor = (n: number): string => `REQ-${pad(n)}`;
 const numberOf = (ref: string): number => Number(/^REQ-(\d+)$/.exec(ref)?.[1] ?? NaN);
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
-const CLEAN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+// Control characters and the ones that hide or reorder text (direction overrides, zero-width).
+const CLEAN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\u061c\ufeff]/g;
 const clean = (v: unknown, max: number): string => truncate(typeof v === 'string' ? v.replace(CLEAN, '').trim() : '', max);
 
 function cleanAnswers(raw: RequestAnswers): RequestAnswers {
@@ -383,7 +384,8 @@ export function createRequests(deps: BaseDeps): Requests {
     addUpdate(ref, text) {
       const s = file.items.find((x) => x.ref === ref);
       if (!s) throw new HttpError(404, 'No such request');
-      const line = truncate(redact(clean(text, MAX_NOTE)), MAX_NOTE);
+      // The owner wrote this note for the person who asked: keys are hidden, a phone number the owner typed stays.
+      const line = truncate(redactSecrets(clean(text, MAX_NOTE)), MAX_NOTE);
       if (!line) throw new HttpError(400, 'Write a note first');
       const now = new Date().toISOString();
       note(s, line, now);

@@ -69,6 +69,18 @@ export function redactDeep<T>(value: T): T {
   return value;
 }
 
+/** Like redactDeep, but only keys and tokens: names, emails and phone numbers stay. For what the owner needs to read in full. */
+export function redactSecretsDeep<T>(value: T): T {
+  if (typeof value === 'string') return redactSecrets(value) as T;
+  if (Array.isArray(value)) return value.map((v) => redactSecretsDeep(v)) as T;
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactSecretsDeep(v);
+    return out as T;
+  }
+  return value;
+}
+
 /** Characters that can hide text from a reviewer (bidi overrides, zero-width). */
 export function hasHiddenUnicode(text: string): boolean {
   return /[​-‏‪-‮⁦-⁩﻿]/.test(text);

@@ -4,7 +4,21 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ServerEvent, Snapshot } from '../shared/api.ts';
-import { redactDeep } from './redact.ts';
+import { redactDeep, redactSecretsDeep } from './redact.ts';
+
+/**
+ * What leaves the server on the event stream. Everything loses personal data as well as keys, except requests: the sender's
+ * name, address and phone are what the owner needs to answer them, so those lose keys only.
+ */
+export function redactEvent(event: ServerEvent): ServerEvent {
+  if (event.t === 'request') return redactSecretsDeep(event);
+  if (event.t === 'requests') return redactSecretsDeep(event);
+  if (event.t === 'snapshot') {
+    const { requests, ...rest } = event.snapshot;
+    return { t: 'snapshot', snapshot: { ...redactDeep(rest), requests: redactSecretsDeep(requests) } as Snapshot };
+  }
+  return redactDeep(event);
+}
 
 interface Frame {
   seq: number;
@@ -51,7 +65,7 @@ export class Bus {
     }
     const seq = ++this.seq;
     const id = `${this.bootId}:${seq}`;
-    const data = JSON.stringify(redactDeep(event));
+    const data = JSON.stringify(redactEvent(event));
     const frame: Frame = { seq, id, data };
     this.ring.push(frame);
     if (this.ring.length > 1500) this.ring.splice(0, this.ring.length - 1500);
@@ -104,7 +118,7 @@ export class Bus {
     const frame: Frame = {
       seq: this.seq,
       id: `${this.bootId}:${this.seq}`,
-      data: JSON.stringify(redactDeep({ t: 'snapshot', snapshot } satisfies ServerEvent)),
+      data: JSON.stringify(redactEvent({ t: 'snapshot', snapshot } satisfies ServerEvent)),
     };
     write(res, frame);
   }
