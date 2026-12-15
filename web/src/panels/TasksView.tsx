@@ -37,6 +37,7 @@ import {
   Play,
   PlugZap,
   Plus,
+  FolderKanban,
   RefreshCw,
   Search,
   Send,
@@ -1873,6 +1874,9 @@ export default function TasksView() {
                 Refresh
               </Button>
             ) : null}
+            <Button variant="quiet" icon={FolderKanban} data-focus-key="projects" onClick={() => useDashed.getState().openAgentEditor({ mode: 'projects' })}>
+              Projects
+            </Button>
             <Button variant={picked > 0 ? 'secondary' : 'accent'} icon={Plus} data-focus-key="new-task" onClick={() => useDashed.getState().openTaskForm({})}>
               New task
             </Button>

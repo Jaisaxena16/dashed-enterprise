@@ -28,6 +28,7 @@ import { HttpError } from '../http.ts';
 import { decideTrust, unreadableNote, UNTRUSTED_NOTE, type TrustDecision } from './trust.ts';
 import { CLAUDE_DIR, CLAUDE_JSON, OUTPUTS_DIR, PROJECT_DIR, canonical, dataPath, ensureDir, exists, insideAny, shortFolder } from '../paths.ts';
 import { redact, truncate } from '../redact.ts';
+import { REMEMBER_TOOL } from '../../shared/projects.ts';
 import { ROLE_TOOLS, SESSION_REPORT_TOOL, stopDashedToolProcesses } from './dashed-tools.ts';
 import { isClaudeImageName, killTree, ownProcessGroup, processImageName, processStartMs } from '../platform.ts';
 import { grantFor } from './policy.ts';
@@ -393,6 +394,16 @@ export async function fakePermission(options: Options, name: string, input: Json
   return { allowed: false, message: r && r.behavior === 'deny' ? r.message : 'Not allowed.' };
 }
 
+/** The scripted run calls the real in-process remember_for_project tool, so the whole proposal path is exercised. */
+async function fakeRemember(options: Options, input: Json): Promise<string> {
+  type Registered = { handler?: (args: unknown, extra: unknown) => Promise<{ content?: { text?: string }[] }> };
+  const cfg = options.mcpServers?.dashed as { instance?: { _registeredTools?: Record<string, Registered> } } | undefined;
+  const tool = cfg?.instance?._registeredTools?.remember_for_project;
+  if (!tool?.handler) return 'That tool is not available in this run.';
+  const out = await tool.handler(input, {});
+  return (out.content ?? []).map((c) => c.text ?? '').join('\n') || 'Done.';
+}
+
 function fakeRunTool(name: string, input: Json): string {
   switch (name) {
     case 'Read':
@@ -489,7 +500,7 @@ export async function* fakeQuery(params: { prompt: string; options: Options }): 
     let isError = !verdict.allowed;
     if (verdict.allowed) {
       try {
-        content = fakeRunTool(name, input);
+        content = name === REMEMBER_TOOL ? await fakeRemember(options, input) : fakeRunTool(name, input);
       } catch (err) {
         content = errText(err);
         isError = true;
@@ -508,6 +519,9 @@ export async function* fakeQuery(params: { prompt: string; options: Options }): 
   const sp = options.systemPrompt;
   const append = isRecord(sp) && sp.type === 'preset' ? str(sp.append) : '';
   if (append.includes(SESSION_REPORT_TOOL) && !prompt.includes('[fake:error]')) yield* use(SESSION_REPORT_TOOL, { status: 'done', message: 'The fake session finished its scripted steps.' });
+  // [fake:remember project="Name" text="One sentence"] makes the scripted agent suggest a line for a project.
+  const remember = /\[fake:remember project="([^"]+)" text="([^"]+)"\]/.exec(prompt);
+  if (remember) yield* use(REMEMBER_TOOL, { project: remember[1], text: remember[2] });
   if (signal?.aborted) return;
 
   if (prompt.includes('[fake:error]')) {
@@ -1834,13 +1848,14 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       }
     }
     // Keep-working sessions always get the dashed server, for session_report; so do agents with role tools.
-    if (agent.dashedTools?.length || run.keepWorking || Object.hasOwn(ROLE_TOOLS, agent.id)) {
+    if (agent.dashedTools?.length || run.keepWorking || Object.hasOwn(ROLE_TOOLS, agent.id) || (deps.projects?.()?.count() ?? 0) > 0) {
       try {
         servers.dashed = dashedTools.server(agent.dashedTools ?? [], {
           runId: run.id,
           folder: cwd,
           agent,
           ownerAsked: () => active.get(run.id)?.ownerAsked === true,
+          untrusted: () => run.untrustedInput === true || UNTRUSTED_ORIGINS.includes(run.origin),
           ...(run.keepWorking
             ? {
                 sessionReport: (report: SessionReport) => {
@@ -1873,6 +1888,16 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     }
   }
 
+  /** The owner's project notes for a run (server/projects.ts), already marked and capped. Never stops a run from starting. */
+  function notesFor(run: Run): string {
+    try {
+      return deps.projects?.()?.notesFor(run) ?? '';
+    } catch (err) {
+      log.warn('The project notes could not be read, so this run starts without them.', errText(err));
+      return '';
+    }
+  }
+
   async function execute(run: Run, q: Queued, a: Active): Promise<void> {
     const agent = a.agent;
     let plan: SegmentPlan | undefined = q.internal.segment; // undefined: the first (or only) turn
@@ -1895,6 +1920,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         mcpServers: Object.keys(servers),
         skippedMcp: skipped,
         dashedTools: agent.dashedTools,
+        projectNotes: notesFor(run),
       });
 
     for (let turn = 0; ; turn++) {

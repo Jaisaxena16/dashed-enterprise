@@ -906,9 +906,9 @@ export async function snoozeNeed(need: Pick<NeedItem, 'id' | 'title'>, choice: S
   }
 }
 
-export async function decideNeed(need: NeedItem, decision: Decision, note?: string): Promise<NeedItem | null> {
+export async function decideNeed(need: NeedItem, decision: Decision, note?: string, text?: string): Promise<NeedItem | null> {
   try {
-    const body: DecideRequest = note?.trim() ? { decision, note: note.trim() } : { decision };
+    const body: DecideRequest = { decision, ...(note?.trim() ? { note: note.trim() } : {}), ...(text?.trim() ? { text: text.trim() } : {}) };
     const updated = await api.post<NeedItem>(path(ROUTES.needDecide, { id: need.id }), body);
     if (updated && typeof updated === 'object' && 'id' in updated) useDashed.getState().apply({ t: 'need', need: updated });
     return updated ?? null;

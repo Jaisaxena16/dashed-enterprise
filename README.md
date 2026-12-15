@@ -60,6 +60,12 @@ Tasks live in Dashed, on your computer. You can add, edit, group and hand out ta
 
 When an agent finishes a task you started, the answer comes back to the task as a Result: a short summary, the files it wrote and when it finished. The task moves to a status you have called review (a "Waiting" status with the word review in its name), or stays where it is and says "Ready for review". Open the task to Accept it, which moves it to your first finished status, or Send back with a note, which carries on the same agent session with your note. A failed run shows its error with Try again, and a run you started from the command bar has Save as task in its drawer.
 
+## Project memory
+
+Tasks, then Projects, holds notes your agents read before they start: goals, decisions, people, do and don't, and things learned. A project covers some task categories and work folders; every run for one of them gets its notes, up to 8,000 characters. Each page keeps its last 20 versions, with Restore.
+
+Agents can suggest a line to remember, but nothing is saved until you choose Keep, Edit or Discard in Needs you. Notes live as Markdown files in the data folder (`projects/`) and are part of every backup. Dashed never writes into your work folders, and Claude Code still reads CLAUDE.md there.
+
 ## Schedules
 
 Agents, then Schedules, lists the work that starts by itself: the Morning briefing and any schedule you add. Each one has a name, an agent, the words it is given, the days and the time, and an optional spend limit. Nothing runs while Autopilot is off, nothing starts the moment you switch a schedule on, and a time missed while Dashed was closed catches up only if it is under six hours old. Home shows the next few under Coming up.

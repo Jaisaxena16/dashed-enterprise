@@ -105,6 +105,8 @@ export interface AppendExtras {
   dashedTools?: DashedToolGroup[];
   /** Short descriptions of the picked skills, by id (optional). */
   skillDescriptions?: Record<string, string>;
+  /** The owner's project notes for this run, already marked and capped (shared/projects.ts projectNotesBlock). Empty for none. */
+  projectNotes?: string;
 }
 
 const DASHED_TOOL_TEXT: Record<DashedToolGroup, string> = {
@@ -142,6 +144,10 @@ export function agentSystemAppend(agent: AgentDef, run: Run, pick: RoutePick, ex
       house,
     );
   }
+
+  // ---------------------------------------------------------------- the owner's project notes
+  // Their own words, so runs from an untrusted origin get them too. Nothing a run says changes them without the owner's yes.
+  if (extras.projectNotes?.trim()) out.push(extras.projectNotes.trim());
 
   // ---------------------------------------------------------------- Dashed rules
   const rules: string[] = [

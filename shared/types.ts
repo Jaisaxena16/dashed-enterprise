@@ -278,7 +278,7 @@ export interface RunStep {
  * reply: a keep-working session asked you something; allowing with a note sends the note as your reply.
  * review: an agent's result for a task is waiting for you (Accept, or Send back with a note). Decided through the task's result routes.
  */
-export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply' | 'review' | 'held';
+export type NeedKind = 'tool' | 'diff' | 'dispatch' | 'session' | 'statuses' | 'decision' | 'reply' | 'review' | 'held' | 'memory';
 export type Risk = 'low' | 'medium' | 'high';
 export type NeedStatus = 'pending' | 'allowed' | 'denied' | 'expired' | 'dismissed';
 
@@ -311,6 +311,8 @@ export interface NeedItem {
   snoozedUntil?: ISODate;
   /** A held item: the run or the schedule a limit is holding back. Start anyway releases it. */
   hold?: { runId?: string; scheduleId?: string };
+  /** A line an agent proposes for a project's Learned notes. Keep adds it, Discard drops it; nothing is saved before the owner decides. */
+  memory?: { projectId: string; projectName: string; text: string; agent: string };
 }
 
 // ---------------------------------------------------------------- dispatch jobs
@@ -544,6 +546,8 @@ export interface Task {
   attachments?: string[];
   /** What the last run for this task came back with (Dashed only, never written to Notion). */
   result?: TaskResult;
+  /** The project whose notes this task's runs get (server/projects.ts). Without one, the category and folder decide. Dashed only: never written to Notion. */
+  projectId?: string;
 }
 
 export interface Brief {

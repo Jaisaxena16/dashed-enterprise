@@ -381,6 +381,19 @@ describe('without Notion', () => {
     await assert.rejects(tasks.update(t.id, { attachments: ['not-an-upload'] }), bad);
   });
 
+  test('a task keeps its project, survives a restart, and is cleared by null; a bad id is refused', async () => {
+    serve();
+    const tasks = make({ env: {} });
+    const t = await tasks.create({ title: 'In a project', projectId: 'website' });
+    assert.equal(t.projectId, 'website');
+    assert.equal((await tasks.update(t.id, { title: 'Renamed' })).projectId, 'website', 'an update that does not mention it leaves it alone');
+    const again = createTasksWith({ ...deps, store: new JsonStore(tmp) }, { env: {} });
+    assert.equal(again.get(t.id)?.projectId, 'website');
+    assert.equal((await tasks.update(t.id, { projectId: null })).projectId, undefined);
+    await assert.rejects(tasks.update(t.id, { projectId: '../escape' }), bad);
+    await assert.rejects(tasks.create({ title: 'x', projectId: 'Not An Id' }), bad);
+  });
+
   test('tasks saved before the lists existed are migrated by status name', async () => {
     fs.writeFileSync(
       path.join(tmp, `${LOCAL_STORE}.json`),

@@ -36,6 +36,11 @@ export const ACTIVITY_KINDS: readonly KindOption[] = [
   { value: 'alert.failed', label: 'Alert could not be sent' },
   { value: 'alert.test', label: 'Test alert sent' },
   { value: 'report.made', label: 'Weekly report made' },
+  { value: 'project.created', label: 'Project added' },
+  { value: 'project.updated', label: 'Project notes changed' },
+  { value: 'project.restored', label: 'Project notes restored' },
+  { value: 'memory.kept', label: 'Project memory kept' },
+  { value: 'memory.discarded', label: 'Project memory discarded' },
 ];
 
 export const ALL_KINDS = 'all';
