@@ -1481,3 +1481,9 @@ button.step__label .chev {
     display: none;
   }
 }
+
+/* "Project notes included: ..." sits right under "Loaded for this run" and reads as part of it. */
+.rd-notes-line {
+  margin: calc(-1 * var(--s-3)) 0 var(--s-4);
+  padding: 0 16px;
+}

@@ -13,7 +13,7 @@ import { currentActor } from './audit.ts';
 import type { AuditKind } from './audit.ts';
 import type { BaseDeps, Runner, Tasks } from './contracts.ts';
 import { HttpError } from './http.ts';
-import { canonical, ensureDir, sameOrInside } from './paths.ts';
+import { canonical, ensureDir, pathInside, sameOrInside } from './paths.ts';
 import { redact } from './redact.ts';
 import {
   MAX_PENDING_PER_RUN,
@@ -92,6 +92,25 @@ export function createProjects(deps: ProjectsDeps): Projects {
   const queues = new Map<string, Promise<unknown>>();
   ensureDir(dir);
 
+  // Folder matching runs on every turn of every run, so the real path of a folder is worked out once and kept for a short while
+  // (a folder that is made, moved or linked later is picked up when the entry is old). Projects' own folders are checked at save.
+  const canon = new Map<string, { path: string; at: number }>();
+  const CANON_TTL_MS = 30_000;
+  const CANON_MAX = 1000;
+  function canonicalCached(folder: string): string {
+    const t = Date.now();
+    const hit = canon.get(folder);
+    if (hit && t - hit.at < CANON_TTL_MS) return hit.path;
+    if (canon.size >= CANON_MAX) canon.clear();
+    const c = canonical(folder);
+    canon.set(folder, { path: c, at: t });
+    return c;
+  }
+  const insideCached = (child: string, parent: string): boolean => pathInside(canonicalCached(child), canonicalCached(parent));
+  // The number of earlier versions per project, kept in memory: the snapshot is built on every change anywhere.
+  const versionCounts = new Map<string, number>();
+  const deciding = new Set<string>();
+
   const fileOf = (id: string): string => path.join(dir, `${id}.md`);
   const versionsDir = (id: string): string => path.join(dir, id, 'versions');
 
@@ -159,6 +178,11 @@ export function createProjects(deps: ProjectsDeps): Projects {
   loadAll();
 
   function versionFiles(id: string): string[] {
+    const found = readVersionNames(id);
+    versionCounts.set(id, found.length);
+    return found;
+  }
+  function readVersionNames(id: string): string[] {
     try {
       return fs
         .readdirSync(versionsDir(id))
@@ -171,7 +195,7 @@ export function createProjects(deps: ProjectsDeps): Projects {
     }
   }
 
-  const list = (): ProjectSummary[] => [...cache.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => summarize(p, versionFiles(p.id).length));
+  const list = (): ProjectSummary[] => [...cache.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => summarize(p, versionCounts.get(p.id) ?? versionFiles(p.id).length));
   const publish = (): void => bus.emit({ t: 'projects', projects: list() });
 
   // ---------------------------------------------------------------- writing
@@ -277,8 +301,12 @@ export function createProjects(deps: ProjectsDeps): Projects {
       const v = r.value;
       if (v.name !== undefined && [...cache.values()].some((p) => p.id !== id && p.name.toLowerCase() === (v.name as string).toLowerCase())) throw bad('You already have a project with that name. Pick another name.');
       const folders = v.folders !== undefined ? checkFolders(v.folders) : undefined;
+      const base = (body as Record<string, unknown>).baseUpdatedAt;
       return serial(id, async () => {
         const cur = mustProject(id);
+        // The editor sends the version it opened. If the page changed since (a line was kept from another screen), a save would
+        // silently drop that change, so it is refused and the editor offers to reload.
+        if (typeof base === 'string' && base !== cur.updatedAt) throw new HttpError(409, 'These notes changed since you opened them (a line may have been kept). Reload to see the new version, then make your change again.');
         const next: Project = {
           ...cur,
           ...(v.name !== undefined ? { name: v.name } : {}),
@@ -321,9 +349,16 @@ export function createProjects(deps: ProjectsDeps): Projects {
       return serial(id, async () => {
         const cur = mustProject(id);
         const old = service.version(id, versionId);
+        // The same checks as a create or an edit. An old name that another project uses now gets " (restored)" added, and an old folder
+        // that is no longer inside a work folder is left out, so a restore can never make two projects look the same or reach outside.
+        let name = old.name;
+        const taken = (n: string): boolean => [...cache.values()].some((q) => q.id !== id && q.name.toLowerCase() === n.toLowerCase());
+        for (let i = 1; taken(name); i++) name = `${old.name.slice(0, 80)} (restored${i > 1 ? ` ${i}` : ''})`;
+        const roots = (deps.settings().roots ?? []).filter((r) => typeof r === 'string' && r.trim());
+        const folders = old.folders.filter((f) => path.isAbsolute(f) && roots.some((r) => sameOrInside(canonical(f), r)));
         // The page as it is now is kept first (commit does that), so a restore can be undone with another restore.
-        const p = await commit({ id, name: old.name, folders: old.folders, categories: old.categories, notes: old.notes, updatedAt: now().toISOString() });
-        audit.record('project.restored', currentActor(), `Restored the project "${p.name}" to its version from ${versionTime(versionId)}.`, { project: id }, { version: versionId, replaced: cur.name });
+        const p = await commit({ id, name, folders, categories: old.categories, notes: old.notes, updatedAt: now().toISOString() });
+        audit.record('project.restored', currentActor(), `Restored the project "${p.name}" to its version from ${versionTime(versionId)}.`, { project: id }, { version: versionId, replaced: cur.name, renamed: name !== old.name, foldersLeftOut: old.folders.length - folders.length });
         return { ...p };
       });
     },
@@ -336,7 +371,7 @@ export function createProjects(deps: ProjectsDeps): Projects {
       return matchProjects(
         [...cache.values()],
         { projectId: task?.projectId, category: task?.category, folder: run.folder },
-        (child, parent) => sameOrInside(child, parent),
+        insideCached,
       );
     },
 
@@ -370,7 +405,7 @@ export function createProjects(deps: ProjectsDeps): Projects {
           : 'Nothing is saved unless you keep it. A kept line is added to the Learned notes of the project.',
         agentId: input.agentId,
         runId: input.runId,
-        memory: { projectId: project.id, projectName: project.name, text, agent: who },
+        memory: { projectId: project.id, projectName: project.name, text, agent: who, ...(input.untrusted ? { untrusted: true } : {}) },
       });
       return { ok: true, message: 'The owner will decide whether to keep it. Carry on with your work.' };
     },
@@ -400,12 +435,26 @@ export function createProjects(deps: ProjectsDeps): Projects {
         await runner.decide(needId, 'dismiss', 'The project is gone.');
         throw new HttpError(404, 'That project is gone, so the item was cleared.');
       }
-      await serial(id, async () => {
-        const cur = mustProject(id);
-        const run = need.runId ? runner.get(need.runId) : undefined;
-        const line = learnedLine(text, now(), { agent: mem.agent || 'An agent', ...(run ? { runId: run.id } : {}) });
-        await commit({ ...cur, notes: appendLearned(cur.notes, line), updatedAt: now().toISOString() });
-      });
+      // Two Keeps at once (a phone and a desktop) add one line: the second is refused while the first is being decided, and the
+      // item is checked again inside the project's queue in case it was decided in between.
+      if (deciding.has(needId)) throw new HttpError(409, 'This line is already being kept.');
+      deciding.add(needId);
+      try {
+        await serial(id, async () => {
+          const still = runner.needs().find((n) => n.id === needId);
+          if (!still || still.status !== 'pending') return;
+          const cur = mustProject(id);
+          const run = need.runId ? runner.get(need.runId) : undefined;
+          const line = learnedLine(text, now(), { agent: mem.agent || 'An agent', ...(run ? { runId: run.id } : {}), ...(mem.untrusted ? { untrusted: true } : {}) });
+          // The same line is never written twice (a Keep that was saved but not recorded is safe to repeat).
+          if (cur.notes.split(String.fromCharCode(10)).some((l) => l.trim() === line)) return;
+          await commit({ ...cur, notes: appendLearned(cur.notes, line), updatedAt: now().toISOString() });
+        });
+      } finally {
+        deciding.delete(needId);
+      }
+      const latest = runner.needs().find((n) => n.id === needId);
+      if (latest && latest.status !== 'pending') return latest;
       const done = await runner.decide(needId, 'allow');
       audit.record('memory.kept', currentActor(), `Kept a line for the project "${mem.projectName}"${edited ? ' after editing it' : ''}.`, { ...(need.agentId ? { agent: need.agentId } : {}), ...(need.runId ? { run: need.runId } : {}), project: id }, { edited });
       return done;

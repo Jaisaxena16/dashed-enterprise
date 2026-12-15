@@ -818,6 +818,17 @@ function RunLoad({ run, agent }: { run: Run; agent?: AgentDef }) {
   );
 }
 
+/** "Project notes included: Widgets, 1,240 characters": says out loud that the owner's notes went into this run's prompt. */
+function ProjectNotesLine({ run }: { run: Run }) {
+  const n = run.projectNotes;
+  if (!n) return null;
+  return (
+    <p className="rd-load__note rd-notes-line" data-project-notes>
+      Project notes included: {n.projects.length ? n.projects.join(', ') : 'a project'}, {n.chars.toLocaleString('en-AU')} characters.
+    </p>
+  );
+}
+
 function SkillsCompare({ run }: { run: Run }) {
   const picked = run.pick?.skills ?? [];
   const used = run.skillsUsed ?? [];
@@ -1193,6 +1204,7 @@ function RunBody({ run, agent }: { run: Run; agent?: AgentDef }) {
           <PendingCallout key={n.id} need={n} />
         ))}
       <RunLoad run={run} agent={agent} />
+      <ProjectNotesLine run={run} />
       <JobsBoard runId={run.id} />
       <section className="dsection rd-chat">
         <h3 className="fx-sr">Conversation</h3>

@@ -823,7 +823,7 @@ test('a run gets its project notes in the system prompt, whatever its origin, an
     return fakeQuery(p);
   };
   const asked: string[] = [];
-  const h = harness({ query, projects: () => ({ count: () => 1, notesFor: (r) => (asked.push(path.basename(r.folder)), r.folder.includes('boom') ? (() => { throw new Error('unreadable'); })() : block) }) });
+  const h = harness({ query, projects: () => ({ count: () => 1, matchesFor: () => [{ name: 'Widgets' } as never], notesFor: (r) => (asked.push(path.basename(r.folder)), r.folder.includes('boom') ? (() => { throw new Error('unreadable'); })() : block) }) });
   for (const origin of ['manual', 'chain', 'autopilot'] as const) {
     const run = await h.runner.start({ agentId: 'fixer', prompt: 'Look around', origin, folder: project() });
     const need = await waitFor(pendingTool(h, run.id), 'a tool need');
@@ -832,6 +832,9 @@ test('a run gets its project notes in the system prompt, whatever its origin, an
   }
   assert.equal(seen.length, 3);
   for (const s of seen) assert.ok(s.includes('<project-notes name="Widgets">'), s.slice(0, 200));
+  // The run says what it carried, so the drawer can show "Project notes included: Widgets, N characters".
+  const first = h.runner.list().find((r) => r.origin === 'manual' && !r.folder.includes('boom'));
+  assert.deepEqual(first?.projectNotes, { projects: ['Widgets'], chars: block.length });
   assert.equal(asked.length, 3);
   const run = await h.runner.start({ agentId: 'fixer', prompt: 'Look around', origin: 'manual', folder: project('boom') });
   const need = await waitFor(pendingTool(h, run.id), 'a tool need');

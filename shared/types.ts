@@ -232,6 +232,8 @@ export interface Run {
   untrustedInput?: boolean;
   skillsUsed: string[];
   currentStep?: string;
+  /** The project notes this run's prompt carried (the run drawer says so): the projects and how many characters of notes. */
+  projectNotes?: { projects: string[]; chars: number };
   stepCount: number;
   summary?: string; // final answer (redacted)
   error?: string;
@@ -314,7 +316,7 @@ export interface NeedItem {
   /** A held item: the run or the schedule a limit is holding back. Start anyway releases it. */
   hold?: { runId?: string; scheduleId?: string };
   /** A line an agent proposes for a project's Learned notes. Keep adds it, Discard drops it; nothing is saved before the owner decides. */
-  memory?: { projectId: string; projectName: string; text: string; agent: string };
+  memory?: { projectId: string; projectName: string; text: string; agent: string; /** The proposing run started from text Dashed did not get from the owner. */ untrusted?: boolean };
 }
 
 // ---------------------------------------------------------------- dispatch jobs

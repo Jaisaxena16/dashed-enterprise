@@ -257,7 +257,7 @@ export interface RunnerDeps extends BaseDeps {
   /** A held run was dropped at start because its agent no longer exists. Called before the run's own event. */
   onDropHeld?: (run: Run) => void;
   /** Project memory (server/projects.ts): the notes a run gets, and whether remember_for_project is offered. Late-bound like the tools. */
-  projects?: () => Pick<Projects, 'notesFor' | 'count'> | undefined;
+  projects?: () => (Pick<Projects, 'notesFor' | 'count'> & Partial<Pick<Projects, 'matchesFor'>>) | undefined;
 }
 export type CreateRunner = (deps: RunnerDeps) => Runner;
 

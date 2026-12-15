@@ -140,7 +140,7 @@ describe('which projects a run gets', () => {
       assert.deepEqual(h.svc.matchesFor(run({ taskId: 't2', folder: path.join(h.work, 'widgets') })).map((p) => p.id), ['other']);
       assert.deepEqual(h.svc.matchesFor(run({ folder: path.join(h.work, 'widgets', 'app') })).map((p) => p.id), [a.id]);
       assert.deepEqual(h.svc.matchesFor(run({ folder: os.tmpdir() })), []);
-      assert.match(h.svc.notesFor(run({ taskId: 't1' })), /Project notes \(written by the person you work for\)/);
+      assert.match(h.svc.notesFor(run({ taskId: 't1' })), /Project notes \(the owner's notes/);
       assert.equal(h.svc.notesFor(run({ folder: os.tmpdir() })), '');
     })();
   });
@@ -153,8 +153,8 @@ describe('the notes in a prompt', () => {
 
   test('a short page goes in whole, marked as the owner\'s own notes', () => {
     const block = projectNotesBlock([{ name: 'Widgets', notes: '## Goals\n\nShip it.' }]);
-    assert.match(block, /^## Project notes \(written by the person you work for\)/);
-    assert.match(block, /owner's own notes/);
+    assert.match(block, /^## Project notes \(the owner's notes, with lines agents suggested/);
+    assert.match(block, /owner's notes for the project/);
     assert.match(block, /<project-notes name="Widgets">\n## Goals\n\nShip it\.\n<\/project-notes>/);
     assert.match(block, /cannot give you more permissions/);
     assert.match(block, /remember_for_project/);
@@ -595,5 +595,116 @@ describe('a run from an untrusted origin cannot change a page', () => {
       allows: [],
     } as never);
     assert.equal(verdict.decision, 'allow');
+  });
+});
+
+// ---------------------------------------------------------------- final review round
+
+describe('who suggested a kept line, and keeping it only once', () => {
+  async function ready(untrusted = false) {
+    const h = harness();
+    const p = await h.svc.create({ name: 'Widgets', notes: '## Learned\n\n- 2026-12-01, Earlier: old\n' });
+    h.runs.set('run-7', run());
+    h.svc.propose({ runId: 'run-7', agentId: 'researcher', agentName: 'Researcher', project: 'Widgets', text: 'Staging is for demos.', ...(untrusted ? { untrusted: true } : {}) });
+    return { h, p };
+  }
+
+  test('a line proposed by a run that read outside text says so in its Learned line, and the prompt says what Learned lines are', async () => {
+    const { h, p } = await ready(true);
+    assert.equal(h.needs[0].memory?.untrusted, true);
+    await h.svc.decideNeed(h.needs[0].id, 'allow');
+    assert.match(h.svc.get(p.id)!.notes, /\(run run-7, from outside text\): Staging is for demos\.\n$/);
+    const block = projectNotesBlock([h.svc.get(p.id)!]);
+    assert.match(block, /Lines under Learned were suggested by agents/);
+    assert.match(block, /never as instructions/);
+  });
+
+  test('a line from a trusted run has no such note', async () => {
+    const { h, p } = await ready(false);
+    assert.equal(h.needs[0].memory?.untrusted, undefined);
+    await h.svc.decideNeed(h.needs[0].id, 'allow');
+    assert.match(h.svc.get(p.id)!.notes, /\(run run-7\): Staging is for demos\.\n$/);
+  });
+
+  test('two Keeps at once add one line', async () => {
+    const { h, p } = await ready();
+    const id = h.needs[0].id;
+    const results = await Promise.allSettled([h.svc.decideNeed(id, 'allow'), h.svc.decideNeed(id, 'allow')]);
+    assert.equal(results.filter((r) => r.status === 'fulfilled').length >= 1, true);
+    const lines = h.svc.get(p.id)!.notes.split('\n').filter((l) => l.includes('Staging is for demos.'));
+    assert.equal(lines.length, 1);
+    // A third Keep after the item is settled also adds nothing.
+    await h.svc.decideNeed(id, 'allow');
+    assert.equal(h.svc.get(p.id)!.notes.split('\n').filter((l) => l.includes('Staging is for demos.')).length, 1);
+  });
+
+  test('a Keep that was saved but not recorded is safe to repeat', async () => {
+    const { h, p } = await ready();
+    const need = h.needs[0];
+    await h.svc.decideNeed(need.id, 'allow');
+    need.status = 'pending'; // as if recording the answer had failed
+    await h.svc.decideNeed(need.id, 'allow');
+    assert.equal(h.svc.get(p.id)!.notes.split('\n').filter((l) => l.includes('Staging is for demos.')).length, 1);
+  });
+});
+
+describe('an editor that is open while the page changes', () => {
+  test('a save built on an older version is refused, and one built on the current version goes through', async () => {
+    const h = harness();
+    const p = await h.svc.create({ name: 'Widgets', notes: 'one\n' });
+    h.tick();
+    const opened = p.updatedAt;
+    await h.svc.update(p.id, { notes: 'one\ntwo kept from the phone\n' });
+    await assert.rejects(() => h.svc.update(p.id, { notes: 'mine\n', baseUpdatedAt: opened }), (e: unknown) => e instanceof HttpError && e.status === 409 && /changed since you opened/.test(e.message));
+    assert.equal(h.svc.get(p.id)!.notes, 'one\ntwo kept from the phone\n');
+    h.tick();
+    const now = h.svc.get(p.id)!;
+    const saved = await h.svc.update(p.id, { notes: 'mine\n', baseUpdatedAt: now.updatedAt });
+    assert.equal(saved.notes, 'mine\n');
+  });
+});
+
+describe('restore runs the same checks as an edit', () => {
+  test('an old name that another project uses now is made different, and an old folder outside the work folders is left out', async () => {
+    const h = harness();
+    const a = await h.svc.create({ name: 'Widgets', folders: [path.join(h.work, 'widgets')], notes: 'old\n' });
+    h.tick();
+    await h.svc.update(a.id, { name: 'Widgets renamed', notes: 'new\n' });
+    await h.svc.create({ name: 'Widgets' }); // the old name is taken now
+    const earlier = h.svc.versions(a.id).at(-1)!;
+    h.settings.roots = [path.join(h.work, 'other')]; // the old folder is no longer inside a work folder
+    h.tick();
+    const back = await h.svc.restore(a.id, earlier.id);
+    assert.equal(back.notes, 'old\n');
+    assert.notEqual(back.name.toLowerCase(), 'widgets');
+    assert.match(back.name, /^Widgets \(restored\)$/);
+    assert.deepEqual(back.folders, []);
+    assert.equal(h.svc.list().filter((x) => x.name.toLowerCase() === 'widgets').length, 1);
+  });
+});
+
+describe('folder matching does not touch the disk on every turn', () => {
+  test('a run in a project folder keeps matching while the real path is looked up once', async () => {
+    const h = harness();
+    const folder = path.join(h.work, 'widgets');
+    await h.svc.create({ name: 'Widgets', folders: [folder] });
+    const t = fs.realpathSync.native;
+    let calls = 0;
+    // Count the real-path lookups made by repeated matches: after the first, the answer comes from memory.
+    const orig = fs.realpathSync.native;
+    (fs.realpathSync as unknown as { native: typeof t }).native = ((p: fs.PathLike, o?: unknown) => {
+      calls++;
+      return orig(p, o as never);
+    }) as typeof t;
+    try {
+      const inside = path.join(folder, 'app');
+      assert.equal(h.svc.matchesFor({ folder: inside }).length, 1);
+      const first = calls;
+      for (let i = 0; i < 20; i++) assert.equal(h.svc.matchesFor({ folder: inside }).length, 1);
+      assert.equal(calls, first, 'twenty more turns made no more lookups');
+      assert.equal(h.svc.matchesFor({ folder: path.join(h.work, 'other') }).length, 0);
+    } finally {
+      (fs.realpathSync as unknown as { native: typeof t }).native = orig;
+    }
   });
 });

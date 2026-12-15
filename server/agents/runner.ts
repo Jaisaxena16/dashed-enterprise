@@ -1934,7 +1934,16 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   /** The owner's project notes for a run (server/projects.ts), already marked and capped. Never stops a run from starting. */
   function notesFor(run: Run): string {
     try {
-      return deps.projects?.()?.notesFor(run) ?? '';
+      const svc = deps.projects?.();
+      const text = svc?.notesFor(run) ?? '';
+      // Said where the owner can see it (the run drawer), so "were my notes used?" has an answer without reading the prompt.
+      const info = text ? { projects: (svc?.matchesFor?.(run) ?? []).map((p) => p.name), chars: text.length } : undefined;
+      if (JSON.stringify(info) !== JSON.stringify(run.projectNotes)) {
+        if (info) run.projectNotes = info;
+        else delete run.projectNotes;
+        touch(run);
+      }
+      return text;
     } catch (err) {
       log.warn('The project notes could not be read, so this run starts without them.', errText(err));
       return '';
