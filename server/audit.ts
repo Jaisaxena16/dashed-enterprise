@@ -35,6 +35,11 @@ export const AUDIT_KINDS = [
   'alert.failed',
   'alert.test',
   'report.made',
+  'project.created',
+  'project.updated',
+  'project.restored',
+  'memory.kept',
+  'memory.discarded',
 ] as const;
 export type AuditKind = (typeof AUDIT_KINDS)[number];
 

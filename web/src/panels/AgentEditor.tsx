@@ -48,6 +48,7 @@ import {
   type DraftMeta,
 } from './AgentWizard.tsx';
 import { ChainsDialog } from './ChainsDialog.tsx';
+import { ProjectsDialog } from './ProjectsDialog.tsx';
 import { SchedulesDialog } from './SchedulesDialog.tsx';
 import { ReportsDialog } from './ReportsDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
@@ -79,6 +80,7 @@ export function AgentEditorHost() {
       <ChainsDialog open={mode === 'chains'} onClose={close} />
       <SchedulesDialog open={mode === 'schedules'} onClose={close} />
       <ReportsDialog open={mode === 'reports'} onClose={close} />
+      <ProjectsDialog open={mode === 'projects'} onClose={close} />
       <ReorderDialog open={mode === 'reorder'} onClose={close} />
     </>
   );

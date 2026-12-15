@@ -1,6 +1,15 @@
 # Changelog
 
-## 1.2.0 - Schedules and results
+## 1.2.0 - Schedules, results, alerts, limits and project memory
+
+This release adds five things: schedules for work that repeats, results that come back to the task, alerts when you are away, spending limits with a weekly report, and project memory. Each is described below.
+
+### Project memory
+
+- Tasks, then Projects (or "projects" in the command bar): a project has a name, the task categories and work folders it covers, and a notes page with Goals, Decisions, People, Do and don't, and Learned. The page is a calm Markdown editor with a preview. The last 20 versions are kept and any can be restored; the page it replaces is kept too, so a restore can be undone.
+- Every run for a task in one of those categories, or inside one of those folders, gets the notes in its prompt, marked as your own notes and cut to 8,000 characters. When it is too long the oldest Learned lines are left out first, with a note saying so. A task can also name its project; the task form picks the one that covers its category.
+- Agents can only suggest. The new remember_for_project tool puts an item in Needs you ("<Agent> wants to remember for <project>: ...") with Keep, Edit and Discard. Keep adds the line to Learned with the date and the run. Runs that started from text you did not write (requests, chains, schedules) get the notes too, but they can never change them without your yes.
+- Notes are stored as plain Markdown files in the data folder, so they are included in backups and restores. Dashed never writes into your work folders, and Claude Code still reads CLAUDE.md there. The activity log records projects created, changed and restored, and lines kept or discarded.
 
 ### Review fixes for schedules and results
 

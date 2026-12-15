@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
 import { PORT, PORT_DEFAULT, REQUEST_DESK_PORT_DEFAULT, requestDeskPortFor } from '../../shared/api.ts';
 import type { AgentDef, Grant } from '../../shared/types.ts';
+import { REMEMBER_TOOL } from '../../shared/projects.ts';
 import type { CreatePolicy, Policy, PolicyVerdict, ToolContext } from '../contracts.ts';
 import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, sameOrInside } from '../paths.ts';
 import { hasHiddenUnicode, redact, truncate } from '../redact.ts';
@@ -980,6 +981,10 @@ function checkPlaywright(tool: string, input: Input, ctx: ToolContext): PolicyVe
 }
 
 function checkDashedTool(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
+  if (name === REMEMBER_TOOL) {
+    // It only asks the owner to keep one line: nothing is written until they choose Keep, so every agent may call it.
+    return allow('Asks the person you work for; changes nothing until they keep it.');
+  }
   if (name === SESSION_REPORT_TOOL) {
     // It only tells Dashed the goal is done or that the owner is needed; it changes nothing.
     return ctx.run.keepWorking === true ? allow('Reports to Dashed; changes nothing.') : deny('Only keep-working sessions report this way. Put your answer in your final message.');

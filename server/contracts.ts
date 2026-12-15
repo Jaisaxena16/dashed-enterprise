@@ -4,6 +4,7 @@
 import type { McpServerConfig, McpSdkServerConfigWithInstance, Options } from '@anthropic-ai/claude-agent-sdk';
 import type { UsageCall, UsageReading } from './claude-usage.ts';
 import type { Uploads } from './uploads.ts';
+import type { Projects } from './projects.ts';
 import type {
   CommandResponse,
   CreateTaskRequest,
@@ -255,6 +256,8 @@ export interface RunnerDeps extends BaseDeps {
   onRelease?: (run: Run) => void;
   /** A held run was dropped at start because its agent no longer exists. Called before the run's own event. */
   onDropHeld?: (run: Run) => void;
+  /** Project memory (server/projects.ts): the notes a run gets, and whether remember_for_project is offered. Late-bound like the tools. */
+  projects?: () => Pick<Projects, 'notesFor' | 'count'> | undefined;
 }
 export type CreateRunner = (deps: RunnerDeps) => Runner;
 
@@ -272,6 +275,8 @@ export interface DashedToolContext {
   agent: AgentDef;
   /** Keep-working sessions only: adds the session_report tool, which calls this. */
   sessionReport?: (report: SessionReport) => void;
+  /** The run started from text Dashed did not get from the owner (see UNTRUSTED_ORIGINS in the runner). */
+  untrusted?: () => boolean;
   /**
    * True while the run's latest message from a person is the owner's own words (the composer, the command bar,
    * a follow-up or a message into the session). Text from Notion, files, web pages and Dashed's own
@@ -291,6 +296,8 @@ export interface DashedToolsDeps {
   sessions: Sessions;
   /** The Chief of Staff's dispatcher (late-bound: it needs the runner, which needs these tools). */
   dispatcher?: () => Dispatcher | undefined;
+  /** Project memory (late-bound): remember_for_project only asks the owner, through this. */
+  projects?: () => Pick<Projects, 'propose' | 'count'> | undefined;
   /** Runs `fn` as this actor in the audit trail (an agent id), so a change an agent makes is recorded under its name. */
   runAs?: <T>(actor: string, fn: () => T) => T;
 }

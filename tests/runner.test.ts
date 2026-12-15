@@ -89,7 +89,7 @@ interface Harness {
 
 const runners: Runner[] = [];
 
-function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld'>> } = {}): Harness {
+function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld'>>; projects?: RunnerDeps['projects'] } = {}): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const grants: Grant[] = [];
@@ -154,7 +154,7 @@ function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Part
   // One store per harness, as in production (one JsonStore per process). Two JsonStore instances on
   // the same folder can collide on temp file names when they write in the same millisecond.
   const store = new JsonStore(opts.storeDir ?? path.join(DATA_DIR, `store-${runners.length + 1}`));
-  const runner = createRunner({ store, bus, log, settings: () => settings, registry, policy: createPolicy(), catalogue, router, dashedTools, tasks, claudeJson: () => ({ projects: Object.fromEntries(TRUSTED) }), claudeDir: path.join(TMP, 'no-user-claude'), ...(opts.query ? { query: opts.query } : {}), ...(opts.gate ?? {}) });
+  const runner = createRunner({ store, bus, log, settings: () => settings, registry, policy: createPolicy(), catalogue, router, dashedTools, tasks, claudeJson: () => ({ projects: Object.fromEntries(TRUSTED) }), claudeDir: path.join(TMP, 'no-user-claude'), ...(opts.query ? { query: opts.query } : {}), ...(opts.gate ?? {}), ...(opts.projects ? { projects: opts.projects } : {}) });
   runners.push(runner);
   return { runner, events, grants, links, errors, settings, agents };
 }
@@ -809,6 +809,35 @@ test('a live turn offers its usage call once, at its first model answer, and onl
   await waitFor(finished(h, run.id, 'done'), 'the run to finish');
   assert.equal(offered.length, 1, 'still once for the whole turn');
   assert.equal(h.runner.liveUsageCall?.(), undefined, 'nothing to ask once the turn has ended');
+});
+
+// ---------------------------------------------------------------- F5: project notes in the prompt
+
+test('a run gets its project notes in the system prompt, whatever its origin, and a failing notes lookup never stops it', async () => {
+  const { fakeQuery } = await import('../server/agents/runner.ts');
+  const block = '## Project notes (written by the person you work for)\n<project-notes name="Widgets">\n## Goals\n\nShip it.\n</project-notes>';
+  const seen: string[] = [];
+  const query: QueryFn = (p) => {
+    const sp = (p.options as { systemPrompt?: { append?: string } } | undefined)?.systemPrompt;
+    seen.push(sp?.append ?? '');
+    return fakeQuery(p);
+  };
+  const asked: string[] = [];
+  const h = harness({ query, projects: () => ({ count: () => 1, notesFor: (r) => (asked.push(path.basename(r.folder)), r.folder.includes('boom') ? (() => { throw new Error('unreadable'); })() : block) }) });
+  for (const origin of ['manual', 'chain', 'autopilot'] as const) {
+    const run = await h.runner.start({ agentId: 'fixer', prompt: 'Look around', origin, folder: project() });
+    const need = await waitFor(pendingTool(h, run.id), 'a tool need');
+    await h.runner.decide(need.id, 'allow');
+    await waitFor(finished(h, run.id, 'done'), 'the run to finish');
+  }
+  assert.equal(seen.length, 3);
+  for (const s of seen) assert.ok(s.includes('<project-notes name="Widgets">'), s.slice(0, 200));
+  assert.equal(asked.length, 3);
+  const run = await h.runner.start({ agentId: 'fixer', prompt: 'Look around', origin: 'manual', folder: project('boom') });
+  const need = await waitFor(pendingTool(h, run.id), 'a tool need');
+  await h.runner.decide(need.id, 'allow');
+  await waitFor(finished(h, run.id, 'done'), 'the run to finish');
+  assert.ok(!seen.at(-1)!.includes('<project-notes'), 'no notes, but the run still started');
 });
 
 test('token and limit helpers: usage, modelUsage, and percent or fraction utilization', async () => {

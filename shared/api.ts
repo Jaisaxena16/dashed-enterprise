@@ -1,5 +1,6 @@
 // Dashed HTTP API and live event stream: the single contract between server and web app.
 import type { Cadence } from './cadence.ts';
+import type { ProjectSummary } from './projects.ts';
 import type {
   AgentDef,
   Brief,
@@ -101,6 +102,8 @@ export interface Snapshot {
   jobChains: JobChain[];
   /** Every schedule, the built-in morning briefing first, each with its next run. */
   schedules?: ScheduleView[];
+  /** Every project (no notes: they are fetched one at a time). */
+  projects?: ProjectSummary[];
   stats: { skills: number; mcpServers: number; sessionsOutsideToday: number; runsToday: number };
   /** Devices waiting to be let in with "Add a device". Never the code or the secret. */
   pairing?: PairingInfo[];
@@ -128,6 +131,7 @@ export type ServerEvent =
   | { t: 'jobChain'; chain: JobChain }
   | { t: 'jobChain.removed'; id: string }
   | { t: 'schedules'; schedules: ScheduleView[] }
+  | { t: 'projects'; projects: ProjectSummary[] }
   | { t: 'requests'; requests: EmployeeRequest[] }
   | { t: 'request'; request: EmployeeRequest; arrived?: boolean }
   | { t: 'pairing'; pairing: PairingInfo[] }
@@ -332,6 +336,8 @@ export interface PreviewRunResponse {
 export interface DecideRequest {
   decision: Decision;
   note?: string;
+  /** A memory item only: the line as the owner edited it before keeping it. */
+  text?: string;
 }
 
 /** Status, priority and category are sent as the id from the person's list (a label is accepted too). */
@@ -354,6 +360,8 @@ export interface CreateTaskRequest {
   start?: boolean;
   /** Upload ids (at most 20) kept with the task. */
   attachments?: string[];
+  /** The project whose notes the task's runs get (an id from GET /api/projects). */
+  projectId?: string;
 }
 /** Every field is optional; a field that is absent is left alone. null clears priority, category, progress and due. */
 export interface UpdateTaskRequest {
@@ -370,6 +378,8 @@ export interface UpdateTaskRequest {
   assignees?: string[];
   agentId?: string | null;
   folder?: string | null;
+  /** null or an empty string goes back to choosing by category and folder. */
+  projectId?: string | null;
   /** Replaces the task's upload ids (at most 20). An empty list clears them. */
   attachments?: string[];
 }
@@ -558,6 +568,15 @@ export const ROUTES = {
   scheduleRemove: 'DELETE /api/schedules/:id',
   /** Run it once now, whether or not Autopilot is on. Answers the schedule. */
   scheduleRunNow: 'POST /api/schedules/:id/run',
+  /** Project memory (shared/projects.ts). Notes live in DATA_DIR/projects/<id>.md and the last 20 versions are kept. */
+  projects: 'GET /api/projects',
+  projectGet: 'GET /api/projects/:id',
+  projectCreate: 'POST /api/projects',
+  projectUpdate: 'PATCH /api/projects/:id',
+  projectVersions: 'GET /api/projects/:id/versions',
+  projectVersion: 'GET /api/projects/:id/versions/:version',
+  /** Body { version }. The page as it is now is kept first, so a restore can be undone. */
+  projectRestore: 'POST /api/projects/:id/restore',
   alerts: 'GET /api/alerts',
   alertsUpdate: 'PUT /api/alerts',
   alertChannelAdd: 'POST /api/alerts/channels',

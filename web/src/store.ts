@@ -18,6 +18,7 @@ import type {
   Settings,
   Task,
 } from '../../shared/types.ts';
+import type { ProjectSummary } from '../../shared/projects.ts';
 import type { ViewId } from '../../shared/views.ts';
 import { SERVICE_DESK_ID, sortRequests, upsertRequest, type RequestArrival } from './requests.ts';
 
@@ -77,6 +78,8 @@ export interface DashedState {
   jobChains: JobChain[];
   /** Repeating work, with the built-in morning briefing first (server/schedules.ts). */
   schedules: ScheduleView[];
+  /** The projects whose notes go into runs (server/projects.ts). Notes are fetched one at a time. */
+  projects: ProjectSummary[];
   handovers: Handover[];
   toasts: Toast[];
   /** Devices waiting to sign in with "Add a device", oldest first. */
@@ -93,7 +96,7 @@ export interface DashedState {
   /** The request open in the Requests drawer (the data table row id). */
   selectedRequestId?: number;
   commandOpen: boolean;
-  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder' | 'schedules' | 'reports'; agentId?: string; draft?: unknown };
+  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder' | 'schedules' | 'reports' | 'projects'; agentId?: string; draft?: unknown };
   taskForm?: { preset?: Record<string, unknown>; /** Edit this task (all its fields) instead of adding a new one. */ taskId?: string; /** Open the editor scrolled to the task files. */ files?: boolean; /** Where focus goes back to when the dialog closes (a data-focus-key on the card). */ returnTo?: string };
   /** fromText: the prompt was filled in from a task or an earlier run, so the run gets only its agent's MCP servers. */
   runComposer?: { agentId: string; taskId?: string; prompt?: string; folder?: string; keepWorking?: boolean; goal?: string; fromText?: boolean };
@@ -172,6 +175,7 @@ export const useDashed = create<DashedState>((set, get) => ({
   jobs: [],
   jobChains: [],
   schedules: [],
+  projects: [],
   handovers: [],
   toasts: [],
   pairing: [],
@@ -206,6 +210,7 @@ export const useDashed = create<DashedState>((set, get) => ({
           jobs: s.jobs ?? [],
           jobChains: s.jobChains ?? [],
           schedules: s.schedules ?? [],
+          projects: s.projects ?? [],
           pairing: s.pairing ?? [],
           notices: s.notices ?? [],
         });
@@ -224,6 +229,9 @@ export const useDashed = create<DashedState>((set, get) => ({
       }
       case 'schedules':
         set({ schedules: e.schedules ?? [] });
+        return;
+      case 'projects':
+        set({ projects: e.projects ?? [] });
         return;
       case 'jobChain.removed':
         set({ jobChains: get().jobChains.filter((c) => c.id !== e.id) });

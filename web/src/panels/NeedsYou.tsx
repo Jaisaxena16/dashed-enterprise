@@ -71,7 +71,7 @@ function forgetLeavingLater(id: string): void {
 const ALLOWING: ReadonlySet<Decision> = new Set<Decision>(['allow', 'allow_run', 'grant', 'apply', 'start']);
 
 /** Send one decision. Every button and shortcut for that item is disabled until it settles. */
-export async function sendDecision(need: NeedItem, decision: Decision, note?: string): Promise<boolean> {
+export async function sendDecision(need: NeedItem, decision: Decision, note?: string, text?: string): Promise<boolean> {
   if (useBusy.getState().busy[need.id]) return false;
   const allowing = ALLOWING.has(decision);
   // Where the owner acted, recorded BEFORE sending, so the mint orb for an allow leaves from this very row.
@@ -83,7 +83,7 @@ export async function sendDecision(need: NeedItem, decision: Decision, note?: st
   useBusy.setState((s) => ({ busy: { ...s.busy, [need.id]: decision } }));
   let ok = false;
   try {
-    ok = (await decideNeed(need, decision, note)) !== null;
+    ok = (await decideNeed(need, decision, note, text)) !== null;
     return ok;
   } finally {
     useBusy.setState((s) => {
@@ -108,6 +108,7 @@ export const KIND_LABEL: Record<NeedKind, string> = {
   reply: 'Question',
   review: 'Result to review',
   held: 'Held by a limit',
+  memory: 'Remember for a project',
 };
 
 const APP_LABEL: Record<SessionApp, string> = {
@@ -233,6 +234,8 @@ export function NeedActions({ need }: { need: NeedItem }) {
       );
     case 'review':
       return <ReviewBox need={need} />;
+    case 'memory':
+      return <MemoryBox need={need} />;
     case 'session':
       return (
         <div className="need-actions">
@@ -294,6 +297,71 @@ export function NeedActions({ need }: { need: NeedItem }) {
     default:
       return null;
   }
+}
+
+/** A line an agent suggests for a project's notes: Keep adds it to Learned, Edit changes the words first, Discard drops it. */
+function MemoryBox({ need }: { need: NeedItem }) {
+  const busy = useBusy((s) => s.busy[need.id]);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(need.memory?.text ?? '');
+  const id = useId();
+  const editBtn = useRef<HTMLButtonElement>(null);
+  const stop = () => {
+    setEditing(false);
+    setTimeout(() => editBtn.current?.focus(), 0);
+  };
+  if (editing) {
+    return (
+      <form
+        className="prj-mem__edit"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim() && !busy) void sendDecision(need, 'allow', undefined, text.trim());
+        }}
+      >
+        <label className="fx-sr" htmlFor={id}>
+          The line to keep
+        </label>
+        <textarea
+          id={id}
+          className="textarea need-reply__box"
+          rows={3}
+          maxLength={600}
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              stop();
+            }
+          }}
+        />
+        <div className="need-actions">
+          <Button variant="primary" type="submit" loading={busy === 'allow'} disabled={!text.trim() || (!!busy && busy !== 'allow')}>
+            Keep this version
+          </Button>
+          <Button variant="ghost" type="button" disabled={!!busy} onClick={stop}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="need-actions">
+      <Button variant="primary" loading={busy === 'allow'} disabled={!!busy && busy !== 'allow'} onClick={() => void sendDecision(need, 'allow')}>
+        Keep
+      </Button>
+      <Button ref={editBtn} disabled={!!busy} onClick={() => setEditing(true)}>
+        Edit
+      </Button>
+      <Button variant="danger" loading={busy === 'deny'} disabled={!!busy && busy !== 'deny'} onClick={() => void sendDecision(need, 'deny')}>
+        Discard
+      </Button>
+    </div>
+  );
 }
 
 /** A result to review: Accept, or Send back with a note (the note is required, so the agent knows what to change). */
@@ -571,6 +639,13 @@ export function NeedBody({ need, run, agents }: { need: NeedItem; run?: Run; age
       return need.statuses?.length ? <StatusTable items={need.statuses} /> : null;
     case 'reply':
       return need.detail ? <AgentText text={need.detail} className="need-question" /> : null;
+    case 'memory':
+      return need.memory ? (
+        <div className="prj-mem">
+          <p className="prj-mem__line">{need.memory.text}</p>
+          {need.detail ? <Details text={need.detail} rich={false} /> : null}
+        </div>
+      ) : null;
     default:
       return (
         <>

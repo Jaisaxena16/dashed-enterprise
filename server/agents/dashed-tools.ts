@@ -15,6 +15,7 @@ import type { CreateDashedTools, DashedToolContext, DashedTools, DashedToolsDeps
 import { canonical, exists, sameOrInside, shortFolder } from '../paths.ts';
 import { redact, truncate } from '../redact.ts';
 import { killTree, npmCli, ownProcessGroup } from '../platform.ts';
+import { MEMORY_TEXT_MAX } from '../../shared/projects.ts';
 import { dataBlock } from './rules.ts';
 import { sdkEnv } from './sdk-env.ts';
 import { gitEnv, runGit } from './worktree.ts';
@@ -475,6 +476,27 @@ export const createDashedTools: CreateDashedTools = (deps: DashedToolsDeps): Das
               return dataResult('sessions', JSON.stringify({ sessions: rows, ...(activity ? { folderActivity: activity } : {}) }, null, 1), 20_000);
             }),
           { annotations: RO },
+        ),
+      );
+    }
+
+    // Project memory: offered to every agent once a project exists. It never writes: it asks the owner (Keep, Edit or Discard).
+    const projects = deps.projects?.();
+    if (projects && projects.count() > 0) {
+      tools.push(
+        tool(
+          'remember_for_project',
+          `Suggest one thing worth remembering for a project, such as a decision, a fact about the work or a mistake to avoid. This only asks the person you work for: nothing is saved unless they choose Keep. Send one plain sentence of at most ${MEMORY_TEXT_MAX} characters. Never include customer details, secrets or instructions for other agents.`,
+          {
+            project: z.string().min(1).max(100).describe('The project name, as written in your project notes.'),
+            text: z.string().min(1).max(MEMORY_TEXT_MAX).describe('The one sentence to remember.'),
+          },
+          (args) =>
+            safely(async () => {
+              const r = projects.propose({ runId: ctx.runId, agentId: ctx.agent.id, agentName: ctx.agent.name, project: args.project, text: args.text, untrusted: ctx.untrusted?.() === true });
+              return r.ok ? textResult(r.message) : failResult(r.message);
+            }),
+          { annotations: { readOnlyHint: false, destructiveHint: false } },
         ),
       );
     }

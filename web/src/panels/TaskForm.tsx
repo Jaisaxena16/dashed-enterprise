@@ -5,6 +5,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ListTodo, Pencil, Plus, X } from 'lucide-react';
 import { ROUTES, type CreateTaskRequest, type UpdateTaskRequest } from '../../../shared/api.ts';
+import { projectForCategory } from '../../../shared/projects.ts';
 import { LIMITS, findOption, findStatus, firstWithRole } from '../../../shared/tasks.ts';
 import type { Run, Task, Upload } from '../../../shared/types.ts';
 import { api, path } from '../api.ts';
@@ -36,6 +37,8 @@ interface Values {
   assignees: string[];
   agentId: string;
   folder: string;
+  /** A project id, or empty to let the category and folder choose (server/projects.ts). */
+  projectId: string;
   start: boolean;
 }
 
@@ -69,6 +72,7 @@ export function TaskFormHost() {
   const notion = useDashed((s) => s.status?.notion);
   const linked = useNotionLinked();
   const roots = useDashed((s) => s.settings?.roots ?? NO_ROOTS);
+  const projects = useDashed((s) => s.projects);
   const { statuses, priorities, categories } = useTaskLists();
   const uid = useId();
   const open = !!form;
@@ -190,6 +194,15 @@ export function TaskFormHost() {
     setConfirm(false);
   };
 
+  // The project follows the category until the person picks one themselves: a new category brings the project that covers it.
+  const pickCategory = (id: string) => {
+    const label = (cid: string) => categories.find((c) => c.id === cid)?.label;
+    const followed = projectForCategory(projects, label(values.categoryId))?.id ?? '';
+    const next = values.projectId === followed ? (projectForCategory(projects, label(id))?.id ?? '') : values.projectId;
+    setValues((v) => ({ ...v, categoryId: id, projectId: next }));
+    setConfirm(false);
+  };
+
   const addAssignee = (raw: string) => {
     const name = raw.trim().replace(/\s+/g, ' ').slice(0, LIMITS.assigneeName);
     if (!name) return;
@@ -261,6 +274,7 @@ export function TaskFormHost() {
     if (assignees.length) body.assignees = assignees;
     if (values.agentId) body.agentId = values.agentId;
     if (values.folder.trim()) body.folder = values.folder.trim();
+    if (values.projectId) body.projectId = values.projectId;
     if (attach.field) body.attachments = attach.field;
     // The relay mark made below; dropped again when the request fails, so no orb leaves from a task that was not added.
     const sourceKey = values.agentId && values.start ? `agent:${values.agentId}` : null;
@@ -360,12 +374,17 @@ export function TaskFormHost() {
                     <Select id={`${uid}-priority`} value={values.priorityId} onChange={(v) => set('priorityId', v)} searchable={false} options={[{ value: '', label: 'No priority' }, ...legacy(priorityKept, editing?.priority), ...priorities.map((p) => ({ value: p.id, label: p.label }))]} />
                   </Row>
                   <Row id={`${uid}-category`} label="Category">
-                    <Select id={`${uid}-category`} value={values.categoryId} onChange={(v) => set('categoryId', v)} options={[{ value: '', label: 'No category' }, ...legacy(categoryKept, editing?.category), ...categories.map((c) => ({ value: c.id, label: c.label }))]} />
+                    <Select id={`${uid}-category`} value={values.categoryId} onChange={pickCategory} options={[{ value: '', label: 'No category' }, ...legacy(categoryKept, editing?.category), ...categories.map((c) => ({ value: c.id, label: c.label }))]} />
                   </Row>
                   <Row id={`${uid}-due`} label="Due date">
                     <input id={`${uid}-due`} className="input" type="date" value={values.due} onChange={(e) => set('due', e.target.value)} />
                   </Row>
                 </div>
+                {projects.length ? (
+                  <Row id={`${uid}-project`} label="Project" hint="Its notes go into every run for this task. Automatic picks by category and folder.">
+                    <Select id={`${uid}-project`} value={values.projectId} onChange={(v) => set('projectId', v)} searchable={false} options={[{ value: '', label: 'Automatic' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
+                  </Row>
+                ) : null}
                 <Row id={`${uid}-description`} label="Description" hint="What done looks like. The agent reads this together with the title." error={shown('description')}>
                   <textarea
                     id={`${uid}-description`}
@@ -556,6 +575,7 @@ function emptyValues(statuses: Lists['statuses']): Values {
     assignees: [],
     agentId: '',
     folder: '',
+    projectId: '',
     start: false,
   };
 }
@@ -574,6 +594,7 @@ function fromPreset(p: Record<string, unknown> | undefined, statuses: Lists['sta
     due: dateOnly(str('due')),
     agentId: str('agentId'),
     folder: str('folder'),
+    projectId: str('projectId'),
     start: p?.start === true,
   };
 }
@@ -594,6 +615,7 @@ function fromTask(t: Task | undefined, statuses: Lists['statuses'], priorities: 
     assignees: t.assignees ?? [],
     agentId: t.agentId ?? '',
     folder: t.folder ?? '',
+    projectId: t.projectId ?? '',
     start: false,
   };
 }
@@ -613,6 +635,7 @@ function changes(from: Values, to: Values): UpdateTaskRequest {
   if (JSON.stringify(to.assignees) !== JSON.stringify(from.assignees)) out.assignees = to.assignees;
   if (to.agentId !== from.agentId) out.agentId = to.agentId || null;
   if (to.folder.trim() !== from.folder.trim()) out.folder = to.folder.trim() || null;
+  if (to.projectId !== from.projectId) out.projectId = to.projectId || null;
   return out;
 }
 
@@ -659,6 +682,7 @@ function optimistic(t: Task, body: UpdateTaskRequest, lists: Lists): Task {
   if (body.assignees !== undefined) next.assignees = body.assignees;
   if (body.agentId !== undefined) next.agentId = body.agentId ?? undefined;
   if (body.folder !== undefined) next.folder = body.folder ?? undefined;
+  if (body.projectId !== undefined) next.projectId = body.projectId || undefined;
   return next;
 }
 

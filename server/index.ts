@@ -54,6 +54,7 @@ import { createVsCode } from './integrations/vscode.ts';
 import { createOrchestrator } from './orchestrator.ts';
 import { createSchedules, releaseSchedulerLock } from './schedules.ts';
 import { createResults } from './results.ts';
+import { createProjects, type Projects } from './projects.ts';
 import { createLimits, type Limits } from './limits.ts';
 import { createAlerts } from './alerts.ts';
 import { createReports } from './reports.ts';
@@ -135,6 +136,7 @@ store.onNotice((n) => {
 const backups = createBackupService({ dataDir: DATA_DIR, version: VERSION, audit, log });
 let runner!: Runner;
 let limits!: Limits;
+let projects!: Projects;
 let sessions!: Sessions;
 const structured: StructuredFn = (req) => runner.structured(req);
 const base = { store, bus, log, settings: getSettings };
@@ -167,7 +169,7 @@ sessions = createSessions({
 });
 // The Chief of Staff's dispatcher.
 let dispatcher: Dispatcher | undefined;
-const dashedTools = createDashedTools({ log, tasks, sessions, dispatcher: () => dispatcher, runAs });
+const dashedTools = createDashedTools({ log, tasks, sessions, dispatcher: () => dispatcher, projects: () => projects, runAs });
 // Uploaded files (server/uploads.ts): any type, size cap from Settings.
 const uploads = createUploads({
   dir: dataPath('uploads'),
@@ -185,6 +187,8 @@ runner = createRunner({
   uploads,
   // Spending limits, the plan guard and quiet hours (server/limits.ts): work Dashed starts on its own is held, not dropped.
   startGate: (input) => limits.gate(input),
+  // Project memory: the owner's notes go into the prompt of every run that matches a project (server/projects.ts).
+  projects: () => projects,
   allowanceUsd: (agentId) => limits.allowance(agentId),
   onHold: (run, check) => limits.onHold(run, check),
   onRelease: (run) => limits.onRelease(run),
@@ -237,6 +241,8 @@ orchestrator.onTick(() => alerts.tick());
 orchestrator.onTick(() => reports.tick());
 // Results come back to the task: a finished run leaves its answer there, with Accept and Send back (server/results.ts).
 const results = createResults({ ...base, runner, tasks, audit });
+// Project memory: notes per project, a version history, and the Needs you items agents' suggestions become (server/projects.ts).
+projects = createProjects({ ...base, dir: dataPath('projects'), runner, tasks, audit });
 const requests = createRequests(base);
 const serviceDesk = createServiceDesk({ ...base, runner, registry, requests, structured });
 // The request desk: the form other people use to send requests, on its own port (server/request-desk.ts).
@@ -294,6 +300,12 @@ function attachmentIds(raw: unknown): string[] | undefined {
   return cleanAttachmentIds(raw, (id) => !!uploads.get(id));
 }
 
+/** A task's project from a request: absent, cleared, or the id of a project that exists. */
+function projectIdOf(raw: unknown): void {
+  if (raw === undefined || raw === null || raw === '') return;
+  if (typeof raw !== 'string' || !projects.get(raw)) throw new HttpError(400, 'That project does not exist. Pick one from your projects.');
+}
+
 function sortedNeeds(): NeedItem[] {
   const all = runner.needs();
   const pending = all.filter((n) => n.status === 'pending').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -323,6 +335,7 @@ function snapshot(): Snapshot {
     jobs: snapshotJobs(),
     jobChains: snapshotChains(),
     schedules: schedules.list(),
+    projects: projects.list(),
     chains: registry.chains(),
     chainRuns: orchestrator.chainRuns().slice(0, 30),
     stats: {
@@ -336,6 +349,13 @@ function snapshot(): Snapshot {
   };
 }
 bus.setSnapshotProvider(snapshot);
+
+/** A project as the page needs it: the notes, and the earlier versions that can come back. */
+function projectWithHistory(id: string) {
+  const p = projects.get(id);
+  if (!p) throw new HttpError(404, 'There is no such project.');
+  return { ...p, versions: projects.versions(id) };
+}
 
 /** A refused move is a 409 with the reason in plain words; an accepted one answers with the job. */
 function moved(r: JobMove) {
@@ -509,7 +529,9 @@ api
     // A Review item is settled by Accept or Send back (the note is required), so it goes through the results service first.
     // Send back starts a run, so the limits are asked first (409 "over-limit", then the page asks and sends startAnyway).
     const review = await results.decideNeed(params.id, body.decision, body.note, (agentId) => limits.gateOwner(agentId, body?.startAnyway));
-    return review ?? runner.decide(params.id, body.decision, body.note);
+    // A line an agent suggested for a project: Keep adds it to the Learned notes, Discard drops it (server/projects.ts).
+    const memory = review ? undefined : await projects.decideNeed(params.id, body.decision, body.text);
+    return review ?? memory ?? runner.decide(params.id, body.decision, body.note);
   })
   .add(ROUTES.needSnooze, ({ params, body }) => runner.snooze(params.id, body?.until))
   .add(ROUTES.jobs, () => ({ items: snapshotJobs() }))
@@ -528,6 +550,7 @@ api
   .add(ROUTES.tasksList, () => ({ items: tasks.list() }))
   .add(ROUTES.tasksCreate, async ({ body }) => {
     const attachments = attachmentIds(body.attachments);
+    projectIdOf(body.projectId);
     if (body.start && typeof body.agentId === 'string' && body.agentId) limits.gateOwner(body.agentId, body.startAnyway); // asked before the task is made
     const task = await tasks.create({ ...body, title: need(body.title, 'title'), ...(attachments ? { attachments } : {}) });
     if (body.start && task.agentId) {
@@ -545,6 +568,7 @@ api
   })
   .add(ROUTES.tasksUpdate, async ({ params, body }) => {
     const attachments = attachmentIds(body?.attachments);
+    projectIdOf(body?.projectId);
     const task = await tasks.update(params.id, { ...body, ...(attachments ? { attachments } : {}) });
     await results.onTaskChanged(params.id);
     return task;
@@ -572,6 +596,13 @@ api
   .add(ROUTES.notionConnect, ({ body }) => tasks.notionConnect(body ?? {}))
   .add(ROUTES.notionDisconnect, () => tasks.notionDisconnect())
 
+  .add(ROUTES.projects, () => ({ items: projects.list() }))
+  .add(ROUTES.projectGet, ({ params }) => projectWithHistory(params.id))
+  .add(ROUTES.projectCreate, async ({ body }) => projectWithHistory((await projects.create(body)).id))
+  .add(ROUTES.projectUpdate, async ({ params, body }) => projectWithHistory((await projects.update(params.id, body)).id))
+  .add(ROUTES.projectVersions, ({ params }) => ({ items: projects.versions(params.id) }))
+  .add(ROUTES.projectVersion, ({ params }) => projects.version(params.id, params.version))
+  .add(ROUTES.projectRestore, async ({ params, body }) => projectWithHistory((await projects.restore(params.id, body?.version)).id))
   .add(ROUTES.schedules, () => ({ items: schedules.list(), autopilot: settings.autopilot }))
   .add(ROUTES.scheduleCreate, ({ body }) => schedules.create(body))
   .add(ROUTES.scheduleUpdate, ({ params, body }) => schedules.update(params.id, body))

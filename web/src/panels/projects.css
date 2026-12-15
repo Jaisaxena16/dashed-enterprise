@@ -1,0 +1,162 @@
+/* Projects dialog and the memory Needs you item. Light only, the Studio tokens, 44 px targets. */
+
+.prj-form {
+  display: grid;
+  gap: var(--s-4);
+  align-content: start;
+}
+.prj-help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--fs-14);
+}
+.prj-pair {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--s-4);
+}
+.prj-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-3);
+  font-size: var(--fs-13);
+}
+.prj-hint--warn {
+  color: var(--ink);
+  font-weight: 600;
+}
+.prj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.prj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--control-edge);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.prj-chip svg {
+  width: 14px;
+  height: 14px;
+}
+.prj-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+.prj-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-2);
+}
+.prj-tab {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-14);
+  cursor: pointer;
+}
+.prj-tab.is-on {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.prj-editor {
+  min-height: 18rem;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--fs-14);
+  line-height: 1.55;
+  resize: vertical;
+}
+.prj-preview {
+  min-height: 18rem;
+  max-height: 28rem;
+  overflow-y: auto;
+  padding: var(--s-4);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--r-md);
+  background: var(--raised);
+}
+.prj-versions h3 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--fs-16, 16px);
+  font-weight: 650;
+}
+.prj-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  padding: var(--s-2) 0;
+  font-size: var(--fs-14);
+}
+.prj-version__acts {
+  display: inline-flex;
+  gap: var(--s-2);
+}
+.prj-list {
+  display: block;
+}
+.prj-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3) var(--s-4);
+  padding: var(--s-4) 0;
+}
+.prj-row__main {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.prj-row__main h3 {
+  margin: 0;
+  font-size: var(--fs-16, 16px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.prj-row__meta {
+  margin: 0;
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+}
+
+/* The memory item in Needs you */
+.prj-mem {
+  display: grid;
+  gap: var(--s-2);
+}
+.prj-mem__line {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-md);
+  background: var(--bg-2);
+  color: var(--ink);
+  font-size: var(--fs-14);
+  overflow-wrap: anywhere;
+}
+.prj-mem__edit {
+  display: grid;
+  gap: var(--s-2);
+}

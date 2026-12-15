@@ -57,6 +57,7 @@ import {
 } from '../../shared/tasks.ts';
 import type { BaseDeps, CreateTasks, Tasks } from '../contracts.ts';
 import { MAX_ATTACHMENTS, cleanAttachmentIds } from '../attachments.ts';
+import { isProjectId } from '../../shared/projects.ts';
 import { HttpError } from '../http.ts';
 import { canonical, exists } from '../paths.ts';
 import { isAbsolutePath, pathExample } from '../platform.ts';
@@ -439,6 +440,8 @@ interface LocalFields {
   runIds?: string[];
   /** Upload ids attached to the task. Dashed only: never written to Notion. */
   attachments?: string[];
+  /** The project whose notes the task's runs get (server/projects.ts). Dashed only: never written to Notion. */
+  projectId?: string;
   values?: LocalValues;
 }
 
@@ -508,6 +511,7 @@ function loadLocal(raw: unknown, lists: Lists): LocalData {
     if (runs.length) fields.runIds = runs.slice(-MAX_RUN_IDS);
     const files = arr(v.attachments).filter((u): u is string => typeof u === 'string' && UPLOAD_ID.test(u)).slice(0, MAX_ATTACHMENTS);
     if (files.length) fields.attachments = files;
+    if (isProjectId(v.projectId)) fields.projectId = v.projectId;
     const values = loadValues(v.values);
     if (values) fields.values = values;
     if (Object.keys(fields).length) data.fields[id] = fields;
@@ -672,6 +676,14 @@ function inputAttachments(v: unknown): string[] | undefined {
   } catch (err) {
     throw bad(err instanceof HttpError ? err.message : 'The attached files are not valid.');
   }
+}
+
+/** A project id kept with a task: undefined (not mentioned), null (cleared) or a well-formed id. The route checks that the project exists. */
+function inputProject(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  if (!isProjectId(v)) throw bad('That is not a project. Pick one from the list.');
+  return v;
 }
 
 function inputFolder(v: unknown): string | null | undefined {
@@ -887,6 +899,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       if (f.result) out.result = { ...f.result, files: [...f.result.files] };
       if (f.runIds?.length) out.runIds = [...f.runIds];
       if (f.attachments?.length) out.attachments = [...f.attachments];
+      if (f.projectId) out.projectId = f.projectId;
       out = withValues(out, f.values);
     }
     return present(out);
@@ -995,12 +1008,21 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     const f = data.fields[id];
     if (!f) return;
     if (f.values && !Object.keys(f.values).length) delete f.values;
-    if (!f.agentId && !f.folder && !f.update && !f.result && !f.runIds?.length && !f.attachments?.length && !f.values) delete data.fields[id];
+    if (!f.agentId && !f.folder && !f.update && !f.result && !f.runIds?.length && !f.attachments?.length && !f.projectId && !f.values) delete data.fields[id];
   }
 
   /** Applies agentId, folder and attachments. Returns true when anything changed. */
-  function applyLocalFields(id: string, agentId: string | null | undefined, folder: string | null | undefined, attachments?: string[]): boolean {
+  function applyLocalFields(id: string, agentId: string | null | undefined, folder: string | null | undefined, attachments?: string[], projectId?: string | null): boolean {
     let changed = false;
+    if (projectId !== undefined) {
+      const f = fieldsFor(id);
+      const next = projectId ?? undefined;
+      if (f.projectId !== next) {
+        if (next) f.projectId = next;
+        else delete f.projectId;
+        changed = true;
+      }
+    }
     if (attachments !== undefined) {
       const f = fieldsFor(id);
       if ((f.attachments ?? []).join(',') !== attachments.join(',')) {
@@ -1420,6 +1442,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const agentId = inputAgent(r.agentId);
       const folder = inputFolder(r.folder);
       const attachments = inputAttachments(r.attachments);
+      const projectId = inputProject(r.projectId);
       const L = lists();
       const before = snapshotData();
       const fallbackStatus = firstWithRole(L.statuses, 'todo') ?? L.statuses[0];
@@ -1467,7 +1490,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         task = applyFieldsToLocal(blank, full, idsFull).next;
         data.tasks.push(task);
       }
-      applyLocalFields(task.id, agentId, folder, attachments);
+      applyLocalFields(task.id, agentId, folder, attachments, projectId);
       await persist(before);
       return publishTask(task);
     },
@@ -1479,6 +1502,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const agentId = inputAgent(r.agentId);
       const folder = inputFolder(r.folder);
       const attachments = inputAttachments(r.attachments);
+      const projectId = inputProject(r.projectId);
       const ids = resolveRefs(f);
       const cur = merged(task);
       const change = changedFields(cur, f, ids);
@@ -1489,7 +1513,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         const { next, changed } = applyFieldsToLocal(task, change, resolveRefs(change));
         if (changed) next.lastEdited = iso();
         data.tasks[i] = next;
-        applyLocalFields(task.id, agentId, folder, attachments);
+        applyLocalFields(task.id, agentId, folder, attachments, projectId);
         await persist(before);
         return publishTask(next);
       }
@@ -1517,7 +1541,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
           throw writeProblem(err);
         }
       }
-      const localChanged = applyLocalFields(task.id, agentId, folder, attachments);
+      const localChanged = applyLocalFields(task.id, agentId, folder, attachments, projectId);
       const lv = localValuesFrom(local, resolveRefs(change));
       const valuesChanged = Object.keys(lv).length > 0;
       if (valuesChanged) setValue(task.id, lv);
