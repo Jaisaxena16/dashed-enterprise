@@ -182,7 +182,7 @@ export function AlertsSettingsPanel() {
         </ul>
       </div>
 
-      <Row label="Include details" hint="Adds a short line about what happened, with keys and personal details removed and cut to 200 characters. File contents and the words of a request are never included. Off by default.">
+      <Row label="Include details" hint="Adds a short line about what happened (the action being asked about, or the error), with keys and personal details removed, links and mentions removed, and cut to 200 characters. It is only added for work you started yourself. Nothing that came from a request, a tracker task or another outside source is ever included, and neither are file contents. Off by default.">
         <Toggle checked={view.details} onChange={(v) => void change('details', { details: v })} label="Include details" />
       </Row>
 
@@ -333,10 +333,10 @@ function ChannelDialog({ open, channel, onClose, onSaved }: { open: boolean; cha
   const [error, setError] = useState('');
 
   const nameCheck = checkChannelName(name);
-  const serverCheck = checkNtfyServer(server);
+  const serverCheck = checkNtfyServer(server, { loopback: false });
   const topicCheck = checkTopic(topic);
   const envCheck = checkEnvName(tokenEnv);
-  const urlCheck = editing && !url.trim() ? ({ ok: true, value: '' } as const) : checkAlertUrl(url, 'webhook address');
+  const urlCheck = editing && !url.trim() ? ({ ok: true, value: '' } as const) : checkAlertUrl(url, 'webhook address', { loopback: false });
   const problems = kind === 'ntfy' ? [nameCheck, serverCheck, topicCheck, envCheck] : [nameCheck, urlCheck];
   const firstProblem = problems.find((c) => !c.ok);
   const show = (c: { ok: boolean; error?: string }) => (touched && !c.ok ? (c as { error: string }).error : undefined);

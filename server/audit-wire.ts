@@ -107,7 +107,7 @@ export function auditBus(bus: { on(fn: (e: ServerEvent) => void): () => void }, 
           r.agentId,
           `Run ${r.status}: "${r.title}".`,
           { run: r.id, agent: r.agentId, ...(r.taskId ? { task: r.taskId } : {}) },
-          { status: r.status, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}) },
+          { status: r.status, ...(r.costUsd !== undefined ? { costUsd: r.costUsd } : {}), ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}), ...(r.tokens ? { tokens: r.tokens.input + r.tokens.output + r.tokens.cacheRead + r.tokens.cacheWrite } : {}) },
         );
       }
     } else if (e.t === 'need') {

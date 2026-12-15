@@ -345,7 +345,21 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 
   const dayLabel = (d: Date): string => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: tz });
 
-  async function begin(s: Schedule, why: 'due' | 'now', slot?: Date): Promise<void> {
+  /** Schedules being started right now: a tick and a "Start anyway" in the same moment must not start the same slot twice. */
+  const starting = new Set<string>();
+  async function begin(s: Schedule, why: 'due' | 'now', slot?: Date, limit?: 'override' | 'checked'): Promise<void> {
+    if (starting.has(s.id)) {
+      if (why === 'now') throw new HttpError(409, 'This schedule is starting right now. Give it a moment.');
+      return;
+    }
+    starting.add(s.id);
+    try {
+      await beginOnce(s, why, slot, limit);
+    } finally {
+      starting.delete(s.id);
+    }
+  }
+  async function beginOnce(s: Schedule, why: 'due' | 'now', slot?: Date, limit?: 'override' | 'checked'): Promise<void> {
     const now = clock();
     // Recorded before the run starts, so a crash or a failed write cannot start the same slot again after a restart.
     if (slot) {
@@ -394,6 +408,8 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
         origin: 'autopilot',
         ...(taskId ? { taskId } : {}),
         ...(s.budgetUsd ? { maxBudgetUsd: s.budgetUsd } : {}),
+        // The owner said "Start anyway" or "Run now": the runner must not hold this run for the limit again.
+        ...(limit === 'override' ? { overrideLimit: true } : limit === 'checked' ? { limitChecked: true } : {}),
       });
       mark('started', undefined, run.id);
       audit.record('schedule.ran', currentActor(), `Schedule "${s.name}" ran${why === 'now' ? ' (Run now)' : ''}.`, { schedule: s.id, run: run.id, agent: s.agentId, ...(taskId ? { task: taskId } : {}) }, { why, status: 'started' });
@@ -595,7 +611,8 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
         if (!opts?.startAnyway) throw new HttpError(409, `${check.ask} Start anyway?`, 'over-limit');
         audit.record('limit.overridden', currentActor(), `Started "${s.name}" anyway: ${check.reason}.`, { schedule: s.id, agent: s.agentId }, { kind: check.kind });
       }
-      await begin(s, 'now');
+      // Over a limit and told to go on: no limit applies. Otherwise the check above was the one that counts, so the runner does not ask again as "automated" work (quiet hours).
+      await begin(s, 'now', undefined, !check.ok ? 'override' : 'checked');
       return viewOf(s);
     },
 
@@ -607,7 +624,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
       if (last && isOpenRun(last)) return false;
       audit.record('limit.overridden', currentActor(), `Started the held schedule "${s.name}" anyway.`, { schedule: s.id, agent: s.agentId });
       deps.holds?.released(id);
-      await begin(s, 'due', slot);
+      await begin(s, 'due', slot, 'override');
       return true;
     },
 

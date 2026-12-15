@@ -44,7 +44,7 @@ export interface Results {
    * The person answers the Review item itself (the Needs you list). Allow accepts, Deny sends back (a note is required),
    * Dismiss only clears the item. Returns undefined for an item that is not a review, so the caller decides it as usual.
    */
-  decideNeed(needId: string, decision: Decision, note?: unknown): Promise<NeedItem | undefined>;
+  decideNeed(needId: string, decision: Decision, note?: unknown, check?: (agentId: string) => void): Promise<NeedItem | undefined>;
   /** A chain ended: the task gets one result from its last step (or from the step that failed), not one per step. */
   attachChain(chain: Pick<ChainRun, 'taskId' | 'status' | 'runIds'>): Promise<void>;
   /** The task was deleted: its Review item goes. */
@@ -257,7 +257,7 @@ export function createResults(deps: ResultsDeps): Results {
       return tasks.setResult(created.id, build(run, outcome === 'failed' ? 'failed' : 'ready'));
     },
 
-    async decideNeed(needId, decision, note) {
+    async decideNeed(needId, decision, note, check) {
       const need = runner.needs().find((n) => n.id === needId);
       if (!need || need.kind !== 'review') return undefined;
       if (need.status !== 'pending') return need;
@@ -268,7 +268,7 @@ export function createResults(deps: ResultsDeps): Results {
         throw new HttpError(404, 'That task is gone, so the item was cleared.');
       }
       if (decision === 'allow') await results.accept(taskId);
-      else if (decision === 'deny' || decision === 'discard') await results.sendBack(taskId, note);
+      else if (decision === 'deny' || decision === 'discard') await results.sendBack(taskId, note, check);
       else throw bad('Choose Accept, Send back or dismiss.');
       return runner.needs().find((n) => n.id === needId);
     },

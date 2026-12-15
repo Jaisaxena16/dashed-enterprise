@@ -7,11 +7,14 @@ import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner } from './contracts.ts';
 import { HttpError } from './http.ts';
 import { latestSlot, systemZone, type Cadence } from '../shared/cadence.ts';
+import { dayKey } from '../shared/limits.ts';
 import { buildReport, reportNumbers, type WeeklyReport } from '../shared/reports.ts';
 import type { AlertFact, AlertEvent } from '../shared/alerts.ts';
 
 const STORE = 'reports';
 export const KEEP_REPORTS = 52;
+/** On-request copies are kept apart from the weekly ones, so they never push weekly history out. A second one on the same day replaces the first. */
+export const KEEP_MANUAL = 5;
 const WEEK_MS = 7 * 24 * 3_600_000;
 
 interface State {
@@ -84,7 +87,11 @@ export function createReports(deps: ReportsDeps): Reports {
       kind,
       madeAt: clock(),
     });
-    const items = [report, ...state.items.filter((r) => r.id !== report.id)].sort((a, b) => b.to.localeCompare(a.to) || b.madeAt.localeCompare(a.madeAt)).slice(0, KEEP_REPORTS);
+    const sameDay = (r: WeeklyReport): boolean => r.kind === 'manual' && dayKey(new Date(r.to), tz) === dayKey(to, tz);
+    const rest = state.items.filter((r) => r.id !== report.id && !(kind === 'manual' && sameDay(r)));
+    const byNewest = (a: WeeklyReport, b: WeeklyReport): number => b.to.localeCompare(a.to) || b.madeAt.localeCompare(a.madeAt);
+    const all = [report, ...rest];
+    const items = [...all.filter((r) => r.kind !== 'manual').sort(byNewest).slice(0, KEEP_REPORTS), ...all.filter((r) => r.kind === 'manual').sort(byNewest).slice(0, KEEP_MANUAL)].sort(byNewest);
     await save({ ...state, items });
     audit.record('report.made', kind === 'weekly' ? 'system' : currentActor('you'), `Made the ${kind === 'weekly' ? 'weekly' : 'on-request'} report: ${report.runs} runs.`, { report: report.id }, { kind, runs: report.runs });
     if (deps.alerts) {

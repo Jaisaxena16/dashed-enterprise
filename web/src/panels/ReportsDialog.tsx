@@ -126,7 +126,7 @@ function ReportView({ report: r }: { report: WeeklyReport }) {
     ['Tokens', r.tokens ? tokensText(r.tokens) : 'Not recorded'],
     ['Estimated cost', usd(r.costUsd), 'An estimate, not a bill'],
     ['Runs', String(r.runs), `${r.clean} clean, ${r.failed} failed${r.other ? `, ${r.other} stopped` : ''}`],
-    ['Tasks finished', String(r.tasksFinished)],
+    ['Tasks moved to done', String(r.tasksFinished)],
     ['Results accepted', String(r.accepted)],
     ['Results sent back', String(r.sentBack)],
     ['Approvals given', String(r.approvalsGiven)],

@@ -111,7 +111,7 @@ export function LimitsSettingsPanel() {
     <section className="vw-panel" id="settings-limits" aria-label="Limits">
       <PanelHead title="Limits" icon={Gauge} />
       <p className="vw-panel__lead">
-        Amounts are the API-equivalent estimate Dashed already shows on every run, in US dollars. It is an estimate of what the work would cost, not a bill. When a limit is reached, work Dashed starts on its own is held, not lost, and starts by itself when the limit allows.
+        Amounts are the API-equivalent estimate Dashed already shows on every run, in US dollars. It is an estimate of what the work would cost, not a bill. When a limit is reached, work Dashed starts on its own is held, not lost, and starts by itself when the limit allows. Limits save on their own with Save limits below; the rest of Settings saves with Save settings.
       </p>
 
       <Row label="Daily limit" htmlFor="ls-daily" hint="The most the agents may spend in one day. A day starts at midnight on this computer. Leave it empty for no limit.">

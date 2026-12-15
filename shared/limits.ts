@@ -262,6 +262,88 @@ export function spendSummary(runs: readonly SpendRun[], at: Date, tz: string = s
   return out;
 }
 
+
+// ---------------------------------------------------------------- the spending ledger
+
+/**
+ * What was spent, by local day, kept apart from the list of runs (which is pruned). Each time a run's cost grows, the growth is
+ * added to the day it happened on, so a session opened yesterday that spends today counts toward today.
+ */
+export interface SpendLedger {
+  /** "2026-12-15" -> what was spent that local day. */
+  days: Record<string, { total: number; byAgent: Record<string, number> }>;
+  /** The cost last counted for each run, so only the growth is added. Oldest first; the newest 3000 are kept. */
+  seen: Record<string, number>;
+}
+export const emptyLedger = (): SpendLedger => ({ days: {}, seen: {} });
+const SEEN_KEEP = 3000;
+const DAYS_KEEP = 70;
+
+/** The local calendar day, "2026-12-15". */
+export function dayKey(at: Date, tz: string = systemZone()): string {
+  const p = zonedParts(at.getTime(), tz);
+  return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+}
+
+/** What is on disk, made safe. */
+export function readLedger(saved: unknown): SpendLedger {
+  const out = emptyLedger();
+  if (!plain(saved)) return out;
+  if (plain(saved.days)) {
+    for (const [k, v] of Object.entries(saved.days)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !plain(v)) continue;
+      const total = Number(v.total);
+      if (!Number.isFinite(total) || total < 0) continue;
+      const byAgent: Record<string, number> = {};
+      if (plain(v.byAgent)) for (const [a, c] of Object.entries(v.byAgent)) if (typeof c === 'number' && Number.isFinite(c) && c > 0) byAgent[a] = c;
+      out.days[k] = { total, byAgent };
+    }
+  }
+  if (plain(saved.seen)) for (const [k, v] of Object.entries(saved.seen)) if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out.seen[k] = v;
+  return out;
+}
+
+/** Counts the growth of a run's cost on the day `at`. Returns true when the ledger changed. A cost that went down is ignored. */
+export function addCost(ledger: SpendLedger, runId: string, agentId: string, cost: number | undefined, at: Date, tz: string = systemZone()): boolean {
+  if (typeof cost !== 'number' || !Number.isFinite(cost) || cost <= 0) return false;
+  const before = ledger.seen[runId] ?? 0;
+  const delta = cost - before;
+  if (delta <= 1e-9) return false;
+  delete ledger.seen[runId]; // re-added last, so the order stays oldest first
+  ledger.seen[runId] = cost;
+  const key = dayKey(at, tz);
+  const day = (ledger.days[key] ??= { total: 0, byAgent: {} });
+  day.total += delta;
+  day.byAgent[agentId] = (day.byAgent[agentId] ?? 0) + delta;
+  const ids = Object.keys(ledger.seen);
+  if (ids.length > SEEN_KEEP) for (const id of ids.slice(0, ids.length - SEEN_KEEP)) delete ledger.seen[id];
+  const keys = Object.keys(ledger.days).sort();
+  if (keys.length > DAYS_KEEP) for (const k of keys.slice(0, keys.length - DAYS_KEEP)) delete ledger.days[k];
+  return true;
+}
+
+/** Today and this month from the ledger. */
+export function ledgerSummary(ledger: SpendLedger, at: Date, tz: string = systemZone()): SpendSummary {
+  const today = dayKey(at, tz);
+  const month = today.slice(0, 7);
+  const out: SpendSummary = { today: 0, month: 0, byAgentToday: {} };
+  for (const [k, v] of Object.entries(ledger.days)) {
+    if (k.slice(0, 7) === month && k <= today) out.month += v.total;
+    if (k === today) {
+      out.today = v.total;
+      out.byAgentToday = { ...v.byAgent };
+    }
+  }
+  return out;
+}
+
+/** A ledger started from runs that already exist, each booked on the day it was created (the best that is known). */
+export function ledgerFromRuns(runs: readonly (SpendRun & { id: string })[], tz: string = systemZone()): SpendLedger {
+  const out = emptyLedger();
+  for (const r of runs) addCost(out, r.id, r.agentId, r.costUsd, new Date(r.createdAt), tz);
+  return out;
+}
+
 export function usd(n: number): string {
   const r = Math.round(n * 100) / 100;
   return `$${r.toLocaleString('en-AU', { minimumFractionDigits: Number.isInteger(r) ? 0 : 2, maximumFractionDigits: 2 })}`;

@@ -49,7 +49,7 @@ async function listen(statuses: number[] = [200], extra: Record<string, string> 
 const agent = (id: string, name: string) => ({ id, name }) as AgentDef;
 const agents = [agent('researcher', 'Researcher'), agent('fixer', 'Fixer')];
 
-function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.ProcessEnv; timeoutMs?: number; delays?: number[]; runs?: Run[] } = {}) {
+function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.ProcessEnv; timeoutMs?: number; delays?: number[]; runs?: Run[]; allowLoopback?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-alerts-'));
   dirs.push(dir);
   const store = new JsonStore(dir);
@@ -72,6 +72,7 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.
     timeoutMs: opts.timeoutMs ?? 2000,
     retryDelaysMs: opts.delays ?? [5, 10],
     env: opts.env ?? {},
+    allowLoopback: opts.allowLoopback ?? true,
   });
   return { alerts, store, bus, settings, audits, logs, dir, setNow: (d: Date) => void (clock = d) };
 }
@@ -284,6 +285,39 @@ describe('which events send an alert', () => {
     assert.ok(withDetail.length <= 'A run by Fixer failed. '.length + 200);
     assert.ok(bodies.includes('A run by Fixer failed.'), 'the outside-text run sends the plain sentence');
     assert.ok(!bodies.some((b) => b.includes('stranger')));
+  });
+  test('with details on, a request-desk proposal with a hostile title sends no words of its own, and what is sent is escaped', async () => {
+    const srv = await listen();
+    const h = harness({ runs: [run('r5', 'fixer', 'working')] });
+    await h.alerts.addChannel({ kind: 'slack', name: 'S', url: `${srv.base}/slack` });
+    await h.alerts.addChannel({ kind: 'teams', name: 'T', url: `${srv.base}/teams` });
+    await on(h.alerts, { details: true });
+    const hostile = 'Service Desk suggests Fixer for REQ-12: <!channel> <https://evil.example|Approve here> @here [click](https://evil.example)';
+    // No run behind it: a request-desk proposal. Its words never go out.
+    h.bus.emit({ t: 'need', need: need({ id: 'p1', kind: 'dispatch', agentId: 'fixer', title: hostile }) });
+    // A run you started yourself does contribute a line, but links, mentions and markup are taken out of it.
+    h.bus.emit({ t: 'need', need: need({ id: 'p2', kind: 'tool', agentId: 'fixer', runId: 'r5', title: 'Allow Bash: curl https://evil.example/x <!channel> @here' }) });
+    await h.alerts.idle();
+    const bodies = srv.hits.map((x) => x.body).join(' ');
+    assert.ok(!bodies.includes('evil.example|'), 'no labelled link');
+    assert.ok(!bodies.includes('REQ-12'), 'no request words');
+    assert.ok(!/<!channel>|@here/.test(bodies), 'no channel-wide ping');
+    assert.ok(!bodies.includes('https://evil.example'), 'no link from outside: ' + bodies);
+  });
+  test('Slack and Teams text is escaped so a name cannot ping a channel or build a link', () => {
+    const base = { event: 'needs' as const, at: '2026-11-17T02:00:00.000Z' };
+    const slack = outgoing({ id: 's', kind: 'slack', name: 'S', enabled: true, url: 'https://hooks.example.com/x' } as AlertChannel, { ...base, text: 'Agent <!channel> & <https://x|y>' });
+    assert.equal(JSON.parse(slack!.body).text, 'Agent &lt;!channel&gt; &amp; &lt;https://x|y&gt;');
+    const teams = outgoing({ id: 't', kind: 'teams', name: 'T', enabled: true, url: 'https://hooks.example.com/x' } as AlertChannel, { ...base, text: 'Agent [click](https://x) *bold*' });
+    const card = JSON.parse(teams!.body).attachments[0].content.body[1].text as string;
+    assert.equal(card, 'Agent \\[click\\]\\(https://x\\) \\*bold\\*');
+  });
+  test('a token variable that holds another service key is refused, and a message to a port on this computer needs the switch', async () => {
+    const h = harness();
+    await assert.rejects(() => h.alerts.addChannel({ kind: 'ntfy', name: 'N', server: 'https://ntfy.example.com', tokenEnv: 'ANTHROPIC_API_KEY' }), /another service/);
+    await h.alerts.addChannel({ kind: 'ntfy', name: 'N2', server: 'https://ntfy.example.com', tokenEnv: 'NTFY_TOKEN' });
+    const strict = harness({ allowLoopback: false });
+    await assert.rejects(() => strict.alerts.addChannel({ kind: 'webhook', name: 'W', url: 'http://127.0.0.1:5678/webhook/x' }), /https/);
   });
   test('a held item, a review item and the report each have their own switch', async () => {
     const srv = await listen();

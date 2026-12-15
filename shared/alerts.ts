@@ -96,8 +96,8 @@ export function isLoopbackHost(host: string): boolean {
   return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
 }
 
-/** An address a message may be sent to: https, or http only to this computer. No sign-in details inside it. */
-export function checkAlertUrl(value: unknown, what = 'address'): Checked<string> {
+/** An address a message may be sent to: https, or http only to this computer (and only where `loopback` is not switched off: the app never sends to a port on this computer by itself). No sign-in details inside it. */
+export function checkAlertUrl(value: unknown, what = 'address', opts: { loopback?: boolean } = {}): Checked<string> {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return fail(`Paste the ${what} first.`);
   if (text.length > 2000) return fail(`That ${what} is too long.`);
@@ -107,16 +107,16 @@ export function checkAlertUrl(value: unknown, what = 'address'): Checked<string>
   } catch {
     return fail(`That does not look like a web address. It should start with https://.`);
   }
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) return fail('The address must start with https://.');
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && opts.loopback !== false && isLoopbackHost(u.hostname))) return fail('The address must start with https://.');
   if (u.username || u.password) return fail('Leave a name and password out of the address.');
   return { ok: true, value: u.toString() };
 }
 
 /** The server for ntfy: empty means ntfy.sh. No path of its own, so the topic is always the whole path. */
-export function checkNtfyServer(value: unknown): Checked<string> {
+export function checkNtfyServer(value: unknown, opts: { loopback?: boolean } = {}): Checked<string> {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return { ok: true, value: DEFAULT_NTFY_SERVER };
-  const c = checkAlertUrl(text, 'server address');
+  const c = checkAlertUrl(text, 'server address', opts);
   if (!c.ok) return c;
   return { ok: true, value: c.value.replace(/\/+$/, '') };
 }
@@ -128,11 +128,15 @@ export function checkTopic(value: unknown): Checked<string> {
   return { ok: true, value: text };
 }
 
+const SECRET_NAME = /ANTHROPIC|OPENAI|CLAUDE|AWS|AZURE|GITHUB|^GH_|STRIPE|GOOGLE|SECRET|PASSWORD|API_?KEY|DASHED/i;
+
 /** The name of an environment variable (never the token itself). Empty for none. */
 export function checkEnvName(value: unknown): Checked<string> {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return { ok: true, value: '' };
   if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(text)) return fail('Give the name of an environment variable, such as NTFY_TOKEN. Do not type the token itself.');
+  // The token is sent to the server typed above, so a variable that holds another service's key must not be named by mistake.
+  if (!/^NTFY_/i.test(text) && SECRET_NAME.test(text)) return fail('That variable looks like it holds a key for another service, and it would be sent to this server. Use a variable only for ntfy, such as NTFY_TOKEN.');
   return { ok: true, value: text };
 }
 
@@ -251,7 +255,12 @@ export interface AlertFact {
 
 /** One line cut to at most `max` characters, with nothing but spaces between words. */
 export function cutDetail(text: string | undefined, max = DETAIL_MAX): string {
-  const t = (text ?? '').replace(/\s+/g, ' ').trim();
+  const t = (text ?? '')
+    .replace(/<[^<>]{0,300}>/g, ' ') // Slack and HTML markup: <!channel>, <https://x|label>, <@U123>
+    .replace(/\b(?:https?|ftp):\/\/\S+|\bwww\.\S+/gi, '[link removed]')
+    .replace(/(^|[\s(])@[\w.-]+/g, '$1') // mentions: @here, @channel, @name
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 
@@ -317,6 +326,11 @@ export interface Outgoing {
   body: string;
 }
 
+/** Slack reads &, < and > as markup (a <!channel> ping, a labelled link), so they go out as plain characters. */
+export const escapeSlack = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Teams reads Markdown in a card's text: brackets, emphasis, backticks and angle brackets go out as plain characters. */
+export const escapeTeams = (t: string): string => t.replace(/[\\`*_{}[\]()#+!|~<>]/g, (c) => `\\${c}`);
+
 const json = (value: unknown): { headers: Record<string, string>; body: string } => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
 
 /** The request that delivers a message to a channel. `token` is the value of the channel's token variable, when it is set. */
@@ -332,7 +346,7 @@ export function outgoing(ch: AlertChannel, m: Message, token?: string): Outgoing
     }
     case 'slack': {
       if (!ch.url) return undefined;
-      const text = m.link ? `${m.text}\n<${m.link}|Open Dashed>` : m.text;
+      const text = m.link ? `${escapeSlack(m.text)}\n<${m.link}|Open Dashed>` : escapeSlack(m.text);
       return { url: ch.url, ...json({ text }) };
     }
     case 'teams': {
@@ -343,7 +357,7 @@ export function outgoing(ch: AlertChannel, m: Message, token?: string): Outgoing
         version: '1.4',
         body: [
           { type: 'TextBlock', text: 'Dashed', weight: 'Bolder', size: 'Medium' },
-          { type: 'TextBlock', text: m.text, wrap: true },
+          { type: 'TextBlock', text: escapeTeams(m.text), wrap: true },
         ],
         ...(m.link ? { actions: [{ type: 'Action.OpenUrl', title: 'Open Dashed', url: m.link }] } : {}),
       };

@@ -9,6 +9,13 @@
 - Review items follow every task change. Result text shows Markdown. Skipped runs are counted, clocks that were ahead are put right, the slot is saved before a run starts, and one Dashed per data folder runs the schedules. The briefing keeps its same-day catch-up (settings default).
 - Home: Coming up has padding and one line per schedule; the plan card shows runs today by agent when no limits apply.
 
+### F3 and F4 review round
+
+- Start anyway and Run now on a schedule really start the run (they are no longer held again). Send back from Needs you, the command bar (once the agent is known), the morning briefing, request-desk triage and keep-working continuations all go through the limits.
+- Held runs survive a restart and start by themselves even after "Keep waiting". Spend comes from a daily ledger, counted on the day it was spent. With no allowance left, work Dashed carries on by itself rests instead of running uncapped; held runs are let go one at a time.
+- Alert details never include text from requests or the tracker, links and mentions are removed, and Slack and Teams markup is escaped. A token variable for another service is refused, and a message to a port on this computer needs DASHED_ALERTS_LOOPBACK=1. Alert state changes are queued so no count is lost.
+- On-request reports no longer push weekly ones out. Report counts are de-duplicated and tokens come from the audit trail.
+
 ### Alerts when you are away
 
 - Settings, then Alerts: ntfy, Teams, Slack and generic webhook channels, five switchable events, quiet hours with one summary at the end, retries with a 10 second limit, a per-channel test button and the last failure shown under the channel. Off by default.

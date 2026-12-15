@@ -97,6 +97,8 @@ export function buildReport(i: ReportInput): WeeklyReport {
     held: 0,
   };
   const finishedRuns = new Set<string>();
+  const heldKeys = new Set<string>();
+  const tokenFromAudit = new Set<string>();
   const doneTasks = new Set<string>();
   for (const e of i.events) {
     const t = Date.parse(e.ts);
@@ -115,6 +117,10 @@ export function buildReport(i: ReportInput): WeeklyReport {
         if (d.status === 'done') (r.clean++, out.clean++);
         else if (d.status === 'failed') (r.failed++, out.failed++);
         else out.other++;
+        if (run && num(d.tokens)) {
+          out.tokens += num(d.tokens); // from the audit trail: the list of runs is pruned, the trail is not
+          tokenFromAudit.add(run);
+        }
         r.ms += num(d.durationMs);
         r.costUsd += num(d.costUsd);
         out.agentMs += num(d.durationMs);
@@ -135,14 +141,20 @@ export function buildReport(i: ReportInput): WeeklyReport {
       case 'approval.decided':
         if (d.decision === 'allowed' && d.kind !== 'review' && d.kind !== 'held') out.approvalsGiven++;
         break;
-      case 'limit.held':
-        out.held++;
+      case 'limit.held': {
+        // One run (or one schedule) held again and again is one hold.
+        const key = e.ids?.run !== undefined ? `run:${e.ids.run}` : e.ids?.schedule !== undefined ? `schedule:${e.ids.schedule}:${e.ts.slice(0, 10)}` : `at:${e.ts}`;
+        if (!heldKeys.has(key)) {
+          heldKeys.add(key);
+          out.held++;
+        }
         break;
+      }
     }
   }
   out.tasksFinished = doneTasks.size;
   for (const r of i.runs) {
-    if (!finishedRuns.has(r.id) || !r.tokens) continue;
+    if (!finishedRuns.has(r.id) || !r.tokens || tokenFromAudit.has(r.id)) continue;
     out.tokens += num(r.tokens.input) + num(r.tokens.output) + num(r.tokens.cacheRead) + num(r.tokens.cacheWrite);
   }
   out.costUsd = Math.round(out.costUsd * 100) / 100;
@@ -175,7 +187,7 @@ export function weekWords(r: Pick<WeeklyReport, 'from' | 'to'>, tz: string = sys
 
 /** The headline numbers, for an alert: numbers only. */
 export function reportNumbers(r: WeeklyReport): string {
-  const parts = [plural(r.runs, 'run') + (r.failed ? ` (${r.failed} failed)` : ''), `about ${usd(r.costUsd)}`, plural(r.tasksFinished, 'task') + ' finished'];
+  const parts = [plural(r.runs, 'run') + (r.failed ? ` (${r.failed} failed)` : ''), `about ${usd(r.costUsd)}`, plural(r.tasksFinished, 'task') + ' moved to done'];
   return `This week: ${parts.join(', ')}.`;
 }
 
@@ -192,7 +204,7 @@ export function reportMarkdown(r: WeeklyReport, tz: string = systemZone()): stri
     `| Tokens | ${r.tokens ? tokensText(r.tokens) : 'Not recorded'} |`,
     `| Estimated cost | ${usd(r.costUsd)} (an estimate, not a bill) |`,
     `| Runs | ${r.runs} (${r.clean} clean, ${r.failed} failed${r.other ? `, ${r.other} stopped` : ''}) |`,
-    `| Tasks finished | ${r.tasksFinished} |`,
+    `| Tasks moved to done in Dashed | ${r.tasksFinished} |`,
     `| Results accepted | ${r.accepted} |`,
     `| Results sent back | ${r.sentBack} |`,
     `| Approvals given | ${r.approvalsGiven} |`,

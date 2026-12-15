@@ -10,7 +10,7 @@ import { currentActor } from './audit.ts';
 import type { AuditKind } from './audit.ts';
 import type { BaseDeps, Registry, Runner, StartRunInput } from './contracts.ts';
 import { HttpError } from './http.ts';
-import { evaluateStart, heldAdvice, heldTitle, spendSummary, startKind, type SpendSummary, type StartCheck } from '../shared/limits.ts';
+import { addCost, evaluateStart, heldAdvice, heldTitle, ledgerFromRuns, ledgerSummary, readLedger, startKind, type SpendLedger, type SpendSummary, type StartCheck } from '../shared/limits.ts';
 import { systemZone } from '../shared/cadence.ts';
 import type { NeedItem, RunOrigin } from '../shared/types.ts';
 
@@ -51,7 +51,28 @@ export function createLimits(deps: LimitsDeps): Limits {
   const clock = deps.now ?? (() => new Date());
   const tz = deps.tz ?? systemZone();
 
-  const spend = (): SpendSummary => spendSummary(runner.list(), clock(), tz);
+  // What was spent is kept in its own file, by day: the list of runs is pruned, and a long session that spends today belongs to today.
+  const LEDGER = 'spend-ledger';
+  const savedLedger = deps.store.read<unknown>(LEDGER, null);
+  const ledger: SpendLedger = savedLedger ? readLedger(savedLedger) : ledgerFromRuns(runner.list(), tz);
+  let saveTimer: NodeJS.Timeout | undefined;
+  const saveLedger = (): void => {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined;
+      deps.store.write(LEDGER, ledger).catch((err) => log.warn('Could not save the spending ledger', err instanceof Error ? err.message : String(err)));
+    }, 2000);
+    saveTimer.unref?.();
+  };
+  const book = (r: { id: string; agentId: string; costUsd?: number }): void => {
+    if (addCost(ledger, r.id, r.agentId, r.costUsd, clock(), tz)) saveLedger();
+  };
+  if (!savedLedger) saveLedger();
+
+  const spend = (): SpendSummary => {
+    for (const r of runner.list()) book(r); // whatever grew since the last look is counted today
+    return ledgerSummary(ledger, clock(), tz);
+  };
 
   function check(origin: RunOrigin, agentId?: string): StartCheck {
     const agent = agentId ? registry.get(agentId) : undefined;
@@ -132,12 +153,14 @@ export function createLimits(deps: LimitsDeps): Limits {
 
     tick() {
       // The runner looks at its queue only when something changes; a day, a month or a quiet period ending is such a change.
-      if (pendingHeld(() => true).length) runner.kick?.();
+      // Held runs count too: a held run whose item was set aside with "Keep waiting" must still start by itself.
+      if (pendingHeld(() => true).length || runner.list().some((r) => r.status === 'queued' && r.currentStep?.startsWith('Held: '))) runner.kick?.();
     },
   };
 
   // A held run that was stopped (or ended some other way) no longer needs its item.
   deps.bus.on((e) => {
+    if (e.t === 'run') book(e.run);
     if (e.t !== 'run' || e.run.status === 'queued') return;
     for (const n of pendingHeld((x) => x.hold?.runId === e.run.id)) quietly(runner.decide(n.id, 'dismiss', 'The run is no longer waiting.'));
   });

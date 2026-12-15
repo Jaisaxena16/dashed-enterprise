@@ -6,7 +6,7 @@
 // limit nobody has reported says so.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Clock3, Coins, Gauge, RotateCw } from 'lucide-react';
+import { Clock3, Coins, Gauge, Info, RotateCw } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
 import { ApiError, api, path } from '../api.ts';
 import { AgentMark, NumberTicker, cx } from '../ui/kit.tsx';
@@ -317,18 +317,32 @@ function LimitTile({ now }: { now: number }) {
           <RotateCw aria-hidden />
         </button>
       </span>
-      <div className="td-limits">
-        {main.map((b) => (
-          <LimitRow key={b.key} bar={b} />
-        ))}
-      </div>
       {noLimits ? (
-        <Leaders
-          label="Runs started today"
-          empty="No runs started yet today."
-          rows={todayRuns.map((a) => ({ agentId: a.agentId, value: a.runs, text: `${a.runs} ${a.runs === 1 ? 'run' : 'runs'}` }))}
-        />
-      ) : null}
+        // A sign-in with no plan limits: the sentence and what Dashed can count instead (runs started today), set side by side on a
+        // wide screen and stacked on a narrow one, so neither half floats in empty space.
+        <div className="td-none" data-limit-state="none">
+          <div className="td-none__note" role="note">
+            <Info aria-hidden />
+            {main.map((b) => (
+              <LimitRow key={b.key} bar={b} />
+            ))}
+          </div>
+          <div className="td-none__runs">
+            <p className="td-none__title">Runs started today</p>
+            <Leaders
+              label="Runs started today"
+              empty="No runs started yet today."
+              rows={todayRuns.map((a) => ({ agentId: a.agentId, value: a.runs, text: `${a.runs} ${a.runs === 1 ? 'run' : 'runs'}` }))}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="td-limits">
+          {main.map((b) => (
+            <LimitRow key={b.key} bar={b} />
+          ))}
+        </div>
+      )}
       {extras.length ? (
         <ul className="td-minis" aria-label="Weekly limits per model">
           {extras.map((b) => (

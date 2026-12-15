@@ -1045,6 +1045,53 @@ test('limits: Start anyway lets one held run go although the limit still says no
   assert.equal(h.runner.startAnyway?.(b.id), false, 'a stopped run cannot be released');
 });
 
+test('limits: a held one-off run survives a restart and is still held, then starts when the limit lifts', async () => {
+  const storeDir = path.join(TMP, 'held-restart-store');
+  let allow = false;
+  const gate = { startGate: () => (allow ? { ok: true as const } : refused) };
+  const a = harness({ agents: [agentDef({ level: 'read' })], storeDir, gate });
+  const run = await a.runner.start({ agentId: 'fixer', prompt: 'Held over a restart', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(a.runner.get(run.id)?.currentStep, 'Held: the daily limit of $5 is reached');
+  await a.runner.shutdown();
+  const b = harness({ agents: [agentDef({ level: 'read' })], storeDir, gate });
+  await b.runner.recover();
+  b.runner.kick?.();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(b.runner.get(run.id)?.status, 'queued', 'not interrupted by the restart');
+  assert.equal(b.runner.get(run.id)?.currentStep, 'Held: the daily limit of $5 is reached');
+  allow = true;
+  b.runner.kick?.();
+  await waitFor(() => b.runner.get(run.id)?.status !== 'queued', 'the run to start after the restart');
+  assert.notEqual(b.runner.get(run.id)?.status, 'interrupted');
+});
+
+test('limits: held runs are let go one at a time, so the allowance is read again before the next one starts', async () => {
+  let allow = false;
+  const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => (allow ? { ok: true } : refused) } });
+  const a = await h.runner.start({ agentId: 'fixer', prompt: 'first', origin: 'autopilot', folder: project() });
+  const b = await h.runner.start({ agentId: 'fixer', prompt: 'second', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 60));
+  allow = true;
+  h.runner.kick?.();
+  const states = [h.runner.get(a.id)?.status, h.runner.get(b.id)?.status];
+  assert.equal(states.filter((x) => x === 'queued').length, 1, `one let go, one still waiting: ${states.join(', ')}`);
+  await waitFor(() => h.runner.get(a.id)?.status === 'done' && h.runner.get(b.id)?.status !== 'queued', 'the second to follow once the first is in');
+});
+
+test('limits: a structured call Dashed makes on its own (the briefing, request-desk triage) is held like a run; one the person asked for is not', async () => {
+  const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => refused } });
+  const req = { model: 'haiku', system: 's', prompt: 'p', schema: { type: 'object' } } as never as Parameters<Runner['structured']>[0];
+  for (const origin of ['autopilot', 'chief', 'chain'] as const) {
+    await assert.rejects(() => h.runner.structured({ ...req, origin }), (err: unknown) => (err as { held?: boolean }).held === true && /^Held: the daily limit/.test((err as Error).message));
+  }
+  // Not held: the check is skipped for the person's own origins and for a call already checked. (Whether the fake model answers does not matter here.)
+  for (const extra of [{ origin: 'manual' as const }, { origin: 'autopilot' as const, limitChecked: true }]) {
+    const outcome = await h.runner.structured({ ...req, ...extra }).then(() => undefined, (err: unknown) => err);
+    assert.notEqual((outcome as { held?: boolean } | undefined)?.held, true);
+  }
+});
+
 // ---------------------------------------------------------------- one run never spends more than the smallest limit
 
 async function budgetSeen(agentBudget: number | undefined, runBudget: number | undefined, extra: Partial<RunnerDeps> & { override?: boolean } = {}): Promise<number | undefined> {

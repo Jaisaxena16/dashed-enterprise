@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
-import { createReports, KEEP_REPORTS } from '../server/reports.ts';
+import { createReports, KEEP_MANUAL, KEEP_REPORTS } from '../server/reports.ts';
 import { buildReport, hoursText, reportMarkdown, reportNumbers, tokensText, weekWords, type ReportEvent } from '../shared/reports.ts';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types.ts';
 
@@ -102,9 +102,9 @@ describe('the words', () => {
   });
   test('the alert carries numbers only and the Markdown holds every figure', () => {
     const r = make();
-    assert.equal(reportNumbers(r), 'This week: 4 runs (1 failed), about $3.75, 2 tasks finished.');
+    assert.equal(reportNumbers(r), 'This week: 4 runs (1 failed), about $3.75, 2 tasks moved to done.');
     const md = reportMarkdown(r, MEL);
-    for (const want of ['# Dashed weekly report', 'Week of 9 Nov to 16 Nov 2026.', '| Agent time | 1.7 h |', '| Estimated cost | $3.75 (an estimate, not a bill) |', '| Runs | 4 (2 clean, 1 failed, 1 stopped) |', '| Tasks finished | 2 |', '| Results accepted | 2 |', '| Results sent back | 1 |', '| Approvals given | 2 |', '| Runs held by a limit | 2 |', '| Fixer | 2 | 1 | 0 |', '| Researcher | 2 | 1 | 1 |']) {
+    for (const want of ['# Dashed weekly report', 'Week of 9 Nov to 16 Nov 2026.', '| Agent time | 1.7 h |', '| Estimated cost | $3.75 (an estimate, not a bill) |', '| Runs | 4 (2 clean, 1 failed, 1 stopped) |', '| Tasks moved to done in Dashed | 2 |', '| Results accepted | 2 |', '| Results sent back | 1 |', '| Approvals given | 2 |', '| Runs held by a limit | 2 |', '| Fixer | 2 | 1 | 0 |', '| Researcher | 2 | 1 | 1 |']) {
       assert.ok(md.includes(want), want);
     }
     assert.ok(!md.includes('—'), 'no em dashes');
@@ -183,20 +183,52 @@ describe('the weekly slot and the 52-report cap', () => {
     await off.svc.tick();
     assert.equal(off.svc.list().length, 0);
   });
-  test('Make the report now covers the last seven days, and the newest 52 are kept after a restart', async () => {
-    const h = service({ now: new Date('2026-11-14T00:00:00.000Z') });
+  test('Make the report now covers the last seven days; on-request copies are kept apart and never push weekly ones out', async () => {
+    const h = service({ now: new Date('2026-11-12T01:00:00.000Z') });
+    await h.svc.tick();
+    h.setNow(new Date('2026-11-15T21:01:00.000Z')); // Monday 08:01 Melbourne
+    await h.svc.tick();
+    assert.equal(h.svc.list().filter((r) => r.kind === 'weekly').length, 1);
+    h.setNow(new Date('2026-11-16T03:00:00.000Z'));
     const r = await h.svc.make();
     assert.equal(r.kind, 'manual');
-    assert.equal(r.to, '2026-11-14T00:00:00.000Z');
-    assert.equal(r.from, '2026-11-07T00:00:00.000Z');
-    for (let i = 1; i <= KEEP_REPORTS + 5; i++) {
+    assert.equal(r.to, '2026-11-16T03:00:00.000Z');
+    assert.equal(r.from, '2026-11-09T03:00:00.000Z');
+    // Five more on the same day replace each other: still one on-request copy for that day.
+    for (let i = 1; i <= 5; i++) {
+      h.setNow(new Date(Date.parse('2026-11-16T03:00:00.000Z') + i * 60_000));
+      await h.svc.make();
+    }
+    assert.equal(h.svc.list().filter((x) => x.kind === 'manual').length, 1, 'one per day');
+    // Many days: only the newest KEEP_MANUAL are kept, and the weekly report is still there.
+    for (let i = 1; i <= KEEP_MANUAL + 4; i++) {
       h.setNow(new Date(Date.UTC(2026, 11, 1) + i * 86_400_000));
       await h.svc.make();
     }
-    assert.equal(h.svc.list().length, KEEP_REPORTS);
-    assert.ok(h.svc.list()[0].to > h.svc.list()[1].to, 'newest first');
-    assert.ok(!h.svc.list().some((x) => x.to === '2026-11-14T00:00:00.000Z'), 'the oldest was dropped');
+    const list = h.svc.list();
+    assert.equal(list.filter((x) => x.kind === 'manual').length, KEEP_MANUAL);
+    assert.equal(list.filter((x) => x.kind === 'weekly').length, 1, 'weekly history untouched');
+    assert.ok(list[0].to > list[1].to, 'newest first');
     await h.store.flush();
-    assert.equal(h.mk().list().length, KEEP_REPORTS);
+    assert.equal(h.mk().list().length, KEEP_MANUAL + 1);
+    assert.ok(KEEP_REPORTS >= 52);
+  });
+  test('a run held again and again counts as one hold; tokens come from the audit trail when the run list no longer has the run', () => {
+    const ev = (kind: string, ts: string, ids: Record<string, string>, data: Record<string, unknown> = {}) => ({ id: 1, ts, kind, actor: 'system', summary: '', ids, data }) as unknown as ReportEvent;
+    const r = buildReport({
+      events: [
+        ev('limit.held', '2026-11-10T01:00:00.000Z', { run: 'r1' }),
+        ev('limit.held', '2026-11-10T02:00:00.000Z', { run: 'r1' }),
+        ev('run.finished', '2026-11-10T03:00:00.000Z', { run: 'r1', agent: 'a' }, { status: 'done', tokens: 1234 }),
+      ],
+      runs: [],
+      agents: [],
+      statuses: DEFAULT_SETTINGS.taskStatuses,
+      from: new Date('2026-11-09T00:00:00.000Z'),
+      to: new Date('2026-11-16T00:00:00.000Z'),
+      kind: 'weekly',
+    });
+    assert.equal(r.held, 1);
+    assert.equal(r.tokens, 1234);
   });
 });

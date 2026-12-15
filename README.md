@@ -72,7 +72,7 @@ Settings, then Alerts, sends a short message to your phone or a team chat when s
 
 - Channels: ntfy (a free phone app and service, or your own server), Microsoft Teams, Slack, or any webhook that takes JSON. Add as many as you like. Each has a Send a test alert button, and a failed send shows under the channel with the time and the reason.
 - Events, each with its own switch: something needs you, a result is ready for review, a run failed, work was held by a limit, and the weekly report.
-- Privacy: by default a message says only the kind of thing and which agent. Include details is a separate switch, and even then the line is cleaned of keys and personal details and cut to 200 characters. File contents and the words of a request are never sent.
+- Privacy: by default a message says only the kind of thing and which agent. Include details is a separate switch, and even then the line is cleaned of keys and personal details and cut to 200 characters. Links and mentions are removed, and Slack and Teams markup is escaped. A line is added only for work you started yourself: nothing that came from a request, a tracker task or another outside source, and no file contents, is ever sent.
 - ntfy: Dashed makes a long random topic for you. Anyone who knows a topic can read it, so keep it private. A private server's access token is read from an environment variable whose name you type here; the token itself is never stored.
 - Webhook addresses are kept in the data folder, never logged and shown only masked.
 - A link back to Dashed is added only when a reachable address is set: the Requests Public address, or Address for alerts.
@@ -85,9 +85,11 @@ Settings, then Limits, sets how much the agents may spend. Amounts are the API-e
 - An overall daily and monthly limit, a daily limit for one agent (in the agent editor), and a plan guard that pauses new runs when your Claude plan is above a share (90 percent by default) of its 5-hour or weekly limit.
 - Quiet hours stop Dashed starting work on its own during the hours you choose.
 - Work you start yourself asks first when it would go over a limit: "This goes over your daily limit of $25. Start anyway?" A Start anyway is written to the activity log.
-- Work Dashed starts on its own (schedules, autopilot, chains, the request desk) is held, not dropped. Needs you shows "Held: the daily limit of $25 is reached. Start anyway or wait until tomorrow." Held work starts by itself when the day, the month or quiet hours roll over, or when you raise the limit.
+- Work Dashed starts on its own (schedules, autopilot, chains, the request desk) is held, not dropped. Needs you shows "Held: the daily limit of $25 is reached. Start anyway or wait until tomorrow." Held work starts by itself when the day, the month or quiet hours roll over, or when you raise the limit, one run at a time so the allowance is not overspent. A held run survives a restart, and "Keep waiting" leaves it held and still starting by itself.
+- What was spent is kept in its own daily ledger (`spend-ledger.json`), not read from the list of runs, so the monthly limit stays right on a busy month. Cost counts on the day it was spent.
+- Limits save on their own with Save limits; the rest of Settings saves with Save settings.
 - Home shows today and this month against the limits under Spending.
-- The weekly report is made every Monday at 8:00 (you can change the day and time), or when you choose Make the report now. It covers agent hours, tokens, estimated cost, runs by agent, tasks finished, results accepted and sent back, approvals given and held runs. Open it from Home or the command bar, download it as Markdown, and Dashed keeps 52 weeks. When the weekly report event is on in Alerts, the numbers are sent too.
+- The weekly report is made every Monday at 8:00 (you can change the day and time), or when you choose Make the report now. It covers agent hours, tokens, estimated cost, runs by agent, tasks moved to done in Dashed, results accepted and sent back, approvals given and held runs. Open it from Home or the command bar, download it as Markdown, and Dashed keeps 52 weeks. Reports made on request are kept apart (the newest 5, one per day), so they never push weekly ones out. When the weekly report event is on in Alerts, the numbers are sent too.
 
 ## Requests
 

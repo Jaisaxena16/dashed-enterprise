@@ -1398,6 +1398,8 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
     };
     const decision = scheduleDecision(now, deps.settings(), memory);
     if (!decision.run) return;
+    // A limit holds the briefing without using up an attempt: it is looked at again on the next minute's tick.
+    if (deps.held?.('autopilot')) return;
 
     const day = localParts(now).date;
     const attempts = state.schedule?.day === day ? state.schedule.attempts + 1 : 1;
@@ -1707,7 +1709,8 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
 
   const answer = (message: string): CommandResponse => ({ kind: 'answer', message });
 
-  async function startFromCommand(agent: AgentDef, prompt: string, title?: string, attachments?: string[]): Promise<CommandResponse> {
+  async function startFromCommand(agent: AgentDef, prompt: string, title?: string, attachments?: string[], startAnyway?: boolean): Promise<CommandResponse> {
+    deps.gateOwner?.(agent.id, startAnyway === true); // the agent is known now, so its own limit counts too
     const label = title || runTitle(prompt);
     // You typed this in the command bar, so it is your goal in your words.
     const run = await deps.runner.start({ agentId: agent.id, prompt, title: label, origin: 'command', goalFromOwner: true, ...(attachments?.length ? { attachments } : {}) });
@@ -1716,7 +1719,7 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
     return { kind: 'run', message, runId: run.id };
   }
 
-  async function route(text: string, attachments?: string[]): Promise<CommandResponse> {
+  async function route(text: string, attachments?: string[], startAnyway?: boolean): Promise<CommandResponse> {
     const agents = deps.registry.list();
     if (!agents.length) return answer('There are no agents yet. Create one with "new agent: what it should do".');
     const roster = agents.map((a) => `- ${a.id}: ${oneLine(a.name)}. ${oneLine(a.role)} Level: ${a.level}.`).join('\n');
@@ -1738,10 +1741,10 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
     }
     const agent = deps.registry.get(str(picked.agentId)) ?? findAgent(agents, str(picked.agentId));
     if (!agent) return answer('I could not tell which agent should take this. Start one directly, for example: researcher: your request.');
-    return startFromCommand(agent, text, cleanLine(picked.title, 80) || undefined, attachments);
+    return startFromCommand(agent, text, cleanLine(picked.title, 80) || undefined, attachments, startAnyway);
   }
 
-  async function command(text: string, attachments?: string[]): Promise<CommandResponse> {
+  async function command(text: string, attachments?: string[], startAnyway?: boolean): Promise<CommandResponse> {
     const t = String(text ?? '').trim();
     if (!t) return answer('Type what you need, for example: fixer: the pricing page overflows on mobile.');
     if (t.length > 8000) return answer('That is too long for the command bar. Open the agent and start a run from there.');
@@ -1772,12 +1775,12 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
       }
       case 'agent': {
         const agent = findAgent(deps.registry.list(), parsed.agent);
-        if (!agent) return route(t, attachments);
+        if (!agent) return route(t, attachments, startAnyway);
         if (!parsed.prompt) return answer(`Tell ${agent.name} what to do after the colon, for example: ${agent.id}: check the pricing page.`);
-        return startFromCommand(agent, parsed.prompt, undefined, attachments);
+        return startFromCommand(agent, parsed.prompt, undefined, attachments, startAnyway);
       }
       default:
-        return route(parsed.text, attachments);
+        return route(parsed.text, attachments, startAnyway);
     }
   }
 

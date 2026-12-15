@@ -84,7 +84,11 @@ export interface StructuredRequest {
   origin?: RunOrigin;
   taskId?: string;
   timeoutMs?: number;
+  /** The limit check was already made, or the person asked for this one (a pressed button): it is not held. */
+  limitChecked?: boolean;
 }
+/** What a structured call throws when a spending, plan or quiet-hours limit holds work Dashed starts on its own. */
+export const isHeldError = (err: unknown): err is Error & { held: true } => !!err && typeof err === 'object' && (err as { held?: unknown }).held === true;
 export type StructuredFn = <T>(req: StructuredRequest) => Promise<{ value: T; run?: Run }>;
 
 // ---------------------------------------------------------------- policy (server/agents/policy.ts)
@@ -157,6 +161,8 @@ export interface StartRunInput {
   maxBudgetUsd?: number;
   /** The person chose "Start anyway": the spending, plan and quiet-hours checks (server/limits.ts) are skipped for this run. */
   overrideLimit?: boolean;
+  /** The limit check was already made for this start (a schedule's "Run now"): the runner does not hold it again, but the allowance still caps its spend. */
+  limitChecked?: boolean;
 }
 
 export interface Runner {
@@ -444,7 +450,7 @@ export interface Orchestrator {
   brief(): Brief | undefined;
   triage(req: TriageRequest): Promise<Brief>;
   /** attachments: upload ids carried by every run the command starts (or by the task it creates). Other answers ignore them. */
-  command(text: string, attachments?: string[]): Promise<CommandResponse>;
+  command(text: string, attachments?: string[], startAnyway?: boolean): Promise<CommandResponse>;
   startChain(chainId: string, input: { taskId?: string; prompt?: string; folder?: string; attachments?: string[] }): Promise<ChainRun>;
   chainRuns(): ChainRun[];
   /** Map of task id -> project folder guesses (editable on the task). */
@@ -455,5 +461,15 @@ export interface Orchestrator {
   onTick(fn: () => void | Promise<void>): void;
 }
 export type CreateOrchestrator = (
-  deps: BaseDeps & { runner: Runner; registry: Registry; tasks: Tasks; sessions: Sessions; structured: StructuredFn },
+  deps: BaseDeps & {
+    runner: Runner;
+    registry: Registry;
+    tasks: Tasks;
+    sessions: Sessions;
+    structured: StructuredFn;
+    /** Asks the spending, plan and quiet-hours limits for work the person starts once its agent is known (throws 409 "over-limit"). */
+    gateOwner?: (agentId: string, startAnyway: unknown) => void;
+    /** Would work Dashed starts on its own (the morning briefing) be held right now? */
+    held?: (origin: RunOrigin) => boolean;
+  },
 ) => Orchestrator;

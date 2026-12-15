@@ -45,6 +45,7 @@ What it does not protect against: anyone who has your request link can send you 
 - Secrets come only from **environment variables**, or on Mac and Linux from the `env` file in the data folder, which Dashed ignores unless only you can read it. They are never written into the project or logged.
 - The data folder is readable by you alone (mode 700 on Mac and Linux). The session token, hook token, stop token, request link and issued-link list are written at **mode 0600**.
 - The launch link and tokens are never printed by the command line tools.
+- Backups **do** include `alerts.json`, which holds your Teams, Slack and webhook addresses (a webhook address is a secret: anyone with it can post to your channel). This is deliberate, so a restore brings your channels back. Keep backups as private as the data folder, and rotate a webhook if a backup leaves your control. An ntfy token is never stored: only the name of its environment variable is.
 
 ## Out of scope
 

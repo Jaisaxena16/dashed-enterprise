@@ -270,6 +270,60 @@
   line-height: 1.5;
 }
 
+/* The plan card when the sign-in has no plan limits: the sentence in a quiet note, and the runs started today beside or below it. */
+.td-none {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  align-content: start;
+  margin-top: 4px;
+}
+.td-none__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md, 12px);
+  background: var(--sl-recess);
+}
+.td-none__note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--ink-3);
+}
+.td-none__runs {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.td-none__title {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.td-none .td-lead {
+  margin: 0;
+  padding: 0;
+  border-top: 0;
+}
+.hm--phone .td-limit__plain {
+  font-size: 15px;
+}
+@media (min-width: 2400px) {
+  .td-none {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 28px;
+    flex: 1;
+    align-content: center;
+    align-items: center;
+  }
+}
+
 /* Reports */
 .rp {
   display: grid;

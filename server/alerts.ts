@@ -72,6 +72,8 @@ export interface AlertsDeps extends BaseDeps {
   retryDelaysMs?: number[];
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
+  /** For tests: allow a message to a port on this computer (otherwise DASHED_ALERTS_LOOPBACK=1). */
+  allowLoopback?: boolean;
 }
 
 export interface SendResult {
@@ -106,6 +108,8 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   const clock = deps.now ?? (() => new Date());
   const tz = deps.tz ?? systemZone();
   const env = deps.env ?? process.env;
+  // A message to a port on this computer (a local service, a test server) is only allowed when switched on: DASHED_ALERTS_LOOPBACK=1.
+  const allowLoopback = deps.allowLoopback ?? env.DASHED_ALERTS_LOOPBACK === '1';
   const doFetch = deps.fetchFn ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const delays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
@@ -126,27 +130,36 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     return p;
   };
 
-  async function mutate(fn: (s: State) => void): Promise<void> {
-    const next = structuredClone(state);
-    fn(next);
-    await saver.save(next);
+  // Every change to the state goes through one queue and is built on the state as it is when its turn comes, so a count added
+  // while another change is being saved (or a delivery note landing at the same moment) is never lost.
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(fn: () => Promise<T>): Promise<T> => {
+    const p = queue.then(fn, fn);
+    queue = p.catch(() => undefined);
+    return p;
+  };
+  function mutate(fn: (s: State) => void): Promise<void> {
+    return inTurn(async () => {
+      const next = structuredClone(state);
+      fn(next);
+      await saver.save(next);
+    });
   }
   /** Delivery results change only the "last sent" notes: a failed save of these is logged, not raised. */
   function noteResult(id: string, ok: boolean, reason?: string): void {
-    const ch = state.config.channels.find((c) => c.id === id);
-    if (!ch) return;
     const at = clock().toISOString();
-    const next = structuredClone(state);
-    const c = next.config.channels.find((x) => x.id === id)!;
-    if (ok) {
-      c.lastOkAt = at;
-      delete c.lastFail;
-      delete c.lastFailAt;
-    } else {
-      c.lastFailAt = at;
-      c.lastFail = reason ?? 'the message could not be sent';
-    }
-    saver.save(next).catch((err) => log.warn('Could not save the alert delivery note', err instanceof Error ? err.message : String(err)));
+    mutate((next) => {
+      const c = next.config.channels.find((x) => x.id === id);
+      if (!c) return;
+      if (ok) {
+        c.lastOkAt = at;
+        delete c.lastFail;
+        delete c.lastFailAt;
+      } else {
+        c.lastFailAt = at;
+        c.lastFail = reason ?? 'the message could not be sent';
+      }
+    }).catch((err) => log.warn('Could not save the alert delivery note', err instanceof Error ? err.message : String(err)));
   }
 
   const linkNow = (): string => alertLink(state.config.address, deps.settings().requestDesk.publicUrl);
@@ -220,10 +233,13 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     await sendAll({ text: alertText({ ...fact, event }, c.details), event, ...(link ? { link } : {}), at: clock().toISOString() });
   }
 
-  /** Details are cleaned and cut; a run that took text from outside never contributes its own words. */
+  /**
+   * Details are cleaned and cut, and come only from a run that is known and took no text from outside. A need or a failure with
+   * no such run (a request-desk proposal, a Chief proposal that quotes a tracker task) never contributes its own words.
+   */
   function detailOf(raw: string | undefined, run?: Run): string | undefined {
     if (!state.config.details || !raw) return undefined;
-    if (run?.untrustedInput) return undefined;
+    if (!run || run.untrustedInput) return undefined;
     return cutDetail(redact(raw));
   }
   const agentName = (id?: string): string | undefined => (id ? registry.get(id)?.name : undefined);
@@ -265,7 +281,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     } else ch.name = prev.name;
     if (typeof o.enabled === 'boolean') ch.enabled = o.enabled;
     if (kind === 'ntfy') {
-      const s = checkNtfyServer('server' in o ? o.server : prev?.server);
+      const s = checkNtfyServer('server' in o ? o.server : prev?.server, { loopback: allowLoopback });
       if (!s.ok) throw bad(s.error);
       const t = checkTopic('topic' in o ? o.topic : (prev?.topic ?? newTopic()));
       if (!t.ok) throw bad(t.error);
@@ -277,7 +293,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     } else {
       // An empty address on an edit keeps the one already stored (the page only ever shows it masked).
       const given = 'url' in o && typeof o.url === 'string' && o.url.trim() ? o.url : prev?.url;
-      const u = checkAlertUrl(given, 'webhook address');
+      const u = checkAlertUrl(given, 'webhook address', { loopback: allowLoopback });
       if (!u.ok) throw bad(u.error);
       ch.url = u.value;
     }
@@ -348,9 +364,12 @@ export function createAlerts(deps: AlertsDeps): Alerts {
 
     async tick() {
       if (!totalHeld() || isQuiet()) return;
-      const counts = state.held;
+      let counts: AlertCounts = {};
       try {
-        await mutate((s) => void (s.held = {}));
+        await mutate((s) => {
+          counts = { ...s.held }; // taken in the same turn that clears it, so no count falls between the two
+          s.held = {};
+        });
       } catch (err) {
         log.warn('Could not clear the held alert counts', err instanceof Error ? err.message : String(err));
         return;

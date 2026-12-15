@@ -192,7 +192,16 @@ runner = createRunner({
 limits = createLimits({ ...base, runner, registry, audit, startHeldSchedule: (id) => schedules.startHeld(id) });
 auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });
 const vscode = createVsCode({ log, settings: getSettings });
-const orchestrator = createOrchestrator({ ...base, runner, registry, tasks, sessions, structured });
+const orchestrator = createOrchestrator({
+  ...base,
+  runner,
+  registry,
+  tasks,
+  sessions,
+  structured,
+  gateOwner: (agentId, startAnyway) => limits.gateOwner(agentId, startAnyway),
+  held: (origin) => !limits.check(origin).ok,
+});
 dispatcher = createDispatcher({
   ...base,
   runner,
@@ -497,7 +506,8 @@ api
 
   .add(ROUTES.needDecide, async ({ params, body }) => {
     // A Review item is settled by Accept or Send back (the note is required), so it goes through the results service first.
-    const review = await results.decideNeed(params.id, body.decision, body.note);
+    // Send back starts a run, so the limits are asked first (409 "over-limit", then the page asks and sends startAnyway).
+    const review = await results.decideNeed(params.id, body.decision, body.note, (agentId) => limits.gateOwner(agentId, body?.startAnyway));
     return review ?? runner.decide(params.id, body.decision, body.note);
   })
   .add(ROUTES.needSnooze, ({ params, body }) => runner.snooze(params.id, body?.until))
@@ -583,10 +593,8 @@ api
   })
 
   .add(ROUTES.triage, ({ body }) => orchestrator.triage(body ?? {}))
-  .add(ROUTES.command, ({ body }) => {
-    limits.gateOwner(undefined, body?.startAnyway); // the agent is chosen inside, so the overall limits are asked here
-    return orchestrator.command(need(body.text, 'text'), attachmentIds(body.attachments));
-  })
+  // The agent is chosen inside, so the limits are asked there (server/orchestrator.ts startFromCommand), once its own limit is known.
+  .add(ROUTES.command, ({ body }) => orchestrator.command(need(body.text, 'text'), attachmentIds(body.attachments), body?.startAnyway === true))
   .add(ROUTES.requestsList, () => ({ items: requests.list() }))
   .add(ROUTES.requestUpdate, async ({ params, body }) => {
     const id = requestId(params.id);

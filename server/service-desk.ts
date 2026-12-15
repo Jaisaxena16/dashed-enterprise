@@ -10,7 +10,7 @@
 // - A request with a triage is never triaged again unless the owner presses Triage again.
 import type { EmployeeRequest, RequestStatus, RequestTriage, Run } from '../shared/types.ts';
 import { DEFAULT_REQUEST_AREAS } from '../shared/request-desk.ts';
-import type { BaseDeps, Registry, Runner, StructuredFn } from './contracts.ts';
+import { isHeldError, type BaseDeps, type Registry, type Runner, type StructuredFn } from './contracts.ts';
 import { HttpError } from './http.ts';
 import type { Requests } from './integrations/requests.ts';
 import { autoStartBlock } from './orchestrator.ts';
@@ -146,7 +146,7 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
     return registry.list().filter((a) => a.id !== SERVICE_DESK_ID);
   }
 
-  async function read(r: EmployeeRequest): Promise<Omit<RequestTriage, 'autoStarted' | 'needId' | 'at'>> {
+  async function read(r: EmployeeRequest, owner = false): Promise<Omit<RequestTriage, 'autoStarted' | 'needId' | 'at'>> {
     const agents = roster();
     if (!agents.length) throw new Error('There are no agents to route to.');
     const desk = registry.get(SERVICE_DESK_ID);
@@ -160,6 +160,7 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
       asAgent: SERVICE_DESK_ID,
       title: `${r.ref}: triage`,
       origin: 'chief',
+      ...(owner ? { limitChecked: true } : {}),
       timeoutMs: TRIAGE_TIMEOUT_MS,
     });
     const v = obj(value);
@@ -227,10 +228,10 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
     return requests.get(r.id) ?? next;
   }
 
-  async function triageNow(id: number): Promise<EmployeeRequest> {
+  async function triageNow(id: number, owner = false): Promise<EmployeeRequest> {
     const r = requests.get(id);
     if (!r) throw new HttpError(404, 'No such request');
-    const found = await read(r);
+    const found = await read(r, owner);
     const t: RequestTriage = { ...found, autoStarted: false, at: clock().toISOString() };
     requests.setTriage(id, t);
     const triaged = await requests.update(id, { status: 'Triaged', agentId: t.agentId });
@@ -243,7 +244,7 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
     const cur = requests.get(id);
     if (!cur) return Promise.reject(new HttpError(404, 'No such request'));
     if (cur.triage && !force) return Promise.resolve(cur);
-    const job = chain.then(() => triageNow(id));
+    const job = chain.then(() => triageNow(id, force));
     chain = job.catch(() => undefined);
     const tracked = job.finally(() => inflight.delete(id));
     inflight.set(id, tracked);
@@ -258,6 +259,11 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
       triage(r.id).then(
         () => tries.delete(r.id),
         (err) => {
+          if (isHeldError(err)) {
+            // A limit is holding it: not a failure, so no try is used up. It is looked at again in a few minutes.
+            tries.set(r.id, { n: tries.get(r.id)?.n ?? 0, nextAt: clock().getTime() + 5 * 60_000 });
+            return;
+          }
           const n = (tries.get(r.id)?.n ?? 0) + 1;
           tries.set(r.id, { n, nextAt: clock().getTime() + retryMs * n });
           log.warn(`Service Desk could not read ${r.ref} (try ${n} of ${MAX_TRIES})`, err instanceof Error ? err.message : err);

@@ -658,6 +658,9 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   const queued = new Map<string, Queued>();
   /** Runs a limit is holding back right now, by run id, with the reason last given. */
   const held = new Map<string, string>();
+  /** One-off runs a limit was holding when Dashed last stopped (held-runs.json): they are queued again at start, so a restart never loses them. */
+  const heldSaved = store.read<Record<string, { input: StartRunInput; internal: Internal }>>('held-runs', {});
+
   const active = new Map<string, Active>();
   const waiters = new Map<string, Waiter>();
   const deciding = new Set<string>();
@@ -852,6 +855,19 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   }
   function saveKeep(): void {
     void writeKeep();
+  }
+  /** Held one-off runs (keep-working sessions keep their first turn in keep-sessions.json), saved redacted. */
+  function writeHeld(): Promise<void> {
+    const out: Record<string, { input: StartRunInput; internal: Internal }> = {};
+    for (const id of held.keys()) {
+      const r = runs.get(id);
+      const q = queued.get(id);
+      if (!r || !q || r.keepWorking || r.status !== 'queued') continue;
+      out[id] = { input: redactInput(q.input), internal: redactInternal(q.internal) };
+    }
+    for (const k of Object.keys(heldSaved)) delete heldSaved[k];
+    Object.assign(heldSaved, out);
+    return store.write('held-runs', out).catch((err) => log.warn('Could not save held runs', err));
   }
   /** Every text field of a saved first turn, redacted (prompt, goal, title, extra context). */
   function redactInput(input: StartRunInput): StartRunInput {
@@ -1471,10 +1487,13 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
   /** The limit check for a queued run's first turn. Work the person started, a later turn of a session, and "Start anyway" are never held. */
   function gateFor(q: Queued): ReturnType<NonNullable<RunnerDeps['startGate']>> | undefined {
-    if (!deps.startGate || q.internal.segment || q.input.overrideLimit) return undefined;
-    if (!AUTOMATED_ORIGINS.includes(q.input.origin)) return undefined;
+    if (!deps.startGate || q.input.overrideLimit || q.input.limitChecked) return undefined;
+    // A later turn of a session is the person's own (a message, a resume after a limit or a restart), so only a turn Dashed
+    // starts by itself ("auto" continue) is held. Every first turn of Dashed's own work is.
+    const seg = q.internal.segment;
+    if (seg ? seg.kind !== 'auto' : !AUTOMATED_ORIGINS.includes(q.input.origin)) return undefined;
     try {
-      return deps.startGate(q.input);
+      return deps.startGate(seg ? { ...q.input, origin: 'autopilot' } : q.input);
     } catch (err) {
       log.warn('The limit check failed, so the run was not held', errText(err));
       return undefined;
@@ -1495,6 +1514,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     const limit = concurrencyLimit();
     const perAgent = perAgentLimit();
     let i = 0;
+    // Held runs are let go one per pass: each would otherwise be given the whole remaining allowance as its cap, and together overshoot it.
+    let releasedHeld = false;
     while (i < queue.length && slotsUsed() < limit) {
       const id = queue[i];
       const run = runs.get(id);
@@ -1531,6 +1552,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         }
         if (!held.has(id)) {
           held.set(id, gate.reason);
+          void writeHeld();
           try {
             deps.onHold?.({ ...run }, gate);
           } catch (err) {
@@ -1540,7 +1562,13 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         i++;
         continue;
       }
+      if (held.has(id) && releasedHeld) {
+        i++; // the next pass (a minute later at most) lets it go, once the first run's cost is in the allowance
+        continue;
+      }
       if (held.delete(id)) {
+        releasedHeld = true;
+        void writeHeld();
         if (run.currentStep?.startsWith('Held: ')) run.currentStep = undefined;
         try {
           deps.onRelease?.({ ...run });
@@ -1963,7 +1991,11 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       if (agent.maxBudgetUsd && agent.maxBudgetUsd > 0) caps.push(agent.maxBudgetUsd);
       if (q.input.maxBudgetUsd && q.input.maxBudgetUsd > 0) caps.push(q.input.maxBudgetUsd);
       const allowance = q.input.overrideLimit ? undefined : deps.allowanceUsd?.(agent.id);
-      if (allowance !== undefined && allowance > 0) caps.push(allowance);
+      if (allowance !== undefined && allowance <= 1e-6) {
+        // Nothing is left of the allowance. Work Dashed carries on by itself rests until you say go on; a turn you asked for
+        // was already checked (and answered "Start anyway") when you sent it.
+        if (plan?.kind === 'auto') return goIdle(run, a, 'Waiting for you: a spending limit is reached');
+      } else if (allowance !== undefined) caps.push(allowance);
       budget = caps.length ? Math.min(...caps) : undefined;
 
       const mcp = mcpFor(run, a, cwd);
@@ -1995,6 +2027,15 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       const next = await afterTurn(run, a, plan, failure);
       if (!next) return;
       plan = next;
+      // A turn Dashed starts by itself goes back through the queue's limit check: over a limit it is held there, not run.
+      if (plan.kind === 'auto') {
+        const gate = gateFor({ input: q.input, internal: { segment: plan } });
+        if (gate && !gate.ok) {
+          release(run, a);
+          enqueueTurn(run, plan);
+          return;
+        }
+      }
     }
   }
 
@@ -2855,7 +2896,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         const i = queue.indexOf(runId);
         if (i >= 0) queue.splice(i, 1);
         queued.delete(runId);
-        held.delete(runId);
+        if (held.delete(runId)) void writeHeld();
         run.status = 'stopped';
         run.error = truncate(redact(why), 500);
         run.endedAt = nowIso();
@@ -3034,6 +3075,16 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     },
 
     async structured<T>(req: StructuredRequest): Promise<{ value: T; run?: Run }> {
+      // Work Dashed starts by itself (the morning briefing, the request desk) is held by a limit like any other automated start.
+      if (deps.startGate && !req.limitChecked && req.origin && AUTOMATED_ORIGINS.includes(req.origin)) {
+        let gate: ReturnType<NonNullable<RunnerDeps['startGate']>> | undefined;
+        try {
+          gate = deps.startGate({ agentId: req.asAgent ?? '', prompt: '', origin: req.origin });
+        } catch (err) {
+          log.warn('The limit check failed, so the call was not held', errText(err));
+        }
+        if (gate && !gate.ok) throw Object.assign(new Error(`Held: ${gate.reason}`), { held: true as const, until: gate.until });
+      }
       const agent = req.asAgent ? registry.get(req.asAgent) : undefined;
       const run = agent ? beginStructuredRun(agent, req) : undefined;
       const abort = new AbortController();
@@ -3122,6 +3173,13 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       }
       for (const run of runs.values()) {
         if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
+        const saved = heldSaved[run.id];
+        if (saved && run.status === 'queued' && registry.get(run.agentId)) {
+          // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
+          queued.set(run.id, { input: saved.input, internal: saved.internal });
+          if (!queue.includes(run.id)) queue.push(run.id);
+          continue;
+        }
         run.status = 'interrupted';
         run.error = 'Dashed restarted while this was running';
         run.endedAt = run.endedAt ?? t;
@@ -3189,13 +3247,14 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       }
       for (const id of [...queue]) {
         const run = runs.get(id);
-        if (run && run.status === 'queued' && !run.keepWorking) {
+        if (run && run.status === 'queued' && !run.keepWorking && !held.has(id)) {
           run.status = 'interrupted';
           run.error = 'Dashed was closed before this started';
           run.endedAt = nowIso();
           emitRun(run);
         }
       }
+      await writeHeld(); // before the queue is cleared: held runs wait through the restart
       queue.length = 0;
       queued.clear();
       if (waits.length) await Promise.race([Promise.allSettled(waits), sleep(4000)]);

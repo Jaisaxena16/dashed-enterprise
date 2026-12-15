@@ -205,3 +205,39 @@ test('Dashed\'s own starts are held as a Needs you item, not dropped, and Start 
     return (await snap()).needs.filter((n) => n.kind === 'held' && n.status === 'pending').length === 0;
   }, 'the held items to clear');
 });
+
+test('Run now with Start anyway really starts a run: it is not held again and asks no second question', async () => {
+  const set = await api('PUT', '/api/settings', { limits: { dailyUsd: 0.01 } });
+  assert.equal(set.status, 200, JSON.stringify(set.json));
+  const heldBefore = (await snap()).needs.filter((n) => n.kind === 'held').length;
+  const heldAuditsBefore = eventsOf(await audits('limit.held')).length;
+  const sched = await api('POST', '/api/schedules', { name: 'Start anyway check', agentId: 'researcher', prompt: 'Summarise again.', cadence: { kind: 'daily', time: '08:30', days: [1, 2, 3, 4, 5, 6, 7] } });
+  assert.equal(sched.status, 200, JSON.stringify(sched.json));
+  const asked = await api('POST', `/api/schedules/${sched.json.id}/run`, {});
+  assert.equal(asked.status, 409);
+  const ok = await api('POST', `/api/schedules/${sched.json.id}/run`, { startAnyway: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  const runId = ok.json.lastRunId as string;
+  assert.ok(runId, 'the schedule names the run it started');
+  // The run itself leaves the queue and finishes: a 200 alone proved nothing.
+  const finished = await until(async () => {
+    const r = (await api('GET', `/api/runs/${runId}`)).json;
+    return r?.status === 'done' ? r : undefined;
+  }, 'the run to finish');
+  assert.ok(!String(finished.currentStep ?? '').startsWith('Held'));
+  assert.equal((await snap()).needs.filter((n) => n.kind === 'held').length, heldBefore, 'no second Held item');
+  assert.equal(eventsOf(await audits('limit.held')).length, heldAuditsBefore, 'no second limit.held in the trail');
+});
+
+test('the command bar asks once the agent is known, and Start anyway starts it', async () => {
+  const asked = await api('POST', '/api/command', { text: 'researcher: look at the pipeline' });
+  assert.equal(asked.status, 409);
+  assert.equal(asked.json.detail, 'over-limit');
+  const task = await api('POST', '/api/command', { text: 'task: renew the domain' });
+  assert.equal(task.status, 200, 'a command that does not start a run is never asked about a limit');
+  const ok = await api('POST', '/api/command', { text: 'researcher: look at the pipeline', startAnyway: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.equal(ok.json.kind, 'run');
+  // A command run is a session, so it rests (idle) rather than ending: what matters is that it left the queue.
+  await until(async () => (await api('GET', `/api/runs/${ok.json.runId}`)).json?.status !== 'queued', 'the command run to start');
+});

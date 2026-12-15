@@ -210,7 +210,7 @@ interface Harness {
 const runners: Runner[] = [];
 let storeCount = 0;
 
-function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string }): Harness {
+function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string } } }): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const events: ServerEvent[] = [];
@@ -280,6 +280,7 @@ function harness(opts: { script: (call: Call, index: number) => Spec; agents?: A
     dashedTools,
     tasks,
     query,
+    ...(opts.gate ?? {}),
     claudeJson: () => ({ projects: { [ROOT]: { hasTrustDialogAccepted: true } } }), // the test folders count as trusted
     claudeDir: path.join(TMP, 'no-user-claude'),
     timing: { restartDelayMs: 60, unknownLimitMs: 150, staggerMs: 40, errorRetryMs: [40, 40, 40], minLimitMs: 100, limitBackoffMs: 600 },
@@ -1271,4 +1272,26 @@ test('D2: one-off runs: typed in the command bar or a follow-up counts as the ow
   );
   assert.equal(await during(2, () => h.runner.start({ agentId: 'researcher', prompt: 'From Autopilot', origin: 'autopilot', folder })), false);
   assert.equal(await during(3, () => h.runner.followUp(chiefRun!.id, 'Now do the next part')), true, 'the owner typed the follow-up');
+});
+
+// ---------------------------------------------------------------- limits hold a session that carries on by itself
+
+test('limits: a keep-working session you started is held when it would carry on by itself over a limit, and carries on when the limit lifts', async () => {
+  const folder = project();
+  let allow = false;
+  const h = harness({
+    script: () => ({ tools: 1 }),
+    gate: { startGate: () => (allow ? { ok: true } : { ok: false, kind: 'daily', reason: 'the daily limit of $5 is reached', wait: 'wait until tomorrow', ask: 'This goes over your daily limit of $5.' }) },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Work through the list', origin: 'manual', folder });
+  const held = await waitFor(() => {
+    const r = h.runner.get(run.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the auto-continue to be held');
+  assert.equal(h.calls.length, 1, 'only the first turn (yours) ran');
+  assert.match(held.currentStep ?? '', /daily limit/);
+  allow = true;
+  h.runner.kick?.();
+  await waitFor(() => h.calls.length > 1, 'the session to carry on');
+  await h.runner.stop(run.id);
 });
