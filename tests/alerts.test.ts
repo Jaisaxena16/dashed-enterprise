@@ -16,9 +16,15 @@ import { alertLink, alertText, checkAddress, checkAlertUrl, checkEnvName, checkN
 const MEL = 'Australia/Melbourne';
 const dirs: string[] = [];
 const servers: http.Server[] = [];
+const live: { alerts: Alerts; store: JsonStore }[] = [];
 afterEach(async () => {
+  // Let every alert service finish its sends and saves before its folder goes (Linux refuses to remove a folder mid-write).
+  for (const l of live.splice(0)) {
+    await l.alerts.idle();
+    await l.store.flush();
+  }
   for (const s of servers.splice(0)) await new Promise((r) => s.close(() => r(undefined)));
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 interface Hit {
@@ -76,6 +82,7 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.
     ...(opts.resolveFn ? { resolveFn: opts.resolveFn } : {}),
     ...(opts.fetchFn ? { fetchFn: opts.fetchFn } : {}),
   });
+  live.push({ alerts, store });
   return { alerts, store, bus, settings, audits, logs, dir, setNow: (d: Date) => void (clock = d) };
 }
 
