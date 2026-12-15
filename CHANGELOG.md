@@ -2,6 +2,13 @@
 
 ## 1.2.0 - Schedules and results
 
+### Review fixes for schedules and results
+
+- The morning briefing saves from the Schedules dialog (time and days only; it follows Autopilot) and Sunday survives a Settings save.
+- A chain reports once on its task, from its last step. Stopped and interrupted runs leave a failed result with Try again; a restart settles schedules left on started. Accept and Try again wait while an agent is still working.
+- Review items follow every task change. Result text shows Markdown. Skipped runs are counted, clocks that were ahead are put right, the slot is saved before a run starts, and one Dashed per data folder runs the schedules. The briefing keeps its same-day catch-up (settings default).
+- Home: Coming up has padding and one line per schedule; the plan card shows runs today by agent when no limits apply.
+
 ### Alerts when you are away
 
 - Settings, then Alerts: ntfy, Teams, Slack and generic webhook channels, five switchable events, quiet hours with one summary at the end, retries with a 10 second limit, a per-channel test button and the last failure shown under the channel. Off by default.

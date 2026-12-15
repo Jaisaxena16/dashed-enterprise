@@ -122,11 +122,25 @@ export function formToInput(f: ScheduleForm, mode: 'new' | 'edit'): { input: Sch
     cadence,
     enabled: f.enabled,
     budgetUsd: budgetUsd ?? (mode === 'edit' ? null : undefined),
-    holdTask: f.holdTask ? { category: f.category.trim() || undefined, assignee: f.assignee.trim() || undefined } : mode === 'edit' ? null : undefined,
+    holdTask: f.holdTask && f.targetKind === 'prompt' ? { category: f.category.trim() || undefined, assignee: f.assignee.trim() || undefined } : mode === 'edit' ? null : undefined,
   };
   if (f.targetKind === 'prompt') input.prompt = f.prompt.trim();
   else input.taskId = f.taskId;
   return { input };
+}
+
+const timeOf = (d: Date): string => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: false });
+const dayOf = (d: Date, now: Date): string =>
+  d.toDateString() === now.toDateString() ? 'Today' : new Date(now.getTime() + 86_400_000).toDateString() === d.toDateString() ? 'Tomorrow' : d.toLocaleDateString([], { weekday: 'long' });
+const joinWords = (parts: string[]): string => (parts.length < 2 ? parts[0] ?? '' : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
+/** Several runs of one schedule in one calm line: "Tomorrow and Thursday at 08:30", or each day with its own time when they differ. */
+export function groupWords(isos: readonly string[], now: Date): string {
+  const ds = isos.map((i) => new Date(i));
+  if (!ds.length) return 'Not scheduled';
+  const times = new Set(ds.map(timeOf));
+  if (times.size === 1) return `${joinWords(ds.map((d) => dayOf(d, now)))} at ${timeOf(ds[0])}`;
+  return joinWords(ds.map((d) => `${dayOf(d, now)} at ${timeOf(d)}`));
 }
 
 /** "Tomorrow at 08:30" style words for a moment, in the person's time. */

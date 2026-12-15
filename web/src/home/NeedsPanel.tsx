@@ -216,7 +216,7 @@ export default function NeedsPanel() {
   };
 
   return (
-    <section className={cx('ops-card ops-needs', list.length === 0 && 'is-clear')} ref={panelAnchor} aria-labelledby="ops-needs-title">
+    <section className={cx('ops-card ops-needs', list.length === 0 && 'is-clear')} ref={panelAnchor} aria-labelledby="ops-needs-title" tabIndex={0}>
       <header className="ops-card__head">
         <h2 className="ops-title" id="ops-needs-title">
           <BellRing aria-hidden className={cx('ops-needs__bell', list.length > 0 && 'is-live')} />

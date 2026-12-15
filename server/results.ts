@@ -15,7 +15,7 @@ import { HttpError } from './http.ts';
 import { redact } from './redact.ts';
 import { firstWithRole } from '../shared/tasks.ts';
 import { isOpenRun } from '../shared/types.ts';
-import type { Decision, NeedItem, Run, Task, TaskResult, TaskStatusDef } from '../shared/types.ts';
+import type { ChainRun, Decision, NeedItem, Run, Task, TaskResult, TaskStatusDef } from '../shared/types.ts';
 
 export const RESULTS_STORE = 'results';
 /** The most of an answer kept on the task. The page shows the start of it and "Show all" for the rest. */
@@ -29,7 +29,7 @@ export function reviewStatus(statuses: readonly TaskStatusDef[]): TaskStatusDef 
 }
 
 export interface ResultsDeps extends BaseDeps {
-  runner: Pick<Runner, 'get' | 'onFinished' | 'followUp' | 'send' | 'start' | 'raiseNeed' | 'decide' | 'needs'>;
+  runner: Pick<Runner, 'get' | 'list' | 'onFinished' | 'followUp' | 'send' | 'start' | 'raiseNeed' | 'decide' | 'needs'>;
   tasks: Pick<Tasks, 'get' | 'update' | 'setResult' | 'create' | 'linkRun'>;
   audit: { record(kind: AuditKind, actor: string, summary: string, ids?: Record<string, string | number>, data?: Record<string, unknown>): void };
 }
@@ -45,6 +45,8 @@ export interface Results {
    * Dismiss only clears the item. Returns undefined for an item that is not a review, so the caller decides it as usual.
    */
   decideNeed(needId: string, decision: Decision, note?: unknown): Promise<NeedItem | undefined>;
+  /** A chain ended: the task gets one result from its last step (or from the step that failed), not one per step. */
+  attachChain(chain: Pick<ChainRun, 'taskId' | 'status' | 'runIds'>): Promise<void>;
   /** The task was deleted: its Review item goes. */
   onTaskRemoved(taskId: string): Promise<void>;
   /** The task was changed: a Review item for a task that is now finished goes. */
@@ -54,6 +56,8 @@ export interface Results {
 const bad = (m: string): HttpError => new HttpError(400, m);
 const conflict = (m: string): HttpError => new HttpError(409, m);
 const cut = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n)}…` : s);
+/** A run is still going, so a result is not final: a resting keep-working session (idle, parked) does not count. */
+const WORKING: readonly Run['status'][] = ['queued', 'starting', 'working', 'waiting'];
 
 export function createResults(deps: ResultsDeps): Results {
   const { runner, tasks, audit, log } = deps;
@@ -78,7 +82,7 @@ export function createResults(deps: ResultsDeps): Results {
     return t;
   };
 
-  function build(run: Run, state: TaskResult['state']): TaskResult {
+  function build(run: Run, state: TaskResult['state'], error?: string): TaskResult {
     const out: TaskResult = {
       state,
       runId: run.id,
@@ -87,7 +91,7 @@ export function createResults(deps: ResultsDeps): Results {
       summary: cut(redact(run.summary ?? ''), RESULT_SUMMARY_CAP),
       files: [...(run.files ?? [])],
     };
-    if (state === 'failed') out.error = redact(run.error ?? 'The run did not finish.');
+    if (state === 'failed') out.error = redact(error ?? run.error ?? 'The run did not finish.');
     return out;
   }
 
@@ -106,15 +110,30 @@ export function createResults(deps: ResultsDeps): Results {
   // ---------------------------------------------------------------- a run finishes
 
   /** A run that came back with something: done, failed, or a keep-working session that reported its goal done and is resting. */
-  const settled = (run: Run): 'done' | 'failed' | undefined => (run.status === 'failed' ? 'failed' : run.status === 'done' || (run.status === 'idle' && run.goalDoneAt) ? 'done' : undefined);
+  const settled = (run: Run): 'done' | 'failed' | 'ended' | undefined =>
+    run.status === 'failed' ? 'failed' : run.status === 'done' || (run.status === 'idle' && run.goalDoneAt) ? 'done' : run.status === 'stopped' || run.status === 'interrupted' ? 'ended' : undefined;
+  const hasOpenRun = (taskId: string): boolean => runner.list().some((r) => r.taskId === taskId && WORKING.includes(r.status));
+  const busyTasks = new Set<string>();
 
-  async function attach(run: Run): Promise<void> {
+  async function attach(run: Run, fromChain = false): Promise<void> {
     const outcome = settled(run);
     if (!outcome) return;
+    // A chain step is not the answer: the chain reports once, when it ends (attachChain).
+    if (run.chainRunId && !fromChain) return;
     const taskId = run.taskId ?? links[run.id];
     if (!taskId) return;
     const task = tasks.get(taskId);
     if (!task) return;
+    const existing = task.result;
+    if (outcome === 'ended') {
+      // A stop or a restart ends a run that had no answer. It never replaces an answer that is waiting or accepted.
+      if (existing && (existing.state === 'ready' || existing.state === 'accepted')) return;
+      await settleNeeds(taskId, 'dismiss');
+      await tasks.setResult(taskId, build(run, 'failed', run.status === 'stopped' ? 'The run was stopped.' : 'Dashed restarted while this was running.'));
+      return;
+    }
+    // The same session reporting done again must not turn an accepted result back into one to review.
+    if (outcome === 'done' && existing?.state === 'accepted' && existing.runId === run.id) return;
     // Whatever was waiting for review is out of date now.
     await settleNeeds(taskId, 'dismiss');
     if (outcome === 'failed') {
@@ -156,11 +175,18 @@ export function createResults(deps: ResultsDeps): Results {
       const task = mustTask(taskId);
       const r = task.result;
       if (!r || r.state !== 'ready') throw conflict('There is no result waiting for review on this task.');
+      if (hasOpenRun(taskId)) throw conflict('An agent is still working on this task. Wait for it to finish, then accept the result.');
       const done = firstWithRole(statuses(), 'done');
       if (!done) throw conflict('This task list has no finished status yet. Add one in Settings, then accept the result.');
-      if (task.statusRole !== 'done') await tasks.update(taskId, { status: done.id });
-      const updated = await tasks.setResult(taskId, { ...r, state: 'accepted', decidedAt: new Date().toISOString() });
-      await settleNeeds(taskId, 'allow');
+      busyTasks.add(taskId);
+      let updated: Task;
+      try {
+        if (task.statusRole !== 'done') await tasks.update(taskId, { status: done.id });
+        updated = await tasks.setResult(taskId, { ...r, state: 'accepted', decidedAt: new Date().toISOString() });
+        await settleNeeds(taskId, 'allow');
+      } finally {
+        busyTasks.delete(taskId);
+      }
       audit.record('result.accepted', currentActor(), `Accepted the result for "${task.title}".`, { task: taskId, run: r.runId });
       return updated;
     },
@@ -204,6 +230,7 @@ export function createResults(deps: ResultsDeps): Results {
       if (!r || r.state !== 'failed') throw conflict('Only a run that failed can be tried again.');
       const run = runner.get(r.runId);
       if (!run) throw new HttpError(404, 'The earlier run is no longer here, so there is nothing to try again.');
+      if (hasOpenRun(taskId)) throw conflict('An agent is still working on this task. Wait for it to finish first.');
       check?.(run.agentId);
       await runner.start({
         agentId: run.agentId,
@@ -246,6 +273,13 @@ export function createResults(deps: ResultsDeps): Results {
       return runner.needs().find((n) => n.id === needId);
     },
 
+    async attachChain(chain) {
+      if (!chain.taskId) return;
+      const runs = chain.runIds.map((id) => runner.get(id)).filter((r): r is Run => !!r);
+      const pick = chain.status === 'failed' ? runs.find((r) => r.status !== 'done') ?? runs.at(-1) : runs.at(-1);
+      if (pick) await attach({ ...pick, taskId: chain.taskId }, true);
+    },
+
     async onTaskRemoved(taskId) {
       await settleNeeds(taskId, 'dismiss');
       for (const [k, v] of Object.entries(links)) if (v === taskId) delete links[k];
@@ -253,9 +287,23 @@ export function createResults(deps: ResultsDeps): Results {
     },
 
     async onTaskChanged(taskId) {
+      if (busyTasks.has(taskId)) return; // Accept is moving it itself and settles the item as allowed
       const task = tasks.get(taskId);
       if (!task || task.statusRole === 'done') await settleNeeds(taskId, 'dismiss');
     },
   };
+  // Whatever changes a task, by any route (a status batch, a chain, a Notion refresh), its Review item follows it.
+  deps.bus.on((e) => {
+    if (e.t === 'chainRun') {
+      if (e.chainRun.status === 'done' || e.chainRun.status === 'failed') void results.attachChain(e.chainRun).catch((err) => log.warn('A chain result could not be attached', err instanceof Error ? err.message : String(err)));
+    } else if (e.t === 'task') {
+      void results.onTaskChanged(e.task.id).catch((err) => log.warn('A review item could not be tidied', err instanceof Error ? err.message : String(err)));
+    } else if (e.t === 'tasks' && e.tasks.length) {
+      // An empty list is a load in progress, not a deletion.
+      const ids = new Set(e.tasks.map((t) => t.id));
+      const gone = new Set(runner.needs().filter((n) => n.kind === 'review' && n.status === 'pending' && n.taskId && !ids.has(n.taskId) && !tasks.get(n.taskId)).map((n) => n.taskId as string));
+      for (const id of gone) void results.onTaskRemoved(id).catch(() => undefined);
+    }
+  });
   return results;
 }

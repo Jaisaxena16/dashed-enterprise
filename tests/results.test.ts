@@ -24,6 +24,7 @@ const LIST: TaskStatusDef[] = [
 function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-results-'));
   const store = new JsonStore(dir);
+  const bus = new Bus();
   const statuses = opts.statuses ?? LIST;
   const settings: Settings = { ...DEFAULT_SETTINGS, taskStatuses: statuses };
   const tasks = new Map<string, Task>();
@@ -49,11 +50,12 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
   };
   const svc = createResults({
     store,
-    bus: new Bus(),
+    bus,
     log: { info() {}, warn() {}, error() {} },
     settings: () => settings,
     runner: {
       get: (id) => runs.get(id),
+      list: () => [...runs.values()],
       onFinished: (fn) => void finished.push(fn),
       async start(input) {
         started.push(input);
@@ -115,7 +117,7 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
     audit: { record: (kind, _actor, summary, ids) => void audits.push({ kind, summary, ids }) },
   });
   const finish = (run: Run) => finished.forEach((f) => f({ ...run }));
-  return { svc, tasks, runs, needs, started, followUps, sent, audits, addTask, addRun, finish, store };
+  return { svc, bus, tasks, runs, needs, started, followUps, sent, audits, addTask, addRun, finish, store };
 }
 
 const pendingReviews = (h: ReturnType<typeof harness>) => h.needs.filter((x) => x.kind === 'review' && x.status === 'pending');
@@ -164,11 +166,10 @@ describe('a finished run leaves its result on the task', () => {
     assert.equal(reviewStatus([{ id: 'a', label: 'Waiting on client', role: 'waiting' }]), undefined);
   });
 
-  test('a run with no task, or one that was stopped, leaves nothing', async () => {
+  test('a run with no task, or for a task that is gone, leaves nothing', async () => {
     const h = harness();
     h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
     h.finish(h.addRun({ id: 'r1' }));
-    h.finish(h.addRun({ id: 'r2', taskId: 't1', status: 'stopped' }));
     h.finish(h.addRun({ id: 'r3', taskId: 'gone' }));
     await flush();
     assert.equal(h.tasks.get('t1')!.result, undefined);
@@ -224,6 +225,125 @@ describe('a finished run leaves its result on the task', () => {
     assert.equal(h.tasks.get('t1')!.result?.state, 'ready');
     assert.equal(pendingReviews(h).length, 0);
     assert.equal(h.tasks.get('t1')!.status, 'Finished');
+  });
+});
+
+describe('chains, stopped runs and clock-ups (review round 2)', () => {
+  test('a chain step on a task leaves nothing until the chain ends, then the last step reports once', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 's1', taskId: 't1', chainRunId: 'c1', summary: 'Step one.' }));
+    await flush();
+    assert.equal(h.tasks.get('t1')!.result, undefined);
+    assert.equal(pendingReviews(h).length, 0);
+    h.addRun({ id: 's2', taskId: 't1', chainRunId: 'c1', summary: 'Step two, the last.' });
+    await h.svc.attachChain({ taskId: 't1', status: 'done', runIds: ['s1', 's2'] });
+    assert.equal(h.tasks.get('t1')!.result?.summary, 'Step two, the last.');
+    assert.equal(pendingReviews(h).length, 1);
+  });
+
+  test('a failed chain reports the step that failed; a chain with no task reports nothing', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.addRun({ id: 's1', taskId: 't1', chainRunId: 'c1', summary: 'Fine.' });
+    h.addRun({ id: 's2', taskId: 't1', chainRunId: 'c1', status: 'failed', error: 'Step two broke.' });
+    await h.svc.attachChain({ taskId: 't1', status: 'failed', runIds: ['s1', 's2'] });
+    assert.equal(h.tasks.get('t1')!.result?.state, 'failed');
+    assert.equal(h.tasks.get('t1')!.result?.error, 'Step two broke.');
+    await h.svc.attachChain({ taskId: undefined, status: 'done', runIds: ['s1'] });
+  });
+
+  test('Accept and Try again are refused while an agent is still working on the task', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    await flush();
+    h.addRun({ id: 'live', taskId: 't1', status: 'working' });
+    await assert.rejects(() => h.svc.accept('t1'), (e: HttpError) => e.status === 409 && /still working/i.test(e.message));
+    h.runs.get('live')!.status = 'done';
+    h.finish(h.addRun({ id: 'r2', taskId: 't1', status: 'failed', error: 'x' }));
+    await flush();
+    h.runs.get('live')!.status = 'working';
+    await assert.rejects(() => h.svc.retry('t1'), (e: HttpError) => e.status === 409 && /still working/i.test(e.message));
+  });
+
+  test('a resting keep-working session does not block Accept', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1', status: 'idle', goalDoneAt: 'x' }));
+    await flush();
+    assert.equal((await h.svc.accept('t1')).result?.state, 'accepted');
+  });
+
+  test('a stopped or interrupted run leaves a failed result so Try again appears', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.addTask({ id: 't2', title: 'Two' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1', status: 'stopped' }));
+    h.finish(h.addRun({ id: 'r2', taskId: 't2', status: 'interrupted', error: 'Dashed restarted while this was running' }));
+    await flush();
+    assert.equal(h.tasks.get('t1')!.result?.state, 'failed');
+    assert.equal(h.tasks.get('t1')!.result?.error, 'The run was stopped.');
+    assert.equal(h.tasks.get('t2')!.result?.state, 'failed');
+    assert.match(h.tasks.get('t2')!.result!.error!, /restarted/i);
+    assert.equal(pendingReviews(h).length, 0);
+  });
+
+  test('a stopped follow-up turns Sent back into a failed result, but a stop never clobbers a ready or accepted one', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    await flush();
+    await h.svc.sendBack('t1', 'Again.');
+    const child = [...h.runs.values()].find((r) => r.parentRunId === 'r1')!;
+    h.finish({ ...child, status: 'stopped' });
+    await flush();
+    assert.equal(h.tasks.get('t1')!.result?.state, 'failed');
+    const g = harness();
+    g.addTask({ id: 't1', title: 'One' }, 'Doing');
+    g.finish(g.addRun({ id: 'r1', taskId: 't1' }));
+    await flush();
+    g.finish(g.addRun({ id: 'r2', taskId: 't1', status: 'stopped' }));
+    await flush();
+    assert.equal(g.tasks.get('t1')!.result?.state, 'ready');
+    await g.svc.accept('t1');
+    g.finish(g.addRun({ id: 'r3', taskId: 't1', status: 'stopped' }));
+    await flush();
+    assert.equal(g.tasks.get('t1')!.result?.state, 'accepted');
+  });
+
+  test('the same run reporting done again does not turn an accepted result back to ready', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    const run = h.addRun({ id: 'r1', taskId: 't1', status: 'idle', goalDoneAt: 'x' });
+    h.finish(run);
+    await flush();
+    await h.svc.accept('t1');
+    h.finish(run);
+    await flush();
+    assert.equal(h.tasks.get('t1')!.result?.state, 'accepted');
+    assert.equal(pendingReviews(h).length, 0);
+  });
+
+  test('task events clear the Review item: finished by any route, or gone from the list', async () => {
+    const h = harness();
+    const t = h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.addTask({ id: 't2', title: 'Two' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    h.finish(h.addRun({ id: 'r2', taskId: 't2' }));
+    await flush();
+    assert.equal(pendingReviews(h).length, 2);
+    h.bus.emit({ t: 'tasks', tasks: [] });
+    await flush();
+    assert.equal(pendingReviews(h).length, 2, 'an empty list is a load in progress, not a deletion');
+    Object.assign(t, { status: 'Finished', statusId: 'done1', statusRole: 'done' });
+    h.bus.emit({ t: 'task', task: { ...t } });
+    await flush();
+    assert.deepEqual(pendingReviews(h).map((n) => n.taskId), ['t2']);
+    h.tasks.delete('t2');
+    h.bus.emit({ t: 'tasks', tasks: [{ ...t }] });
+    await flush();
+    assert.equal(pendingReviews(h).length, 0);
   });
 });
 

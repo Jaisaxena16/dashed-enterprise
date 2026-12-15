@@ -3131,6 +3131,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         if (i >= 0) queue.splice(i, 1);
         queued.delete(run.id);
         emitRun(run);
+        // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
+        notifyFinished(run);
       }
       for (const need of needs.values()) {
         if (need.status !== 'pending') continue;

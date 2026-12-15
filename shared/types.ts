@@ -425,6 +425,8 @@ export interface Schedule {
 export interface ScheduleView extends Schedule {
   /** The next run, in the computer's local time, or absent when it is off or has no days. */
   nextRun?: ISODate;
+  /** The time zone the server works the times out in (the Coming up card works the same slots out in it). */
+  zone?: string;
   builtin?: 'briefing';
 }
 

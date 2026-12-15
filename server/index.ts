@@ -215,6 +215,7 @@ const schedules = createSchedules({
   runBriefing: () => orchestrator.triage({}),
   briefingAt: () => orchestrator.brief()?.at,
   canStart: (origin, agentId) => limits.check(origin, agentId),
+  lockFile: dataPath('scheduler.lock'),
   holds: { held: (s, check) => limits.holdSchedule(s, check), released: (id) => limits.releaseSchedule(id) },
 });
 // Alerts when you are away (F3) and the weekly report (F4).

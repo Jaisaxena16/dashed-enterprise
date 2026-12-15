@@ -12,12 +12,13 @@
 // - A run that a limit holds back (canStart, server/limits.ts) is held, not dropped: it shows in Needs you and starts when the limit allows,
 //   or at once with "Start anyway".
 import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
 import type { AuditKind } from './audit.ts';
 import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner, Tasks } from './contracts.ts';
 import { HttpError } from './http.ts';
 import { heldAdvice, type StartCheck } from '../shared/limits.ts';
-import { checkCadence, cadenceWords, latestSlot, nextSlot, systemZone, type Cadence } from '../shared/cadence.ts';
+import { checkCadence, cadenceWords, latestSlot, nextSlot, slotsBetween, systemZone, type Cadence } from '../shared/cadence.ts';
 import type { ScheduleInput } from '../shared/api.ts';
 import { AUTOPILOT_PAUSED, findOptionByRef, hasDoneRole } from '../shared/tasks.ts';
 import type { RunOrigin, Schedule, ScheduleStatus, ScheduleView, Settings } from '../shared/types.ts';
@@ -34,6 +35,37 @@ const MAX_PROMPT = 20_000;
 export type { StartCheck };
 export type CanStart = (origin: RunOrigin, agentId: string) => StartCheck;
 export const allowEveryStart: CanStart = () => ({ ok: true });
+
+const pidAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/**
+ * Two Dashed copies on one data folder must not both fire every schedule. The scheduler belongs to the copy that holds a lock
+ * file naming its own process; a lock left by a process that has gone is taken over.
+ */
+export function claimSchedulerLock(file: string, pid: number = process.pid, alive: (pid: number) => boolean = pidAlive): boolean {
+  try {
+    fs.writeFileSync(file, String(pid), { flag: 'wx' });
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return true; // cannot lock here: do not stop the schedules for it
+  }
+  try {
+    const owner = Number(fs.readFileSync(file, 'utf8').trim());
+    if (owner === pid) return true;
+    if (Number.isInteger(owner) && owner > 0 && alive(owner)) return false;
+    fs.writeFileSync(file, String(pid));
+    return true;
+  } catch {
+    return true;
+  }
+}
 
 // ---------------------------------------------------------------- the due-time decision (pure)
 
@@ -63,13 +95,21 @@ const ms = (iso: string | undefined): number => {
 
 /** Is a run due right now, and if so what to do with it. */
 export function slotDecision(i: SlotInput): SlotDecision {
+  const nowMs = i.now.getTime();
+  // A time written while the clock was wrong and ahead would freeze the schedule until real time caught up. A "handled" time in
+  // the future counts for nothing; a "since" in the future counts as now.
+  const handled = ms(i.handledSlot) > nowMs ? -Infinity : ms(i.handledSlot);
   const slot = latestSlot(i.cadence, i.now, i.tz);
   if (!slot) return { action: 'none' };
-  if (slot.getTime() <= ms(i.handledSlot) && !i.held) return { action: 'none' };
-  const floor = Math.max(ms(i.since), ms(i.autopilotOnAt));
+  if (slot.getTime() <= handled && !i.held) return { action: 'none' };
+  const floor = Math.max(Math.min(ms(i.since), nowMs), Math.min(ms(i.autopilotOnAt), nowMs));
   if (slot.getTime() < floor) return { action: 'ignore', slot };
-  if (!i.held && i.now.getTime() - slot.getTime() > CATCH_UP_MS) {
-    return { action: 'skip', slot, why: 'Skipped: it was due while Dashed was stopped or the computer was asleep, and more than 6 hours have passed.' };
+  if (!i.held && nowMs - slot.getTime() > CATCH_UP_MS) {
+    // Every run missed since the last one, not only the latest.
+    const from = Math.max(handled, floor);
+    const missed = slotsBetween(i.cadence, new Date(Number.isFinite(from) ? from : slot.getTime() - 30 * 86_400_000), slot, i.tz, 500).length;
+    const why = 'it was due while Dashed was stopped or the computer was asleep, and more than 6 hours have passed.';
+    return { action: 'skip', slot, why: missed > 1 ? `Skipped ${missed} runs: they were ${why.replace('it was due', 'due')}`.replace('they were due while', 'they were due while') : `Skipped: ${why}` };
   }
   return { action: 'run', slot };
 }
@@ -90,6 +130,8 @@ export interface SchedulesDeps extends BaseDeps {
   now?: () => Date;
   tz?: string;
   canStart?: CanStart;
+  /** The scheduler lock file (claimSchedulerLock). Without one the schedules always run. */
+  lockFile?: string;
   /** Told when a due run is first held, and when it is let go (it started, was switched off or deleted). */
   holds?: {
     held(s: { id: string; name: string; agentId: string }, check: Extract<StartCheck, { ok: false }>): void;
@@ -137,6 +179,26 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     }
   }
 
+  /** A scheduled run ended: the schedule shows how it went. */
+  const settle = (s: Schedule, run: { status: string; error?: string }): void => {
+    if (run.status === 'done') {
+      s.lastStatus = 'done';
+      delete s.lastNote;
+    } else {
+      s.lastStatus = 'failed';
+      s.lastNote = run.status === 'stopped' ? 'The run was stopped.' : run.status === 'interrupted' ? 'Dashed restarted while this was running.' : run.error ? `The run did not finish: ${run.error}` : 'The run did not finish.';
+    }
+  };
+  // A run cut by a restart never reported back: look again at what became of the last run of every schedule that still says started.
+  let reconciled = false;
+  for (const s of items) {
+    const r = s.lastStatus === 'started' && s.lastRunId ? deps.runner.get(s.lastRunId) : undefined;
+    if (r && !isOpenRun(r)) {
+      settle(s, r);
+      reconciled = true;
+    }
+  }
+
   const save = async (): Promise<void> => {
     try {
       await store.write(SCHEDULE_STORE, { version: 1, items });
@@ -149,12 +211,14 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
   const saveQuietly = (): void => {
     save().then(publish, () => undefined);
   };
+  if (reconciled) saveQuietly();
+  let haveLock = !deps.lockFile;
 
   // ---------------------------------------------------------------- views
 
   function briefingView(): ScheduleView {
     const st = deps.settings();
-    const c = checkCadence({ kind: 'daily', time: st.triageTime, days: st.workDays });
+    const c = checkCadence({ kind: 'daily', time: st.triageTime, days: [...new Set(st.workDays.map((d) => (Number(d) === 0 ? 7 : Number(d))))].sort((a, b) => a - b) });
     const cadence: Cadence = c.ok ? c.value : { kind: 'daily', time: '08:30', days: [1, 2, 3, 4, 5] };
     const last = deps.briefingAt();
     const next = nextSlot(cadence, clock(), tz);
@@ -168,14 +232,16 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
       createdAt: '2026-01-01T00:00:00.000Z',
       since: st.autopilotOnAt ?? '2026-01-01T00:00:00.000Z',
       ...(last ? { lastRun: last, lastStatus: 'done' as const } : {}),
-      ...(next ? { nextRun: next.toISOString() } : {}),
+      // While Autopilot is off, or paused for want of a finished status, no briefing is coming.
+      ...(next && !schedulesPausedReason(st) ? { nextRun: next.toISOString() } : {}),
+      zone: tz,
       builtin: BRIEFING_ID,
     };
   }
 
   function viewOf(s: Schedule): ScheduleView {
     const next = s.enabled ? nextSlot(s.cadence, clock(), tz) : null;
-    return { ...s, ...(next ? { nextRun: next.toISOString() } : {}) };
+    return { ...s, ...(next ? { nextRun: next.toISOString() } : {}), zone: tz };
   }
 
   function list(): ScheduleView[] {
@@ -268,7 +334,8 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     const c = checkCadence((input as Record<string, unknown>).cadence);
     if (!c.ok) throw bad(c.error);
     if (c.value.kind !== 'daily') throw bad('The morning briefing runs daily. Choose its time and the days it runs on.');
-    await deps.updateSettings({ triageTime: c.value.time, workDays: c.value.days });
+    // Sunday is stored the way the Settings page stores it, as 0 (its save drops a 7), so a later save in Settings keeps it.
+    await deps.updateSettings({ triageTime: c.value.time, workDays: [...new Set(c.value.days.map((d) => (d === 7 ? 0 : d)))].sort((a, b) => a - b) });
     audit.record('schedule.updated', currentActor(), `Changed the morning briefing to ${cadenceWords(c.value).toLowerCase()}.`, { schedule: BRIEFING_ID }, { fields: ['cadence'] });
     publish();
     return briefingView();
@@ -280,6 +347,11 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 
   async function begin(s: Schedule, why: 'due' | 'now', slot?: Date): Promise<void> {
     const now = clock();
+    // Recorded before the run starts, so a crash or a failed write cannot start the same slot again after a restart.
+    if (slot) {
+      s.handledSlot = slot.toISOString();
+      await save().catch(() => undefined);
+    }
     const mark = (status: ScheduleStatus, note?: string, runId?: string): void => {
       s.lastRun = now.toISOString();
       s.lastStatus = status;
@@ -347,12 +419,17 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     if (ticking) return;
     const st = deps.settings();
     if (!st.autopilot || !hasDoneRole(st.taskStatuses)) return;
+    if (!haveLock && deps.lockFile) haveLock = claimSchedulerLock(deps.lockFile);
+    if (!haveLock) return; // another Dashed on this data folder runs the schedules
     ticking = true;
     try {
       const now = clock();
       let changed = false;
       for (const s of [...items]) {
         if (!s.enabled) continue;
+        // A time written while the clock was ahead is put right, so the schedule does not wait for real time to catch up.
+        if (ms(s.since) > now.getTime()) (s.since = now.toISOString()), (changed = true);
+        if (ms(s.handledSlot) > now.getTime()) delete s.handledSlot;
         const d = slotDecision({ cadence: s.cadence, now, since: s.since, handledSlot: s.handledSlot, autopilotOnAt: st.autopilotOnAt, held: !!s.heldSlot, tz });
         if (d.action === 'none') continue;
         if (d.action === 'ignore') {
@@ -405,13 +482,10 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
   deps.runner.onFinished((run) => {
     const s = items.find((x) => x.lastRunId === run.id);
     if (!s) return;
-    if (run.status === 'done') {
-      s.lastStatus = 'done';
-      delete s.lastNote;
-    } else {
-      s.lastStatus = 'failed';
-      s.lastNote = run.status === 'stopped' ? 'The run was stopped.' : run.error ? `The run did not finish: ${run.error}` : 'The run did not finish.';
-    }
+    // A keep-working session that has reported its goal done is resting, not finished: it counts as done.
+    if (run.status === 'idle' && run.goalDoneAt) settle(s, { status: 'done' });
+    else if (['done', 'failed', 'stopped', 'interrupted'].includes(run.status)) settle(s, run);
+    else return;
     saveQuietly();
   });
 

@@ -118,6 +118,10 @@
   background: var(--sl-accent-wash);
   font-weight: 600;
 }
+.sch-follow {
+  align-self: center;
+  font-size: var(--fs-13);
+}
 .sch-check {
   display: inline-flex;
   align-items: center;
@@ -164,8 +168,8 @@
 }
 .cu__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 var(--s-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 0;
   padding: 8px 0;
   border-top: 1px solid var(--line);
   font-size: var(--fs-14);
@@ -180,10 +184,9 @@
 }
 .cu__when {
   color: var(--ink-2);
-  text-align: right;
+  font-size: var(--fs-13);
 }
 .cu__agent {
-  grid-column: 1 / -1;
   color: var(--ink-3);
   font-size: var(--fs-13);
 }

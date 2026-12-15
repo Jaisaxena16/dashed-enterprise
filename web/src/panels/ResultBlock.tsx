@@ -8,6 +8,7 @@ import { api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { Button, TimeAgo } from '../ui/kit.tsx';
+import { Markdown } from '../ui/Markdown.tsx';
 
 /** True when the task did not move to a review status, so the result block says "Ready for review" itself. */
 export function readyWords(task: Task): string {
@@ -69,12 +70,15 @@ export function ResultBlock({ task }: { task: Task }) {
         </p>
       ) : r.summary ? (
         <>
-          <p className="rs-block__summary">{shown}</p>
+          <div className="rs-block__summary">
+            <Markdown text={shown} />
+          </div>
           {long ? (
             <button type="button" className="rs-block__more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
               {all ? 'Show less' : 'Show all'}
             </button>
           ) : null}
+          {r.summary.length > 7000 && r.summary.endsWith('…') ? <p className="rs-block__note vw-muted">This is the start of a long answer. Open the run for the full answer.</p> : null}
         </>
       ) : (
         <p className="rs-block__summary vw-muted">The agent finished without a written answer.</p>

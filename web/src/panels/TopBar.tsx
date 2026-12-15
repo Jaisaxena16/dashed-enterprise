@@ -132,14 +132,14 @@ const DAY_FMT = (() => {
 /** The Dashed mark and name: an off-white tile with the D, the signal dot in the corner. */
 function Brand({ onHome }: { onHome: () => void }) {
   return (
-    <button type="button" className="tb-brand" onClick={onHome} aria-label="Dashed, go to Home">
+    <button type="button" className="tb-brand" onClick={onHome} aria-label="Dashed Operations room, go to Home">
       <svg className="tb-brand__mark" width="28" height="28" viewBox="0 0 64 64" aria-hidden focusable="false">
         <rect x="4" y="4" width="56" height="56" rx="15" style={{ fill: 'var(--ink)' }} />
         <path d="M18 20h14a12 12 0 0 1 0 24H18z" fill="none" style={{ stroke: 'var(--sl-page)' }} strokeWidth="6" strokeLinejoin="round" />
         <circle cx="44" cy="20" r="4.5" style={{ fill: 'var(--accent)' }} />
       </svg>
       <span className="tb-brand__text">
-        <span className="tb-brand__name">Dashed</span>
+        <span className="tb-brand__name">Dashed</span>{' '}
         <span className="tb-brand__sub">Operations room</span>
       </span>
     </button>

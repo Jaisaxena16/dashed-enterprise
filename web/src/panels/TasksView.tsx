@@ -1414,6 +1414,7 @@ const TaskRow = memo(function TaskRow({ task, agents, fresh, pulse, rowIndex }: 
             <CategoryText task={task} />
             {linked && task.source === 'local' ? <Badge>Dashed only</Badge> : null}
             <AttachCount task={task} />
+            <ResultMark task={task} />
           </span>
         </div>
       </td>

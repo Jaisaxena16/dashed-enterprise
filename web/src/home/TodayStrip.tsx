@@ -12,7 +12,7 @@ import { ApiError, api, path } from '../api.ts';
 import { AgentMark, NumberTicker, cx } from '../ui/kit.tsx';
 import { useDashed } from '../store.ts';
 import { useAgentMap, useNow } from '../hooks.ts';
-import { fmtTokens, limitBars, tokensToday, updatedAgo, workToday, type LimitBar } from './ops.ts';
+import { fmtTokens, limitBars, runsToday, tokensToday, updatedAgo, workToday, type LimitBar } from './ops.ts';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 /** Agent time as h:mm:ss, so the seconds roll while anyone works. */
@@ -263,6 +263,10 @@ function LimitTile({ now }: { now: number }) {
   const bars = useMemo(() => limitBars(claude, now, (iso) => localReset(iso, now)), [claude, now]);
   const main = bars.filter((b) => !b.extra);
   const extras = bars.filter((b) => b.extra).slice(0, 4);
+  const runs = useDashed((s) => s.runs);
+  // A sign-in with no plan limits has nothing to draw. The card then says so in one line and shows today's runs by agent instead.
+  const noLimits = main.length > 0 && main.every((b) => b.key === 'plan') && !extras.length;
+  const todayRuns = useMemo(() => runsToday(runs, now), [runs, now]);
   const usage = claude?.usage;
   // The newest reading behind the two main bars (usage data or a run's report), for "Updated 2 min ago".
   const newest = [usage?.readAt, ...(['five_hour', 'seven_day'] as const).map((k) => claude?.limits?.[k]?.at)]
@@ -318,6 +322,13 @@ function LimitTile({ now }: { now: number }) {
           <LimitRow key={b.key} bar={b} />
         ))}
       </div>
+      {noLimits ? (
+        <Leaders
+          label="Runs started today"
+          empty="No runs started yet today."
+          rows={todayRuns.map((a) => ({ agentId: a.agentId, value: a.runs, text: `${a.runs} ${a.runs === 1 ? 'run' : 'runs'}` }))}
+        />
+      ) : null}
       {extras.length ? (
         <ul className="td-minis" aria-label="Weekly limits per model">
           {extras.map((b) => (

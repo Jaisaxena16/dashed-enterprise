@@ -475,6 +475,17 @@ export interface TokenDay {
   byAgent: { agentId: string; total: number }[];
 }
 
+/** How many runs each agent started today, most first. Real counts from the run list, for the plan card when no limits apply. */
+export function runsToday(runs: readonly WorkRun[], now: number): { agentId: string; runs: number }[] {
+  const today = dayStartMs(now);
+  const per = new Map<string, number>();
+  for (const r of runs) {
+    const started = parse(r.startedAt ?? r.createdAt);
+    if (Number.isFinite(started) && started >= today && started <= now) per.set(r.agentId, (per.get(r.agentId) ?? 0) + 1);
+  }
+  return [...per].map(([agentId, n]) => ({ agentId, runs: n })).sort((a, b) => b.runs - a.runs);
+}
+
 /** Tokens of the runs that worked today (started, ended or running today), as Claude Code reported them. */
 export function tokensToday(runs: readonly WorkRun[], now: number): TokenDay {
   const today = dayStartMs(now);

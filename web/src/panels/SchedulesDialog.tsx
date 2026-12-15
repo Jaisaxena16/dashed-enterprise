@@ -9,6 +9,7 @@ import { isDone } from '../../../shared/tasks.ts';
 import type { ScheduleStatus, ScheduleView } from '../../../shared/types.ts';
 import { api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
+import { useTaskLists } from '../taskLists.ts';
 import { useDashed } from '../store.ts';
 import { AgentAvatar, Button, Empty, IconButton, Modal, Toggle, cx, type Tone } from '../ui/kit.tsx';
 import { Select } from '../ui/Select.tsx';
@@ -43,6 +44,8 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
   const [editing, setEditing] = useState<{ id: string | null; builtin: boolean } | null>(null);
   const [form, setForm] = useState<ScheduleForm>(() => blankForm());
   const [errors, setErrors] = useState<FormErrors>({});
+  // Once a save has been tried, every change is checked at once, so an error goes the moment its field is right.
+  const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
@@ -51,6 +54,7 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
     if (open) {
       setEditing(null);
       setErrors({});
+      setTouched(false);
       setBusy(null);
       setConfirmDelete(null);
       void refresh();
@@ -62,14 +66,26 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
 
   const begin = (s?: ScheduleView) => {
     setErrors({});
+    setTouched(false);
     setEditing({ id: s?.id ?? null, builtin: !!s?.builtin });
     setForm(s ? formFrom(s) : blankForm(agents.find((a) => !a.id.startsWith('chief'))?.id ?? agents[0]?.id ?? ''));
   };
-  const set = <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const recheck = (f: ScheduleForm) => {
+    if (!editing || editing.builtin) return;
+    const r = formToInput(f, editing.id ? 'edit' : 'new');
+    setErrors('errors' in r ? r.errors : {});
+  };
+  const set = <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => {
+    const next = { ...form, [k]: v };
+    setForm(next);
+    if (touched) recheck(next);
+    else if (editing?.builtin) setErrors({});
+  };
 
   const save = async () => {
     if (!editing) return;
     const st = useDashed.getState();
+    setTouched(true);
     setBusy('save');
     try {
       if (editing.builtin) {
@@ -79,7 +95,8 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
           setErrors({ cadence: r.errors.cadence });
           return;
         }
-        await api.patch(path(ROUTES.scheduleUpdate, { id: editing.id ?? 'briefing' }), { cadence: r.input.cadence, enabled: form.enabled });
+        // Only the time and days: whether it runs follows Autopilot, so nothing else is sent.
+        await api.patch(path(ROUTES.scheduleUpdate, { id: editing.id ?? 'briefing' }), { cadence: r.input.cadence });
       } else {
         const r = formToInput(form, editing.id ? 'edit' : 'new');
         if ('errors' in r) {
@@ -221,7 +238,11 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
                           )}
                         </div>
                         <div className="sch-row__acts">
-                          <Toggle checked={s.enabled} onChange={(v) => void toggle(s, v)} label={`${s.name} on or off`} />
+                          {s.builtin ? (
+                            <span className="sch-follow vw-muted">Follows Autopilot</span>
+                          ) : (
+                            <Toggle checked={s.enabled} onChange={(v) => void toggle(s, v)} label={`${s.name} on or off`} />
+                          )}
                           <Button variant="quiet" icon={Play} loading={busy === `run-${s.id}`} onClick={() => void runNow(s)} aria-label={`Run now: ${s.name}`}>
                             Run now
                           </Button>
@@ -296,6 +317,7 @@ function DayPicker({ days, onChange, label, error }: { days: number[]; onChange:
 function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; set: <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => void; errors: FormErrors; builtin: boolean }) {
   const agents = useDashed((s) => s.agents);
   const tasks = useDashed((s) => s.tasks);
+  const { categories } = useTaskLists();
   const openTasks = useMemo(() => tasks.filter((t) => !isDone(t)).sort((a, b) => a.title.localeCompare(b.title)), [tasks]);
   const kind = builtin ? 'daily' : form.kind;
   return (
@@ -390,7 +412,7 @@ function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; se
             <label className="field__label" htmlFor="sch-every">
               Every (hours)
             </label>
-            <input id="sch-every" className="input" type="number" min={1} max={23} value={form.every} onChange={(e) => set('every', e.target.value)} />
+            <input id="sch-every" className="input" type="number" min={1} max={12} value={form.every} onChange={(e) => set('every', e.target.value)} />
           </div>
           <div className="field">
             <label className="field__label" htmlFor="sch-from">
@@ -457,17 +479,19 @@ function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; se
               <span className="field__hint">An estimate, not a bill. The run stops when it reaches this.</span>
             )}
           </div>
+          {form.targetKind === 'prompt' ? (
           <label className="sch-check">
             <input type="checkbox" checked={form.holdTask} onChange={(e) => set('holdTask', e.target.checked)} />
             Create a task to hold each result
           </label>
-          {form.holdTask ? (
+          ) : null}
+          {form.holdTask && form.targetKind === 'prompt' ? (
             <div className="sch-grid">
               <div className="field">
                 <label className="field__label" htmlFor="sch-cat">
                   Category (optional)
                 </label>
-                <input id="sch-cat" className="input" value={form.category} onChange={(e) => set('category', e.target.value)} />
+                <Select id="sch-cat" value={form.category} onChange={(v) => set('category', v)} options={[{ value: '', label: 'No category' }, ...categories.map((c) => ({ value: c.label, label: c.label }))]} />
               </div>
               <div className="field">
                 <label className="field__label" htmlFor="sch-who">

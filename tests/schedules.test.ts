@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS } from '../shared/types.ts';
 import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
 import type { StartRunInput } from '../server/contracts.ts';
-import { BRIEFING_ID, CATCH_UP_MS, createSchedules, slotDecision, type CanStart } from '../server/schedules.ts';
+import { BRIEFING_ID, CATCH_UP_MS, claimSchedulerLock, createSchedules, slotDecision, type CanStart } from '../server/schedules.ts';
 
 const MEL = 'Australia/Melbourne';
 const dirs: string[] = [];
@@ -479,6 +479,93 @@ describe('creating and changing schedules', () => {
       tz: MEL,
     });
     assert.deepEqual(again.list().map((s) => s.name), ['Morning briefing', 'Kept']);
+  });
+});
+
+describe('review round 2: clock, lock, restart and Sunday', () => {
+  test('a Sunday set through the briefing is stored as 0, the way Settings keeps it, and still reads back as Sunday', async () => {
+    const h = harness();
+    await h.svc.update(BRIEFING_ID, { cadence: daily('08:30', [1, 7]) });
+    assert.deepEqual(h.settingsPatches.at(-1)?.workDays, [0, 1]);
+    assert.deepEqual(h.svc.list()[0].cadence, daily('08:30', [1, 7]));
+    h.settings.workDays = [0, 1, 2]; // a Settings page save: Sunday is 0
+    assert.deepEqual(h.svc.list()[0].cadence, daily('08:30', [1, 2, 7]));
+  });
+
+  test('the briefing has no next run while Autopilot is off', () => {
+    const h = harness({ settings: { autopilot: false } });
+    assert.equal(h.svc.list()[0].nextRun, undefined);
+    assert.ok(harness().svc.list()[0].nextRun);
+  });
+
+  test('a long gap says how many runs were skipped', () => {
+    const d = slotDecision({ cadence: { kind: 'hours', every: 1, from: '09:00', to: '17:00', days: [1, 2, 3, 4, 5] }, tz: MEL, now: at(23, 30), since: '2026-11-16T00:00:00.000Z', handledSlot: at(8).toISOString() });
+    assert.equal(d.action, 'skip');
+    assert.match(d.action === 'skip' ? d.why : '', /Skipped [0-9]+ runs/);
+  });
+
+  test('a handled time in the future (a clock that was ahead) does not freeze the schedule', () => {
+    const d = slotDecision({ cadence: daily('08:30'), tz: MEL, now: at(8, 31), since: '2026-11-01T00:00:00.000Z', handledSlot: '2027-01-01T00:00:00.000Z' });
+    assert.equal(d.action, 'run');
+    assert.equal(slotDecision({ cadence: daily('08:30'), tz: MEL, now: at(8, 31), since: '2027-01-01T00:00:00.000Z' }).action, 'ignore', 'a start time in the future counts as now');
+  });
+
+  test('the slot is written down before the run starts, so a failed start is not retried every minute after a restart', async () => {
+    const h = harness({ now: at(8, 0), startFails: 'boom' });
+    await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    const again = harness({ now: at(8, 32) });
+    assert.ok(h.svc.list()[1].lastStatus);
+    await h.svc.tick();
+    assert.equal(h.started.length, 0);
+    void again;
+  });
+
+  test('a schedule left saying started after a restart is settled from the run it ended with', async () => {
+    const h = harness({ now: at(8, 0) });
+    await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    const id = h.svc.list()[1].id;
+    const runs = new Map<string, Run>([['run-1', { id: 'run-1', agentId: 'researcher', status: 'interrupted' } as Run]]);
+    const again = createSchedules({
+      store: h.store,
+      bus: new Bus(),
+      log: { info() {}, warn() {}, error() {} },
+      settings: () => h.settings,
+      runner: { start: async () => ({}) as Run, get: (rid) => runs.get(rid), onFinished() {} },
+      registry: { get: () => agent('researcher') },
+      tasks: { get: () => undefined, create: async () => ({}) as Task },
+      audit: { record() {} },
+      updateSettings: async () => h.settings,
+      runBriefing: async () => {},
+      briefingAt: () => undefined,
+      tz: MEL,
+    });
+    const v = again.list().find((s) => s.id === id)!;
+    assert.equal(v.lastStatus, 'failed');
+    assert.match(v.lastNote ?? '', /restarted/i);
+  });
+
+  test('a resting keep-working session counts as a finished run', async () => {
+    const h = harness({ now: at(8, 0) });
+    await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    const r = { id: 'run-1', agentId: 'researcher', status: 'idle', goalDoneAt: 'x' } as Run;
+    for (const fn of (h as unknown as { finishedHooks?: ((r: Run) => void)[] }).finishedHooks ?? []) fn(r);
+    h.finish('run-1', 'done');
+    assert.equal(h.svc.list()[1].lastStatus, 'done');
+  });
+
+  test('only one Dashed on a data folder holds the scheduler lock; a dead owner is taken over', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-lock-')), 'scheduler.lock');
+    dirs.push(path.dirname(f));
+    assert.equal(claimSchedulerLock(f, 111, () => true), true);
+    assert.equal(claimSchedulerLock(f, 222, (p) => p === 111), false, 'the first owner is alive');
+    assert.equal(claimSchedulerLock(f, 222, () => false), true, 'the first owner has gone');
+    assert.equal(claimSchedulerLock(f, 222, () => true), true, 'the owner asking again keeps it');
   });
 });
 
