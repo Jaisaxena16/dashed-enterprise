@@ -420,6 +420,8 @@ export interface Schedule {
   handledSlot?: ISODate;
   /** A due time that a limit is holding back. It starts when the limit allows. */
   heldSlot?: ISODate;
+  /** Set just before a due run starts and cleared when the start is answered. Still set at start-up means Dashed stopped in between. */
+  startingSlot?: ISODate;
 }
 /** A schedule as the page shows it. The built-in morning briefing has builtin set: its time and days are in Settings too. */
 export interface ScheduleView extends Schedule {

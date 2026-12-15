@@ -46,7 +46,7 @@ export interface Results {
    */
   decideNeed(needId: string, decision: Decision, note?: unknown, check?: (agentId: string) => void): Promise<NeedItem | undefined>;
   /** A chain ended: the task gets one result from its last step (or from the step that failed), not one per step. */
-  attachChain(chain: Pick<ChainRun, 'taskId' | 'status' | 'runIds'>): Promise<void>;
+  attachChain(chain: Pick<ChainRun, 'taskId' | 'status' | 'runIds' | 'endedAt'>): Promise<void>;
   /** The task was deleted: its Review item goes. */
   onTaskRemoved(taskId: string): Promise<void>;
   /** The task was changed: a Review item for a task that is now finished goes. */
@@ -275,9 +275,17 @@ export function createResults(deps: ResultsDeps): Results {
 
     async attachChain(chain) {
       if (!chain.taskId) return;
+      if (chain.status === 'running') return;
       const runs = chain.runIds.map((id) => runner.get(id)).filter((r): r is Run => !!r);
-      const pick = chain.status === 'failed' ? runs.find((r) => r.status !== 'done') ?? runs.at(-1) : runs.at(-1);
-      if (pick) await attach({ ...pick, taskId: chain.taskId }, true);
+      const pick = chain.status === 'done' ? runs.at(-1) : runs.find((r) => r.status !== 'done') ?? runs.at(-1);
+      if (!pick) return;
+      // The chain's own end is the authority, so a last step that is an idle keep-working session still counts as the answer.
+      if (chain.status === 'done') return attach({ ...pick, taskId: chain.taskId, status: 'done' }, true);
+      if (chain.status === 'failed') return attach({ ...pick, taskId: chain.taskId, status: 'failed' }, true);
+      // Stopped by the person or by a restart: a failed result with Try again, unless this was already recorded or a newer result exists.
+      const existing = tasks.get(chain.taskId)?.result;
+      if (existing && (existing.runId === pick.id || (chain.endedAt && existing.at > chain.endedAt))) return;
+      return attach({ ...pick, taskId: chain.taskId, status: pick.status === 'interrupted' ? 'interrupted' : 'stopped', endedAt: pick.endedAt ?? chain.endedAt }, true);
     },
 
     async onTaskRemoved(taskId) {
@@ -295,7 +303,7 @@ export function createResults(deps: ResultsDeps): Results {
   // Whatever changes a task, by any route (a status batch, a chain, a Notion refresh), its Review item follows it.
   deps.bus.on((e) => {
     if (e.t === 'chainRun') {
-      if (e.chainRun.status === 'done' || e.chainRun.status === 'failed') void results.attachChain(e.chainRun).catch((err) => log.warn('A chain result could not be attached', err instanceof Error ? err.message : String(err)));
+      if (e.chainRun.status !== 'running') void results.attachChain(e.chainRun).catch((err) => log.warn('A chain result could not be attached', err instanceof Error ? err.message : String(err)));
     } else if (e.t === 'task') {
       void results.onTaskChanged(e.task.id).catch((err) => log.warn('A review item could not be tidied', err instanceof Error ? err.message : String(err)));
     } else if (e.t === 'tasks' && e.tasks.length) {

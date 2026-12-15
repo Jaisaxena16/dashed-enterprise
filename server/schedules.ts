@@ -45,25 +45,68 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
-/**
- * Two Dashed copies on one data folder must not both fire every schedule. The scheduler belongs to the copy that holds a lock
- * file naming its own process; a lock left by a process that has gone is taken over.
- */
-export function claimSchedulerLock(file: string, pid: number = process.pid, alive: (pid: number) => boolean = pidAlive): boolean {
+/** This copy of Dashed. The lock names it by a random id, not only the process number, which Windows reuses. */
+export const INSTANCE_ID = randomBytes(8).toString('hex');
+/** A lock nobody refreshed for this long is stale however alive its process number looks: the holder refreshes it every tick. */
+export const LOCK_STALE_MS = 3 * 60_000;
+
+interface LockOpts {
+  pid?: number;
+  alive?: (pid: number) => boolean;
+  now?: number;
+  staleMs?: number;
+}
+const readLock = (file: string): { id: string; pid: number } | undefined => {
   try {
-    fs.writeFileSync(file, String(pid), { flag: 'wx' });
+    const o = JSON.parse(fs.readFileSync(file, 'utf8')) as { id?: unknown; pid?: unknown };
+    return typeof o.id === 'string' ? { id: o.id, pid: Number(o.pid) } : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Two Dashed copies on one data folder must not both fire every schedule. The scheduler belongs to the copy whose id is in the
+ * lock file, and that copy refreshes the file every tick (so each call by the owner is a heartbeat). A lock is stale when its
+ * process has gone OR nobody has refreshed it for LOCK_STALE_MS, which also covers a process number reused by something else.
+ * Taking a stale lock over writes a temp file and renames it over, then reads the lock back: only the copy named in it keeps it.
+ */
+export function claimSchedulerLock(file: string, self: string = INSTANCE_ID, opts: LockOpts = {}): boolean {
+  const pid = opts.pid ?? process.pid;
+  const alive = opts.alive ?? pidAlive;
+  const now = opts.now ?? Date.now();
+  const body = JSON.stringify({ id: self, pid });
+  try {
+    fs.writeFileSync(file, body, { flag: 'wx' });
     return true;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return true; // cannot lock here: do not stop the schedules for it
   }
   try {
-    const owner = Number(fs.readFileSync(file, 'utf8').trim());
-    if (owner === pid) return true;
-    if (Number.isInteger(owner) && owner > 0 && alive(owner)) return false;
-    fs.writeFileSync(file, String(pid));
-    return true;
+    const owner = readLock(file);
+    if (owner?.id === self) {
+      fs.writeFileSync(file, body); // heartbeat
+      return true;
+    }
+    if (owner) {
+      const age = now - fs.statSync(file).mtimeMs;
+      if (Number.isInteger(owner.pid) && owner.pid > 0 && alive(owner.pid) && age <= (opts.staleMs ?? LOCK_STALE_MS)) return false;
+    }
+    const tmp = `${file}.${self}.tmp`;
+    fs.writeFileSync(tmp, body);
+    fs.renameSync(tmp, file);
+    return readLock(file)?.id === self;
   } catch {
     return true;
+  }
+}
+
+/** Gives the lock up on a clean exit, when the file still names this copy. */
+export function releaseSchedulerLock(file: string, self: string = INSTANCE_ID): void {
+  try {
+    if (readLock(file)?.id === self) fs.unlinkSync(file);
+  } catch {
+    /* nothing to release */
   }
 }
 
@@ -211,8 +254,23 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
   const saveQuietly = (): void => {
     save().then(publish, () => undefined);
   };
+  // A crash between writing the slot down and starting the run: the slot was handled but nothing started. Within the 6-hour rule
+  // it starts now (the tick finds it due again); older, it is noted as missed.
+  for (const s of items) {
+    if (!s.startingSlot) continue;
+    const at = Date.parse(s.startingSlot);
+    delete s.startingSlot;
+    reconciled = true;
+    if (Number.isFinite(at) && clock().getTime() - at <= CATCH_UP_MS) delete s.handledSlot;
+    else {
+      s.lastStatus = 'skipped';
+      s.lastNote = 'Skipped: Dashed stopped just as this run was starting, and more than 6 hours have passed.';
+    }
+  }
   if (reconciled) saveQuietly();
   let haveLock = !deps.lockFile;
+  let lockWarned = false;
+  if (deps.lockFile) process.once('exit', () => releaseSchedulerLock(deps.lockFile as string));
 
   // ---------------------------------------------------------------- views
 
@@ -364,6 +422,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     // Recorded before the run starts, so a crash or a failed write cannot start the same slot again after a restart.
     if (slot) {
       s.handledSlot = slot.toISOString();
+      s.startingSlot = slot.toISOString(); // settled by mark() once the start is answered, or at the next start-up after a crash
       await save().catch(() => undefined);
     }
     const mark = (status: ScheduleStatus, note?: string, runId?: string): void => {
@@ -373,6 +432,7 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
       else delete s.lastNote;
       if (runId) s.lastRunId = runId;
       delete s.heldSlot;
+      delete s.startingSlot;
       if (slot) s.handledSlot = slot.toISOString();
     };
     try {
@@ -435,8 +495,15 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
     if (ticking) return;
     const st = deps.settings();
     if (!st.autopilot || !hasDoneRole(st.taskStatuses)) return;
-    if (!haveLock && deps.lockFile) haveLock = claimSchedulerLock(deps.lockFile);
-    if (!haveLock) return; // another Dashed on this data folder runs the schedules
+    if (deps.lockFile) {
+      haveLock = claimSchedulerLock(deps.lockFile); // every tick: the owner's call refreshes the lock
+      if (!haveLock) {
+        if (!lockWarned) log.warn('Another Dashed on this data folder runs the schedules, so this one does not.');
+        lockWarned = true;
+        return;
+      }
+      lockWarned = false;
+    }
     ticking = true;
     try {
       const now = clock();

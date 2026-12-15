@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { blankForm, formToInput, formFrom, whenWords } from '../web/src/panels/scheduleForm.ts';
+import { blankForm, comingLines, formToInput, formFrom, whenWords } from '../web/src/panels/scheduleForm.ts';
 import type { ScheduleView } from '../shared/types.ts';
 
 test('an empty form is refused with plain sentences', () => {
@@ -75,4 +75,18 @@ test('whenWords says today, tomorrow or the weekday', () => {
   assert.match(whenWords(new Date(2026, 11, 16, 8, 30).toISOString(), now), /^Tomorrow at/);
   assert.match(whenWords(new Date(2026, 11, 18, 8, 30).toISOString(), now), /at \d/);
   assert.equal(whenWords(undefined, now), 'Not scheduled');
+});
+
+test('Coming up: a busy hourly schedule does not push the others off the card (N5)', () => {
+  const base = { agentId: 'a', target: { kind: 'prompt', prompt: 'x' }, enabled: true, createdAt: '2026-11-01T00:00:00.000Z', since: '2026-11-01T00:00:00.000Z' };
+  const items = [
+    { ...base, id: 'h', name: 'Hourly', cadence: { kind: 'hours', every: 1, from: '00:00', to: '23:00', days: [1, 2, 3, 4, 5, 6, 7] } },
+    { ...base, id: 'd', name: 'Daily', cadence: { kind: 'daily', time: '08:30', days: [1, 2, 3, 4, 5, 6, 7] } },
+    { ...base, id: 'w', name: 'Weekly', cadence: { kind: 'weekly', time: '17:00', day: 5 } },
+  ] as unknown as ScheduleView[];
+  const lines = comingLines(items, new Date('2026-11-16T22:00:00.000Z'), 'Australia/Melbourne');
+  assert.deepEqual(lines.map((l) => l.name).sort(), ['Daily', 'Hourly', 'Weekly']);
+  const hourly = lines.find((l) => l.id === 'h')!;
+  assert.match(hourly.words ?? '', /^Every hour.*Next: /);
+  assert.equal(lines.find((l) => l.id === 'd')!.words, undefined);
 });

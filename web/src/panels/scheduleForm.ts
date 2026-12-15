@@ -1,5 +1,5 @@
 // The Schedules form: what the person types, and the request it becomes. Kept apart from the dialog so the rules can be tested.
-import { checkCadence, type Cadence } from '../../../shared/cadence.ts';
+import { cadenceWords, checkCadence, comingUp, type Cadence } from '../../../shared/cadence.ts';
 import type { ScheduleInput } from '../../../shared/api.ts';
 import type { ScheduleView } from '../../../shared/types.ts';
 
@@ -141,6 +141,37 @@ export function groupWords(isos: readonly string[], now: Date): string {
   const times = new Set(ds.map(timeOf));
   if (times.size === 1) return `${joinWords(ds.map((d) => dayOf(d, now)))} at ${timeOf(ds[0])}`;
   return joinWords(ds.map((d) => `${dayOf(d, now)} at ${timeOf(d)}`));
+}
+
+export interface ComingLine {
+  id: string;
+  name: string;
+  at: string[];
+  /** Set for an every-few-hours schedule: its pattern and its next run, instead of a list of hours. */
+  words?: string;
+  agentId?: string;
+}
+
+/**
+ * Coming up: one line per schedule that is on. Each schedule's next runs are worked out on its own and the lines are merged by
+ * their first run, so a busy hourly schedule cannot use up the room and push the others off the card.
+ */
+export function comingLines(schedules: readonly ScheduleView[], now: Date, zone?: string, lines = 5, perLine = 3): ComingLine[] {
+  const out: ComingLine[] = [];
+  for (const s of schedules) {
+    if (!s.enabled || (s.builtin && !s.nextRun)) continue;
+    const runs = comingUp([s], now, 7, perLine, zone);
+    if (!runs.length) continue;
+    const at = runs.map((u) => u.at.toISOString());
+    out.push({
+      id: s.id,
+      name: s.name,
+      at,
+      ...(s.cadence.kind === 'hours' ? { words: `${cadenceWords(s.cadence)}. Next: ${whenWords(at[0], now).toLowerCase()}` } : {}),
+      ...(s.builtin ? {} : { agentId: s.agentId }),
+    });
+  }
+  return out.sort((a, b) => a.at[0].localeCompare(b.at[0])).slice(0, lines);
 }
 
 /** "Tomorrow at 08:30" style words for a moment, in the person's time. */

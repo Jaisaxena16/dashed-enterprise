@@ -52,7 +52,7 @@ import { createRequestDesk } from './request-desk.ts';
 import { createSessions } from './integrations/sessions.ts';
 import { createVsCode } from './integrations/vscode.ts';
 import { createOrchestrator } from './orchestrator.ts';
-import { createSchedules } from './schedules.ts';
+import { createSchedules, releaseSchedulerLock } from './schedules.ts';
 import { createResults } from './results.ts';
 import { createLimits, type Limits } from './limits.ts';
 import { createAlerts } from './alerts.ts';
@@ -893,6 +893,8 @@ server.listen(PORT, '127.0.0.1', async () => {
   }
   try {
     await runner.recover();
+// A chain a restart stopped was saved before the results listener existed: give its task the failed result now.
+for (const c of orchestrator.chainRuns()) if (c.status === 'stopped' && c.taskId) void results.attachChain(c).catch(() => undefined);
   } catch (err) {
     log.error('Recovery after restart failed', err);
   }
@@ -937,6 +939,7 @@ async function shutdown(signal: string): Promise<void> {
     }
   }
   try {
+    releaseSchedulerLock(dataPath('scheduler.lock'));
     await runner.shutdown();
   } catch (err) {
     log.error('Runner shutdown failed', err);

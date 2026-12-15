@@ -253,6 +253,35 @@ describe('chains, stopped runs and clock-ups (review round 2)', () => {
     await h.svc.attachChain({ taskId: undefined, status: 'done', runIds: ['s1'] });
   });
 
+  test('a chain that was stopped, or cut by a restart, leaves a failed result with Try again', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.addTask({ id: 't2', title: 'Two' }, 'Doing');
+    h.addRun({ id: 'a1', taskId: 't1', chainRunId: 'c1', summary: 'Step one.' });
+    h.addRun({ id: 'a2', taskId: 't1', chainRunId: 'c1', status: 'stopped' });
+    await h.svc.attachChain({ taskId: 't1', status: 'stopped', runIds: ['a1', 'a2'], endedAt: '2999-01-01T00:00:00.000Z' });
+    assert.equal(h.tasks.get('t1')!.result?.state, 'failed');
+    assert.equal(h.tasks.get('t1')!.result?.error, 'The run was stopped.');
+    h.addRun({ id: 'b1', taskId: 't2', chainRunId: 'c2', status: 'interrupted' });
+    await h.svc.attachChain({ taskId: 't2', status: 'stopped', runIds: ['b1'] });
+    assert.match(h.tasks.get('t2')!.result!.error!, /restarted/i);
+    // Seen again at the next start-up: nothing changes, and a newer result is never replaced.
+    await h.svc.attachChain({ taskId: 't2', status: 'stopped', runIds: ['b1'] });
+    assert.equal(h.tasks.get('t2')!.result?.runId, 'b1');
+    h.tasks.get('t2')!.result = { ...h.tasks.get('t2')!.result!, runId: 'newer', state: 'sent-back', at: '2999-01-01T00:00:00.000Z' };
+    await h.svc.attachChain({ taskId: 't2', status: 'stopped', runIds: ['b1'], endedAt: '2000-01-01T00:00:00.000Z' });
+    assert.equal(h.tasks.get('t2')!.result?.state, 'sent-back');
+  });
+
+  test('a chain that ended done with an idle keep-working last step still gives its task that answer', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.addRun({ id: 'k1', taskId: 't1', chainRunId: 'c1', status: 'idle', summary: 'The last step answered.' });
+    await h.svc.attachChain({ taskId: 't1', status: 'done', runIds: ['k1'] });
+    assert.equal(h.tasks.get('t1')!.result?.state, 'ready');
+    assert.equal(h.tasks.get('t1')!.result?.summary, 'The last step answered.');
+  });
+
   test('Accept and Try again are refused while an agent is still working on the task', async () => {
     const h = harness();
     h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');

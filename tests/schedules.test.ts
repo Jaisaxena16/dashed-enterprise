@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS } from '../shared/types.ts';
 import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
 import type { StartRunInput } from '../server/contracts.ts';
-import { BRIEFING_ID, CATCH_UP_MS, claimSchedulerLock, createSchedules, slotDecision, type CanStart } from '../server/schedules.ts';
+import { BRIEFING_ID, CATCH_UP_MS, LOCK_STALE_MS, SCHEDULE_STORE, claimSchedulerLock, createSchedules, releaseSchedulerLock, slotDecision, type CanStart } from '../server/schedules.ts';
 
 const MEL = 'Australia/Melbourne';
 const dirs: string[] = [];
@@ -112,7 +112,7 @@ function agent(id: string): AgentDef {
 type Holds = NonNullable<Parameters<typeof createSchedules>[0]['holds']>;
 const refusal = (kind: 'daily' | 'plan' = 'daily') => ({ ok: false as const, kind, reason: 'the daily limit of $5 is reached', wait: 'wait until tomorrow', ask: 'This goes over your daily limit of $5.' });
 
-function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: CanStart; startFails?: string; holds?: Holds } = {}) {
+function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: CanStart; startFails?: string; holds?: Holds; onStart?: () => void } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-schedules-'));
   dirs.push(dir);
   const store = new JsonStore(dir);
@@ -137,6 +137,7 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: Ca
     settings: () => settings,
     runner: {
       async start(input) {
+        opts.onStart?.();
         if (opts.startFails) throw new Error(opts.startFails);
         started.push(input);
         const run = { id: `run-${++n}`, agentId: input.agentId, status: 'working' } as Run;
@@ -510,16 +511,62 @@ describe('review round 2: clock, lock, restart and Sunday', () => {
     assert.equal(slotDecision({ cadence: daily('08:30'), tz: MEL, now: at(8, 31), since: '2027-01-01T00:00:00.000Z' }).action, 'ignore', 'a start time in the future counts as now');
   });
 
-  test('the slot is written down before the run starts, so a failed start is not retried every minute after a restart', async () => {
-    const h = harness({ now: at(8, 0), startFails: 'boom' });
+  test('the slot is on disk, marked starting, before the run starts', async () => {
+    type Row = { name: string; handledSlot?: string; startingSlot?: string };
+    let seen: Row | undefined;
+    const box: { h?: ReturnType<typeof harness> } = {};
+    box.h = harness({
+      now: at(8, 0),
+      onStart: () => {
+        const file = box.h!.store.read<{ items: Row[] }>(SCHEDULE_STORE, { items: [] });
+        const row = file.items.find((x) => x.name === 'Pipeline check');
+        seen = row && { ...row };
+      },
+    });
+    const h = box.h;
     await h.svc.create(input());
     h.setNow(at(8, 31));
     await h.svc.tick();
-    const again = harness({ now: at(8, 32) });
-    assert.ok(h.svc.list()[1].lastStatus);
-    await h.svc.tick();
-    assert.equal(h.started.length, 0);
-    void again;
+    assert.equal(seen?.handledSlot, TUE_0830, 'the slot was already saved when the run started');
+    assert.equal(seen?.startingSlot, TUE_0830, 'and marked as starting');
+    assert.equal(h.svc.list()[1].startingSlot, undefined, 'cleared once the start is answered');
+  });
+
+  test('after a crash between the save and the start: within 6 hours it starts at the next tick, older it is noted as missed', async () => {
+    const crash = async (restartAt: Date) => {
+      const h = harness({ now: at(8, 0) });
+      await h.svc.create(input());
+      const id = h.svc.list()[1].id;
+      const file = h.store.read<{ items: { id: string; handledSlot?: string; startingSlot?: string }[] }>(SCHEDULE_STORE, { items: [] });
+      const row = file.items.find((x) => x.id === id)!;
+      row.handledSlot = TUE_0830;
+      row.startingSlot = TUE_0830; // what the pre-start save left behind
+      const started: StartRunInput[] = [];
+      const again = createSchedules({
+        store: h.store,
+        bus: new Bus(),
+        log: { info() {}, warn() {}, error() {} },
+        settings: () => h.settings,
+        runner: { start: async (i) => (started.push(i), { id: 'run-x', agentId: i.agentId, status: 'working' } as Run), get: () => undefined, onFinished() {} },
+        registry: { get: () => agent('researcher') },
+        tasks: { get: () => undefined, create: async () => ({}) as Task },
+        audit: { record() {} },
+        updateSettings: async () => h.settings,
+        runBriefing: async () => {},
+        briefingAt: () => undefined,
+        now: () => restartAt,
+        tz: MEL,
+      });
+      await again.tick();
+      return { started, view: again.list().find((s) => s.id === id)! };
+    };
+    const soon = await crash(at(9, 0));
+    assert.equal(soon.started.length, 1, 'the lost run starts');
+    assert.equal(soon.view.startingSlot, undefined);
+    const late = await crash(at(16, 0));
+    assert.equal(late.started.length, 0);
+    assert.equal(late.view.lastStatus, 'skipped');
+    assert.match(late.view.lastNote ?? '', /more than 6 hours/);
   });
 
   test('a schedule left saying started after a restart is settled from the run it ended with', async () => {
@@ -562,10 +609,56 @@ describe('review round 2: clock, lock, restart and Sunday', () => {
   test('only one Dashed on a data folder holds the scheduler lock; a dead owner is taken over', () => {
     const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-lock-')), 'scheduler.lock');
     dirs.push(path.dirname(f));
-    assert.equal(claimSchedulerLock(f, 111, () => true), true);
-    assert.equal(claimSchedulerLock(f, 222, (p) => p === 111), false, 'the first owner is alive');
-    assert.equal(claimSchedulerLock(f, 222, () => false), true, 'the first owner has gone');
-    assert.equal(claimSchedulerLock(f, 222, () => true), true, 'the owner asking again keeps it');
+    assert.equal(claimSchedulerLock(f, 'a', { pid: 111, alive: () => true }), true);
+    assert.equal(claimSchedulerLock(f, 'b', { pid: 222, alive: (p) => p === 111 }), false, 'the first owner is alive and refreshing');
+    assert.equal(claimSchedulerLock(f, 'b', { pid: 222, alive: () => false }), true, 'the first owner has gone');
+    assert.equal(claimSchedulerLock(f, 'b', { pid: 222, alive: () => true }), true, 'the owner asking again keeps it');
+    assert.equal(claimSchedulerLock(f, 'a', { pid: 111, alive: () => true }), false, 'and the old owner is now refused');
+  });
+
+  test('a process number reused by something else does not hold the lock for ever (PID reuse)', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-lock-')), 'scheduler.lock');
+    dirs.push(path.dirname(f));
+    assert.equal(claimSchedulerLock(f, 'a', { pid: 4242, alive: () => true }), true);
+    // Dashed "a" crashed and Windows gave pid 4242 to another program: the pid looks alive, but nobody refreshes the lock.
+    const later = Date.now() + LOCK_STALE_MS + 1000;
+    assert.equal(claimSchedulerLock(f, 'b', { pid: 7, alive: (p) => p === 4242, now: later }), true, 'stale lock taken over');
+  });
+
+  test('a clean exit releases the lock, and only the owner can release it', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-lock-')), 'scheduler.lock');
+    dirs.push(path.dirname(f));
+    claimSchedulerLock(f, 'a', { pid: 1, alive: () => true });
+    releaseSchedulerLock(f, 'b');
+    assert.ok(fs.existsSync(f), 'not the owner: kept');
+    releaseSchedulerLock(f, 'a');
+    assert.equal(fs.existsSync(f), false);
+    assert.equal(claimSchedulerLock(f, 'b', { pid: 2, alive: () => true }), true);
+  });
+
+  test('takeover is checked after the write: the copy that lost the race does not run schedules', () => {
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-lock-')), 'scheduler.lock');
+    dirs.push(path.dirname(f));
+    claimSchedulerLock(f, 'dead', { pid: 9, alive: () => true });
+    // "b" starts taking over; in the same instant "c" puts its own lock in place before "b" reads it back.
+    const alive = (p: number) => {
+      if (p === 9) setImmediate(() => undefined);
+      return false;
+    };
+    const stolen = { done: false };
+    const origRename = fs.renameSync;
+    (fs as unknown as { renameSync: typeof fs.renameSync }).renameSync = (a, b) => {
+      origRename(a, b);
+      if (!stolen.done) {
+        stolen.done = true;
+        fs.writeFileSync(f, JSON.stringify({ id: 'c', pid: 3 }));
+      }
+    };
+    try {
+      assert.equal(claimSchedulerLock(f, 'b', { pid: 4, alive }), false, 'b reads back c and gives way');
+    } finally {
+      (fs as unknown as { renameSync: typeof fs.renameSync }).renameSync = origRename;
+    }
   });
 });
 
