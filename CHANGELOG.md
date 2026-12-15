@@ -48,7 +48,7 @@ This release adds five things: schedules for work that repeats, results that com
 
 ### Home and the rest of the app
 
-- Needs you always shows its heading and at least the next three items without being squashed, on a laptop, on a very wide screen and on a phone. Coming up and Spending are compact to make room, and the agent strip header no longer cuts its text or overlaps its Waiting chip.
+- Needs you always shows its heading and at least the next three items without being squashed, on a laptop, on a very wide screen and on a phone. Coming up is compact and Spending sits under the side column, so the 3D floor stays fully in view, and the agent strip header no longer cuts its text or overlaps its Waiting chip.
 - The Activity log shows times in your own time zone, not machine dates. Words with a count read correctly ("1 skill", "1 server"). The weekly report day uses the same menu as the rest of the app. Notifications now appear at the top right so they never cover a Send button. The Run dialog's goal hint reads as one line. A dialog or drawer closes when the address in the bar changes, so its overlay never blocks the page behind it.
 
 ### Speed

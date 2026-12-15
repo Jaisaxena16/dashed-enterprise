@@ -30,7 +30,7 @@
   grid-template-areas:
     'today today'
     'studio side'
-    'chains chains';
+    'chains spend';
   gap: var(--gap);
   padding: var(--gap) var(--gutter) calc(var(--gap) + 8px);
   flex: 1 0 auto;
@@ -42,6 +42,15 @@
 .hm-chains {
   grid-area: chains;
   min-width: 0;
+}
+/* Spending sits under the side column, so the studio row is only as tall as Needs you and Coming up and the 3D floor stays
+   inside the window at laptop sizes. */
+.hm-spend {
+  grid-area: spend;
+  min-width: 0;
+}
+.hm-spend > .ops-card {
+  margin-top: 0;
 }
 .hm-studio {
   grid-area: studio;
@@ -87,8 +96,8 @@
   width: 16px;
   height: 16px;
 }
-/* The side column: Needs you is the card that matters, so it never shrinks below its heading and three items. Coming up and
-   Spending are compact and stay their own size; if the column is taller than the studio, the studio row grows to fit it. The
+/* The side column: Needs you is the card that matters, so it never shrinks below its heading and three items. Coming up is
+   compact and stays its own size (Spending has its own place under the column); if the column is taller than the studio, the studio row grows to fit it. The
    column itself scrolls only as a last resort (a very short window), and Needs you scrolls inside its own cap when it holds
    many items. */
 .hm-side {
@@ -125,7 +134,7 @@
   .hm {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
-    grid-template-areas: 'today' 'side' 'studio' 'chains';
+    grid-template-areas: 'today' 'side' 'spend' 'studio' 'chains';
     height: auto;
   }
   .hm-studio {

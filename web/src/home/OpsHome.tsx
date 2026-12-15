@@ -227,10 +227,12 @@ export default function OpsHome({ active = true }: { active?: boolean }) {
       <motion.div className="hm-side" variants={TILE}>
         <NeedsPanel />
         <ComingUp />
-        <SpendMeter />
       </motion.div>
       <motion.div className="hm-chains" variants={TILE}>
         <ChainsPanel />
+      </motion.div>
+      <motion.div className="hm-spend" variants={TILE}>
+        <SpendMeter />
       </motion.div>
       <Recent open={recent} onClose={() => setRecent(false)} items={items} now={now} />
       <ChainBuilder />
