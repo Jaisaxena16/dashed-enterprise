@@ -153,6 +153,20 @@ This removes the desktop shortcut, the start-at-sign-in item and the session hoo
 
 Two more that come up: if Dashed is running but the launch link could not be read, run `npm stop` and then `npm start`; and if a build stops part way, run `npm run build` to see why.
 
-## All rights reserved
+## Use it responsibly
 
-Copyright, all rights reserved. No licence is granted to copy, modify or distribute Dashed.
+Dashed starts agents that can read and change your files, run commands and spend from your Claude plan or API account. Read what they produce before you rely on it. Keep approvals on for anything that sends, publishes or deletes. Your Claude account is still covered by Anthropic's terms, and you are the one bound by them.
+
+Nothing Dashed or its agents write is legal, financial or other professional advice.
+
+Dashed is not made by Anthropic.
+
+## Privacy
+
+Dashed collects nothing. Your data stays on your computer and only goes to services you set up. The details are in [PRIVACY.md](PRIVACY.md).
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE). Copyright 2026 The Dashed authors.
+
+The fonts and the 3D figure come from others and keep their own licences. They are listed in [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md).

@@ -21,9 +21,16 @@ export interface RequestDeskSettings {
   domains: string[];
   areas: RequestArea[];
   title: string;
+  /** Your own privacy notice, shown on the form to everyone who opens it. Plain text, empty for none. */
+  privacyNotice: string;
+  /** An optional https:// link to your full privacy policy, shown with the notice. Empty for none. */
+  privacyUrl: string;
 }
 
-export const LIMITS = { areas: 12, domains: 20, label: 40, title: 60, url: 200 } as const;
+export const LIMITS = { areas: 12, domains: 20, label: 40, title: 60, url: 200, notice: 600 } as const;
+
+/** Always shown on the form, whatever the settings: people are told that AI agents read their request. */
+export const AI_NOTICE = 'AI agents read and sort every request. Anything that would change something waits for a person to approve it.';
 
 /** The areas a new install starts with. Renaming or replacing them in Settings never touches requests already sent. */
 export const DEFAULT_REQUEST_AREAS: readonly RequestArea[] = [
@@ -43,6 +50,8 @@ export const DEFAULT_REQUEST_DESK: RequestDeskSettings = {
   domains: [],
   areas: DEFAULT_REQUEST_AREAS.map((a) => ({ ...a })),
   title: 'Tell us what you need',
+  privacyNotice: '',
+  privacyUrl: '',
 };
 
 type Json = Record<string, unknown>;
@@ -160,6 +169,32 @@ export function checkTitle(raw: unknown): Checked<string> {
   return { ok: true, value: t };
 }
 
+export function checkPrivacyNotice(raw: unknown): Checked<string> {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: '' };
+  if (typeof raw !== 'string') return bad('The privacy notice must be text.');
+  const t = oneLine(raw);
+  if (t.length > LIMITS.notice) return bad(`Keep the privacy notice under ${LIMITS.notice} characters, and link to your full policy for the rest.`);
+  if (hasControl(t)) return bad('The privacy notice cannot hold angle brackets or control characters.');
+  return { ok: true, value: t };
+}
+
+export function checkPrivacyUrl(raw: unknown): Checked<string> {
+  if (raw === undefined || raw === null) return { ok: true, value: '' };
+  if (typeof raw !== 'string') return bad('The privacy policy link must be text.');
+  const t = raw.trim();
+  if (!t) return { ok: true, value: '' };
+  if (t.length > LIMITS.url) return bad(`Keep the privacy policy link under ${LIMITS.url} characters.`);
+  let u: URL;
+  try {
+    u = new URL(t);
+  } catch {
+    return bad('The privacy policy link must be a full address that starts with https://.');
+  }
+  if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return bad('The privacy policy link must be a full address that starts with https://.');
+  if (hasControl(t)) return bad('The privacy policy link cannot hold angle brackets or control characters.');
+  return { ok: true, value: u.href };
+}
+
 export function checkPort(raw: unknown, reserved: readonly number[] = []): Checked<number> {
   const n = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1024 || n > 65535) return bad('The port must be a whole number from 1024 to 65535.');
@@ -208,6 +243,16 @@ export function checkRequestDesk(raw: unknown, current: RequestDeskSettings, res
     if (!t.ok) return t;
     next.title = t.value;
   }
+  if ('privacyNotice' in o) {
+    const n = checkPrivacyNotice(o.privacyNotice);
+    if (!n.ok) return n;
+    next.privacyNotice = n.value;
+  }
+  if ('privacyUrl' in o) {
+    const l = checkPrivacyUrl(o.privacyUrl);
+    if (!l.ok) return l;
+    next.privacyUrl = l.value;
+  }
   return { ok: true, value: next };
 }
 
@@ -229,6 +274,10 @@ export function readRequestDesk(raw: unknown): RequestDeskSettings {
   if (areas.ok) out.areas = areas.value;
   const title = checkTitle(o.title);
   if (title.ok) out.title = title.value;
+  const notice = checkPrivacyNotice(o.privacyNotice);
+  if (notice.ok) out.privacyNotice = notice.value;
+  const policy = checkPrivacyUrl(o.privacyUrl);
+  if (policy.ok) out.privacyUrl = policy.value;
   return out;
 }
 

@@ -138,6 +138,10 @@ textarea.field{resize:none;min-height:132px;line-height:1.5}
 .round:hover{background:var(--accent-hover);transform:scale(1.07)} .round:active{transform:scale(.95)}
 .round svg{width:28px;height:28px}
 .takes{display:block;margin-top:14px;font-size:14px;color:var(--text);letter-spacing:.02em}
+.fine{max-width:520px;margin:28px auto 0;font-size:13px;line-height:1.55;color:var(--text)}
+.fine p{margin:0 0 6px}
+.fine a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.fine a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 .tick{width:64px;height:64px;margin:0 0 22px}
 .tick circle{fill:var(--black)}
 .tick path{fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:50;stroke-dashoffset:50;animation:draw .6s .25s ease-out forwards}
@@ -210,6 +214,9 @@ if(!TOOLS.length)TOOLS=[{id:'other',title:'Something else'}];
 var DOMAINS=Array.isArray(CFG.domains)?CFG.domains:[];
 var EMAIL_RULE=typeof CFG.emailRule==='string'&&CFG.emailRule?CFG.emailRule:'We use it only to reply to you.';
 var TITLE=typeof CFG.title==='string'&&CFG.title?CFG.title:'Tell us what you need';
+var AI_NOTE=typeof CFG.aiNotice==='string'&&CFG.aiNotice?CFG.aiNotice:'AI agents read and sort every request. Anything that would change something waits for a person to approve it.';
+var PRIV=typeof CFG.privacyNotice==='string'?CFG.privacyNotice:'';
+var PRIV_URL=typeof CFG.privacyUrl==='string'&&/^https:\/\//.test(CFG.privacyUrl)?CFG.privacyUrl:'';
 var KINDS=[
   {id:'broke',title:'Something broke',sub:'It was working, and now it is not.'},
   {id:'change',title:'Change something',sub:'It works, but it should work differently.'},
@@ -338,7 +345,7 @@ function buildReview(){
   var send=h('button',{type:'button',class:'send',id:'send',onclick:send_},'Send request');
   return [h('p',{class:'lab'},'Review'),h('h2',{class:'q',id:'q-review',text:'Does this look right?'}),
     h('p',{class:'hint',text:'Please check your answers, then send your request.'}),list,
-    h('p',{class:'notice',id:'notice',role:'alert',hidden:S.notice?null:true,text:S.notice||''}),send];
+    h('p',{class:'notice',id:'notice',role:'alert',hidden:S.notice?null:true,text:S.notice||''}),send,fine('fine-review')];
 }
 function buildDone(){
   var first=String(A.name||'').trim().split(/\s+/)[0]||'there';
@@ -349,13 +356,19 @@ function buildDone(){
     S.status?h('a',{class:'send',id:'progress',href:S.status,rel:'noreferrer'},'Check progress'):null,
     h('button',{type:'button',class:'again',id:'again',onclick:again},'Send another')];
 }
+/* Who reads a request, and the owner's own privacy notice: shown before anything is typed and again before sending. */
+function fine(id){
+  return h('div',{class:'fine',id:id},h('p',{text:AI_NOTE}),
+    PRIV?h('p',{text:PRIV}):null,
+    PRIV_URL?h('p',null,h('a',{href:PRIV_URL,target:'_blank',rel:'noopener noreferrer'},'Read the privacy policy')):null);
+}
 function buildWelcome(){
   var mark=h('div',{class:'brand','aria-hidden':'true'},h('div',{class:'mark'}));
   mark.firstChild.innerHTML=DASHED_MARK;
   return [mark,h('h1',{class:'big',id:'q-welcome',text:TITLE}),
     h('p',{class:'lede',text:'Report something that broke, ask for a change or share a new idea. We will make sure it reaches the right person.'}),
     h('button',{type:'button',class:'round',id:'start','aria-label':'Start the request form',onclick:begin},svg('<path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>')),
-    h('span',{class:'takes',text:'Takes 1 minute'})];
+    h('span',{class:'takes',text:'Takes 1 minute'}),fine('fine-welcome')];
 }
 
 /* ---------- navigation ---------- */

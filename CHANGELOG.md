@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Dashed is open source under the Apache License 2.0 (`LICENSE`, `NOTICE`). The fonts and the 3D figure keep their own licences, listed in `docs/THIRD-PARTY.md`.
+- New `PRIVACY.md`. Dashed collects nothing; the file lists what stays on your computer and what goes to the services you set up.
+- The request form now tells people that AI agents read their request. Under Settings, Requests you can add your own privacy notice and a link to your privacy policy. The form shows them on its first screen and again just before sending.
+- The README has a short "Use it responsibly" section.
+
 ## 1.2.0 - 2026-12-15
 
 This release adds five things: schedules for work that repeats, results that come back to the task, alerts when you are away, spending limits with a weekly report, and project memory. It also makes the app faster, easier to use with a keyboard, and safer to leave running. Each is described below.

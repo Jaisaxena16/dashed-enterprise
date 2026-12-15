@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, ArrowUp, Copy, Inbox, KeyRound, Plus, Trash2, X } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
-import { areaId, checkDomain, checkPort, checkPublicUrl, checkTitle, LIMITS, type RequestArea } from '../../../shared/request-desk.ts';
+import { AI_NOTICE, areaId, checkDomain, checkPort, checkPrivacyNotice, checkPrivacyUrl, checkPublicUrl, checkTitle, LIMITS, type RequestArea } from '../../../shared/request-desk.ts';
 import type { RequestDeskInfo, RequestDeskSettings } from '../../../shared/types.ts';
 import { api, path } from '../api.ts';
 import { errorText, saveSettings } from '../hooks.ts';
@@ -67,6 +67,8 @@ export function RequestsSettingsPanel() {
   const portCheck = checkPort(portText);
   const urlCheck = checkPublicUrl(draft.publicUrl);
   const titleCheck = checkTitle(draft.title);
+  const noticeCheck = checkPrivacyNotice(draft.privacyNotice);
+  const policyCheck = checkPrivacyUrl(draft.privacyUrl);
   const labels = draft.areas.map((a) => a.label.trim().toLowerCase());
   const areaError = !draft.areas.length
     ? 'Keep at least one area, so people have something to choose.'
@@ -75,7 +77,7 @@ export function RequestsSettingsPanel() {
       : labels.some((l, i) => labels.indexOf(l) !== i)
         ? 'Two areas have the same name.'
         : '';
-  const problems = [!portCheck.ok, !urlCheck.ok, !titleCheck.ok, !!areaError].some(Boolean);
+  const problems = [!portCheck.ok, !urlCheck.ok, !titleCheck.ok, !noticeCheck.ok, !policyCheck.ok, !!areaError].some(Boolean);
 
   const save = async () => {
     if (!dirty || problems || saving) return;
@@ -86,6 +88,8 @@ export function RequestsSettingsPanel() {
         port: portCheck.ok ? portCheck.value : draft.port,
         publicUrl: urlCheck.ok ? urlCheck.value : draft.publicUrl,
         title: titleCheck.ok ? titleCheck.value : draft.title,
+        privacyNotice: noticeCheck.ok ? noticeCheck.value : draft.privacyNotice,
+        privacyUrl: policyCheck.ok ? policyCheck.value : draft.privacyUrl,
         areas: draft.areas.map((a) => ({ ...a, label: a.label.trim() })),
       },
     });
@@ -145,6 +149,38 @@ export function RequestsSettingsPanel() {
 
       <Row label="Form title" htmlFor="rs-title" hint="The big line at the top of the form." error={titleCheck.ok ? undefined : titleCheck.error}>
         <input id="rs-title" className="input rs-wide" value={draft.title} maxLength={LIMITS.title + 20} aria-invalid={!titleCheck.ok} onChange={(e) => set('title', e.target.value)} />
+      </Row>
+
+      <Row
+        label="Privacy notice"
+        htmlFor="rs-privacy"
+        hint={`People who send a request give you their name and email, so you may need to tell them what you do with it. The form shows your notice under this line, which is always there: "${AI_NOTICE}"`}
+        error={noticeCheck.ok ? undefined : noticeCheck.error}
+      >
+        <textarea
+          id="rs-privacy"
+          className="textarea rs-wide"
+          rows={3}
+          value={draft.privacyNotice}
+          maxLength={LIMITS.notice + 40}
+          placeholder="For example: We use your name and email to reply to this request, and nothing else."
+          aria-invalid={!noticeCheck.ok}
+          onChange={(e) => set('privacyNotice', e.target.value)}
+        />
+      </Row>
+
+      <Row label="Privacy policy link" htmlFor="rs-policy" hint={'Optional. Shown under your notice as "Read the privacy policy".'} error={policyCheck.ok ? undefined : policyCheck.error}>
+        <input
+          id="rs-policy"
+          className="input rs-wide"
+          type="url"
+          inputMode="url"
+          value={draft.privacyUrl}
+          maxLength={LIMITS.url + 20}
+          placeholder="https://"
+          aria-invalid={!policyCheck.ok}
+          onChange={(e) => set('privacyUrl', e.target.value)}
+        />
       </Row>
 
       <DomainsRow domains={draft.domains} onChange={(d) => set('domains', d)} />

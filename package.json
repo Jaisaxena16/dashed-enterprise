@@ -2,6 +2,7 @@
   "name": "dashed",
   "version": "1.2.0",
   "private": true,
+  "license": "Apache-2.0",
   "description": "A local command centre for your Claude Code agents.",
   "type": "module",
   "engines": {

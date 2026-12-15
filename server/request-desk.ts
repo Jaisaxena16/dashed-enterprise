@@ -23,7 +23,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { RequestDeskInfo, Settings } from '../shared/types.ts';
-import { emailRule, PUBLIC_STATUS } from '../shared/request-desk.ts';
+import { AI_NOTICE, emailRule, PUBLIC_STATUS } from '../shared/request-desk.ts';
 import type { Logger } from './contracts.ts';
 import type { PublicStatus, Requests } from './integrations/requests.ts';
 import { PROJECT_DIR } from './paths.ts';
@@ -357,7 +357,7 @@ export function createRequestDesk(deps: RequestDeskDeps): RequestDesk {
   async function formPage(base: string): Promise<string> {
     const html = await fs.promises.readFile(formFile, 'utf8');
     const c = cfg();
-    const config = { endpoint: base, title: c.title, areas: c.areas, emailRule: emailRule(c.domains), domains: c.domains };
+    const config = { endpoint: base, title: c.title, areas: c.areas, emailRule: emailRule(c.domains), domains: c.domains, aiNotice: AI_NOTICE, privacyNotice: c.privacyNotice, privacyUrl: c.privacyUrl };
     return html
       .replace('{{TITLE}}', () => escapeHtml(c.title))
       .replace('/*DASHED:FONTS*/', () => fontCss(base))

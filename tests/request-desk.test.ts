@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SETTINGS } from '../shared/types.ts';
 import type { Settings } from '../shared/types.ts';
-import { checkDomain, checkPublicUrl, checkRequestDesk, emailRule } from '../shared/request-desk.ts';
+import { AI_NOTICE, checkDomain, checkPrivacyNotice, checkPrivacyUrl, checkPublicUrl, checkRequestDesk, DEFAULT_REQUEST_DESK, emailRule, readRequestDesk } from '../shared/request-desk.ts';
 import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
 import { BUSY_MESSAGE, SAVE_FAILED, DESK_CSP, GETS_PER_MINUTE, MAX_BODY_BYTES, MAX_RATE_KEYS, SUBMITS_PER_HOUR, Windows, createRequestDesk, fontCss, hostsFor, scriptJson } from '../server/request-desk.ts';
@@ -153,6 +153,26 @@ describe('the form page', () => {
     assert.doesNotMatch(r.body, /<b>Hi/, 'the title is never injected as markup');
     assert.doesNotMatch(r.body, /googleapis|gstatic|\?endpoint=|Teams/i);
     assert.doesNotMatch(r.body, /\{\{TITLE\}\}|DASHED:FONTS|DASHED:CONFIG/);
+  });
+
+  test("carries the AI line always, and the owner's privacy notice and policy link when set", async () => {
+    const first = await call('GET', base());
+    const cfg0 = JSON.parse(/id="dashed-form-config">([\s\S]*?)<\/script>/.exec(first.body)![1]);
+    assert.equal(cfg0.aiNotice, AI_NOTICE);
+    assert.equal(cfg0.privacyNotice, '');
+    assert.equal(cfg0.privacyUrl, '');
+    settings = { ...settings, requestDesk: { ...settings.requestDesk, privacyNotice: 'We use your <name> only to reply.', privacyUrl: 'https://example.com/privacy' } };
+    const r = await call('GET', base());
+    const cfg = JSON.parse(/id="dashed-form-config">([\s\S]*?)<\/script>/.exec(r.body)![1]);
+    assert.equal(cfg.aiNotice, AI_NOTICE);
+    assert.equal(cfg.privacyNotice, 'We use your <name> only to reply.');
+    assert.equal(cfg.privacyUrl, 'https://example.com/privacy');
+    assert.doesNotMatch(r.body, /<name>/, 'the notice is never injected as markup');
+    // The form draws both lines on the welcome screen and again before sending, as text, with the link opened safely.
+    assert.match(r.body, /fine\('fine-welcome'\)/);
+    assert.match(r.body, /fine\('fine-review'\)/);
+    assert.match(r.body, /h\('p',\{text:AI_NOTE\}\)/);
+    assert.match(r.body, /rel:'noopener noreferrer'/);
   });
 
   test('scriptJson escapes the characters that can end a script block', () => {
@@ -653,5 +673,32 @@ describe('connections', () => {
       r.end();
     });
     assert.equal(big, 431);
+  });
+});
+
+describe('privacy notice settings', () => {
+  test('the notice is optional plain text, kept to one line and a sensible length', () => {
+    assert.deepEqual(checkPrivacyNotice(''), { ok: true, value: '' });
+    assert.deepEqual(checkPrivacyNotice(undefined), { ok: true, value: '' });
+    assert.deepEqual(checkPrivacyNotice('  We use your email' + String.fromCharCode(10) + ' only to reply.  '), { ok: true, value: 'We use your email only to reply.' });
+    assert.equal(checkPrivacyNotice('x'.repeat(601)).ok, false);
+    assert.equal(checkPrivacyNotice('<script>').ok, false);
+    assert.equal(checkPrivacyNotice(42).ok, false);
+  });
+  test('the policy link must be a full https address', () => {
+    assert.deepEqual(checkPrivacyUrl(''), { ok: true, value: '' });
+    assert.deepEqual(checkPrivacyUrl(' https://example.com/privacy '), { ok: true, value: 'https://example.com/privacy' });
+    for (const bad of ['http://example.com/p', 'javascript:alert(1)', 'example.com/privacy', 'https://user:pw@example.com/', 'data:text/html,hi', 'https://' + 'a'.repeat(250) + '.com']) {
+      assert.equal(checkPrivacyUrl(bad).ok, false, bad);
+    }
+  });
+  test('saving checks both fields, and a damaged saved value falls back to none', () => {
+    const ok = checkRequestDesk({ privacyNotice: 'We reply by email.', privacyUrl: 'https://example.com/p' }, DEFAULT_REQUEST_DESK);
+    assert.ok(ok.ok && ok.value.privacyNotice === 'We reply by email.' && ok.value.privacyUrl === 'https://example.com/p');
+    assert.equal(checkRequestDesk({ privacyUrl: 'javascript:alert(1)' }, DEFAULT_REQUEST_DESK).ok, false);
+    const read = readRequestDesk({ ...DEFAULT_REQUEST_DESK, privacyNotice: 7, privacyUrl: 'ftp://x' });
+    assert.equal(read.privacyNotice, '');
+    assert.equal(read.privacyUrl, '');
+    assert.equal(DEFAULT_REQUEST_DESK.privacyNotice, '');
   });
 });
