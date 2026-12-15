@@ -26,7 +26,7 @@
   --side-w: clamp(360px, 25vw, 520px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--side-w);
-  grid-template-rows: auto clamp(540px, 64vh, 880px) auto;
+  grid-template-rows: auto minmax(clamp(540px, 64vh, 880px), auto) auto;
   grid-template-areas:
     'today today'
     'studio side'
@@ -87,16 +87,37 @@
   width: 16px;
   height: 16px;
 }
+/* The side column: Needs you is the card that matters, so it never shrinks below its heading and three items. Coming up and
+   Spending are compact and stay their own size; if the column is taller than the studio, the studio row grows to fit it. The
+   column itself scrolls only as a last resort (a very short window), and Needs you scrolls inside its own cap when it holds
+   many items. */
 .hm-side {
   grid-area: side;
   display: flex;
   flex-direction: column;
+  gap: 14px;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hm-side > .ops-card {
+  flex: none;
+  margin-top: 0;
+}
+.hm-side .nd-keys {
+  display: none;
+}
+.hm-side .nd-next {
+  gap: 7px;
+  padding: 10px 12px;
+}
+.hm-side .ops-needs .ops-card__head {
+  margin-bottom: 8px;
 }
 .hm-side > .ops-needs {
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
+  max-height: 30rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -109,6 +130,9 @@
   }
   .hm-studio {
     height: 760px;
+  }
+  .hm-side {
+    overflow: visible;
   }
   .hm-side > .ops-needs {
     max-height: 520px;

@@ -19,7 +19,7 @@ import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { CanUseTool, HookCallback, McpServerConfig, Options, PermissionResult, SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentDef, ClaudeLimitWindow, Decision, IntegrationStatus, NeedItem, NeedStatus, ParkReason, RoutePick, Run, RunAttachment, RunOrigin, RunStatus, RunStep, RunTokens, StepKind } from '../../shared/types.ts';
-import { OPEN_RUN_STATUSES, SLOT_RUN_STATUSES } from '../../shared/types.ts';
+import { OPEN_RUN_STATUSES, SLOT_RUN_STATUSES, UNTRUSTED_ORIGINS } from '../../shared/types.ts';
 import { checkSnooze } from '../../shared/snooze.ts';
 import { AUTOMATED_ORIGINS } from '../../shared/limits.ts';
 import type { CreateRunner, KeepTiming, PolicyVerdict, QueryFn, RunAllow, Runner, RunnerDeps, SessionReport, StartRunInput, StructuredRequest, ToolContext } from '../contracts.ts';
@@ -56,8 +56,6 @@ const ACTION_MAX = 400;
 
 /** Origins where you started the work yourself: only these may keep working (Autopilot, chief, chains and dispatch never do). */
 const OWNER_ORIGINS: readonly RunOrigin[] = ['manual', 'command', 'drag', 'session'];
-/** Origins whose prompt is built from text Dashed did not get from you: tracker tasks, requests, proposals and earlier steps. */
-const UNTRUSTED_ORIGINS: readonly RunOrigin[] = ['chief', 'autopilot', 'chain', 'drag'];
 /**
  * Sessions of one agent that count against settings.perAgentSessions: starting, working or waiting for an approval (a
  * queued later turn of a session counts too). Resting and parked sessions do not, so the agent takes new work meanwhile.
@@ -2928,6 +2926,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       title: truncate(redact(req.title?.trim() || 'Thinking it through'), 120),
       prompt: truncate(redact(req.prompt), 4000),
       origin: req.origin ?? 'manual',
+      // A thinking run for the Chief, the request desk, a chain or a schedule reads text Dashed did not get from you.
+      ...(UNTRUSTED_ORIGINS.includes(req.origin ?? 'manual') ? { untrustedInput: true } : {}),
       status: 'working',
       ...(req.taskId ? { taskId: req.taskId } : {}),
       folder: rootsNow()[0] ?? PROJECT_DIR,

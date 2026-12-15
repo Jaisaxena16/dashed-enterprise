@@ -20,7 +20,7 @@ const AUDIT_DIRNAME = 'audit';
 const UNFINISHED_MS = 3600_000;
 
 /** Top-level names never copied (exact). */
-const SKIP_NAMES = new Set([
+export const SKIP_NAMES = new Set([
   BACKUPS_DIRNAME,
   'logs',
   'outputs',
@@ -36,6 +36,7 @@ const SKIP_NAMES = new Set([
   'stop.token',
   'request-desk.slug',
   'request-desk.issued',
+  'scheduler.lock',
   'pids.json',
   'pid-starts.json',
   'worktree-meta.json',

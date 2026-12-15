@@ -23,7 +23,7 @@ export function meterState(spent: number, limit: number | undefined): { pct: num
 
 function Meter({ label, spent, limit, word }: { label: string; spent: number; limit?: number; word: string }) {
   const m = meterState(spent, limit);
-  const text = m ? `${usd(spent)} of ${usd(limit!)}` : `${usd(spent)} so far`;
+  const text = m ? `${usd(spent)} of ${usd(limit!)}` : `${usd(spent)}, no limit`;
   return (
     <div className={cx('sp-row', m && `is-${m.tone}`)} data-spend={word}>
       <span className="sp-row__head">
@@ -43,7 +43,9 @@ function Meter({ label, spent, limit, word }: { label: string; spent: number; li
           <span style={{ transform: `scaleX(${Math.min(100, m.pct) / 100})` }} />
         </span>
       ) : null}
-      <span className="sp-row__note">{m ? (m.tone === 'at' ? `The ${word} limit is reached. New work Dashed starts on its own waits.` : (m.pct < 1 ? `Under 1% of the ${word} limit` : `${Math.round(m.pct)}% of the ${word} limit`)) : `No ${word} limit is set.`}</span>
+      {m && m.tone !== 'ok' ? (
+        <span className="sp-row__note">{m.tone === 'at' ? `The ${word} limit is reached. New work Dashed starts on its own waits.` : `${Math.round(m.pct)}% of the ${word} limit`}</span>
+      ) : null}
     </div>
   );
 }
@@ -75,15 +77,17 @@ export default function SpendMeter() {
           <Wallet className="cu__icon" aria-hidden />
           Spending
         </h2>
-        <button type="button" className="cu__link" onClick={() => useDashed.getState().openAgentEditor({ mode: 'reports' })}>
-          Reports
-        </button>
+        <span className="sp__right">
+          <span className="ops-card__meta">Estimate, not a bill</span>
+          <button type="button" className="cu__link" onClick={() => useDashed.getState().openAgentEditor({ mode: 'reports' })}>
+            Reports
+          </button>
+        </span>
       </div>
       {spend ? (
         <>
           <Meter label="Today" spent={spend.today} limit={limits?.dailyUsd} word="daily" />
           <Meter label="This month" spent={spend.month} limit={limits?.monthlyUsd} word="monthly" />
-          <p className="sp-foot">An estimate of what the work would cost, not a bill. Set limits in Settings.</p>
         </>
       ) : (
         <p className="ops-empty">Reading today&apos;s spending.</p>

@@ -196,9 +196,25 @@ function haveDependencies() {
 }
 
 /** True when dist is missing or older than package.json. */
+/** The newest modification time under a folder (0 when it is not there). */
+function newestMtime(dir) {
+  let newest = 0;
+  try {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      newest = Math.max(newest, e.isDirectory() ? newestMtime(p) : fs.statSync(p).mtimeMs);
+    }
+  } catch {
+    /* a folder that is not there adds nothing */
+  }
+  return newest;
+}
+
+/** The web build is out of date when package.json, the web sources or the shared code are newer than it (a plain git pull changes the sources, not package.json). */
 function needsBuild() {
   try {
-    return fs.statSync(path.join(ROOT, 'dist', 'index.html')).mtimeMs < fs.statSync(path.join(ROOT, 'package.json')).mtimeMs;
+    const built = fs.statSync(path.join(ROOT, 'dist', 'index.html')).mtimeMs;
+    return built < Math.max(fs.statSync(path.join(ROOT, 'package.json')).mtimeMs, newestMtime(path.join(ROOT, 'web', 'src')), newestMtime(path.join(ROOT, 'shared')));
   } catch {
     return true;
   }

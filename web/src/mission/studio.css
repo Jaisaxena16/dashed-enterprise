@@ -16,15 +16,16 @@
 
 .st-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 20px;
+  gap: 6px 20px;
   min-height: 40px;
   padding: 0 2px 6px;
   border-bottom: 1px solid var(--line);
 }
 .st-head .narr {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 22rem;
+  min-width: min(22rem, 100%);
   min-height: 36px;
   margin: 0;
   padding: 0;
@@ -39,8 +40,15 @@
   font-weight: 600;
 }
 .st-head .narr__line {
+  min-width: 0;
+  overflow: hidden;
   color: var(--ink-2);
   font-size: var(--fs-14);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-head .narr__more {
+  margin-left: auto;
 }
 .st-flow {
   display: flex;

@@ -399,12 +399,13 @@ export function rotateLog(file, fsApi, maxBytes = 5 * 1024 * 1024) {
   }
 }
 
-const JSON_STORES = ['agents', 'brief', 'catalogue-cache', 'chainRuns', 'claude', 'claude-limits', 'claude-usage', 'dispatch-chains', 'dispatch-jobs', 'grants', 'keep-sessions', 'limits', 'needs', 'notices', 'orchestrator', 'pid-starts', 'pids', 'requests', 'runs', 'schedules', 'settings', 'tasks-local', 'usage', 'worktree-meta'];
+const JSON_STORES = ['agents', 'alerts', 'brief', 'catalogue-cache', 'chainRuns', 'claude', 'claude-limits', 'claude-usage', 'dispatch-chains', 'dispatch-jobs', 'grants', 'held-runs', 'keep-sessions', 'limits', 'needs', 'notices', 'orchestrator', 'pid-starts', 'pids', 'reports', 'requests', 'results', 'runs', 'schedules', 'settings', 'skill-probe', 'spend-ledger', 'tasks-local', 'usage', 'worktree-meta'];
 /** Every file and folder Dashed writes in its data folder, by name. */
 export const DATA_ENTRIES = [
   ...JSON_STORES.flatMap((n) => [`${n}.json`, `${n}.json.bak`]),
   'env', 'hook.token', 'launch.url', 'session.token', 'stop.token', 'pid', 'port', 'request-desk.issued', 'request-desk.slug',
-  'audit', 'backups', 'logs', 'no-git-hooks', 'outputs', 'runs', 'scratch', 'uploads', 'worktrees',
+  'scheduler.lock',
+  'audit', 'backups', 'logs', 'no-git-hooks', 'outputs', 'projects', 'runs', 'scratch', 'uploads', 'worktrees',
 ];
 /** Files that hold a secret or only mean something to a running Dashed. Uninstall removes them even when the data is kept. */
 export const LEFTOVER_FILES = ['launch.url', 'session.token', 'hook.token', 'stop.token', 'pid', 'port'];

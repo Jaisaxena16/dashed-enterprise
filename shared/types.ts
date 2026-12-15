@@ -188,6 +188,8 @@ export const AGENT_LOAD_STATUSES: readonly RunStatus[] = ['queued', 'starting', 
 export const SLOT_RUN_STATUSES: readonly RunStatus[] = ['starting', 'working'];
 export type ParkReason = 'usage_limit' | 'restart' | 'error';
 export type RunOrigin = 'manual' | 'command' | 'chief' | 'autopilot' | 'chain' | 'session' | 'drag';
+/** Origins whose prompt is built from text Dashed did not get from you: tracker tasks, requests, proposals and earlier steps. */
+export const UNTRUSTED_ORIGINS: readonly RunOrigin[] = ['chief', 'autopilot', 'chain', 'drag'];
 
 /** Token counts as Claude Code reports them (modelUsage on each result, message usage while a turn runs). */
 export interface RunTokens {

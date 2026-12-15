@@ -203,18 +203,23 @@
 /* Spending card on Home */
 .ops-card.sp {
   display: grid;
-  gap: var(--s-3);
-  padding: 18px 18px 16px;
+  gap: 10px;
+  padding: 12px 18px 14px;
 }
-.hm-side > .ops-card.sp {
-  margin-top: var(--s-3);
+.sp__right {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.ops-card.sp .cu__link {
+  min-height: 28px;
 }
 .ops-card.sp .ops-card__head {
   margin-bottom: 0;
 }
 .sp-row {
   display: grid;
-  gap: 6px;
+  gap: 5px;
 }
 .sp-row__head {
   display: flex;
@@ -240,7 +245,7 @@
 .sp-bar {
   position: relative;
   display: block;
-  height: 8px;
+  height: 5px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--sl-recess);

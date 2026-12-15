@@ -327,6 +327,19 @@ describe('which events send an alert', () => {
     assert.ok(bodies.includes('A run by Fixer failed.'), 'the outside-text run sends the plain sentence');
     assert.ok(!bodies.some((b) => b.includes('stranger')));
   });
+  test('with details on, a failed run that came from the Chief, a chain, a schedule or a drag never sends its error text', async () => {
+    const srv = await listen();
+    const h = harness();
+    await h.alerts.addChannel(ntfy(srv.base));
+    await on(h.alerts, { details: true });
+    for (const [i, origin] of (['chief', 'chain', 'autopilot', 'drag'] as const).entries()) {
+      h.bus.emit({ t: 'run', run: { ...run(`o${i}`, 'fixer', 'working'), origin } });
+      h.bus.emit({ t: 'run', run: { ...run(`o${i}`, 'fixer', 'failed', 'text from a request or tracker'), origin } });
+    }
+    await h.alerts.idle();
+    assert.equal(srv.hits.length, 4);
+    assert.ok(srv.hits.every((x) => x.body === 'A run by Fixer failed.'), srv.hits.map((x) => x.body).join(' | '));
+  });
   test('with details on, a request-desk proposal with a hostile title sends no words of its own, and what is sent is escaped', async () => {
     const srv = await listen();
     const h = harness({ runs: [run('r5', 'fixer', 'working')] });
@@ -579,5 +592,37 @@ describe('settings and channels', () => {
     await assert.rejects(h.alerts.update({ enabled: true }), /disk full/);
     assert.equal(h.alerts.view().enabled, false, 'rolled back');
     h.store.write = real;
+  });
+});
+
+describe('the checked address is the address used', () => {
+  test('the lookup answers both ways Node asks: one address, or all of them', async () => {
+    const { pinnedPost } = await import('../server/alerts.ts');
+    const srv = await listen([200]);
+    const port = new URL(srv.base).port;
+    // A refused address first in the list is never reached: the list holds only approved addresses, and the first that works wins.
+    const res = await pinnedPost(`http://pinned-two.invalid:${port}/x`, { headers: { 'Content-Type': 'text/plain' }, body: 'hi', places: ['127.0.0.1'], timeoutMs: 2000 });
+    assert.equal(res.status, 200);
+    assert.equal(srv.hits[0].body, 'hi');
+    assert.equal(srv.hits[0].headers.host, `pinned-two.invalid:${port}`, 'the typed name stays the Host header');
+  });
+  test('over https the name is still the one the certificate is checked against, and the connection is still pinned', async () => {
+    const { pinnedPost } = await import('../server/alerts.ts');
+    const srv = await listen([200]);
+    const port = new URL(srv.base).port;
+    // A plain-http server cannot answer TLS: the failure is a TLS one, not "name not found", so the pinned address was connected to.
+    await assert.rejects(
+      pinnedPost(`https://pinned-tls.invalid:${port}/x`, { headers: {}, body: 'hi', places: ['127.0.0.1'], timeoutMs: 2000 }),
+      (err: NodeJS.ErrnoException) => err.code !== 'ENOTFOUND' && err.code !== 'EAI_AGAIN',
+    );
+  });
+  test('a redirect is reported as it is, never followed', async () => {
+    const target = await listen();
+    const srv = await listen([302], { Location: `${target.base}/other` });
+    const h = harness({ allowLoopback: true });
+    await h.alerts.addChannel({ kind: 'webhook', name: 'W', url: `${srv.base}/w` });
+    const r = await h.alerts.test(h.alerts.view().channels[0].id);
+    assert.equal(r.ok, false);
+    assert.equal(target.hits.length, 0);
   });
 });

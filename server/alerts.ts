@@ -13,6 +13,9 @@
 //    address) and shown under the channel.
 import { randomBytes, randomUUID } from 'node:crypto';
 import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import type { AuditKind } from './audit.ts';
 import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner } from './contracts.ts';
@@ -51,11 +54,37 @@ import {
 } from '../shared/alerts.ts';
 import { quietState } from '../shared/limits.ts';
 import { systemZone } from '../shared/cadence.ts';
-import type { NeedItem, Run } from '../shared/types.ts';
+import { UNTRUSTED_ORIGINS, type NeedItem, type Run } from '../shared/types.ts';
 
 const STORE = 'alerts';
 export const DEFAULT_TIMEOUT_MS = 10_000;
 export const DEFAULT_RETRY_DELAYS_MS = [1000, 4000];
+
+/**
+ * A POST that connects to exactly the addresses Dashed already approved, not to whatever the name answers a moment later. The
+ * `lookup` option replaces the name lookup for this one request; Node asks for every address ({ all: true }) when it tries both
+ * address families, and for one otherwise. The Host header and, for https, the name the certificate is checked against stay the
+ * typed host name. A redirect is never followed: the status is returned as it is.
+ */
+export function pinnedPost(url: string, init: { headers: Record<string, string>; body: string; places: string[]; timeoutMs: number }): Promise<{ status: number }> {
+  const u = new URL(url);
+  const mod = u.protocol === 'https:' ? https : http;
+  const list = init.places.map((address) => ({ address, family: net.isIPv6(address) ? 6 : 4 }));
+  const lookup = (_host: string, opts: unknown, cb?: (...a: unknown[]) => void): void => {
+    const done = (typeof opts === 'function' ? opts : cb) as (...a: unknown[]) => void;
+    const all = typeof opts === 'object' && opts !== null && (opts as { all?: boolean }).all === true;
+    if (all) done(null, list);
+    else done(null, list[0].address, list[0].family);
+  };
+  return new Promise((resolve, reject) => {
+    const req = mod.request(u, { method: 'POST', headers: { ...init.headers, 'Content-Length': String(Buffer.byteLength(init.body)) }, lookup, signal: AbortSignal.timeout(init.timeoutMs) } as http.RequestOptions, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0 });
+    });
+    req.on('error', reject);
+    req.end(init.body);
+  });
+}
 
 interface State {
   version: 1;
@@ -115,7 +144,6 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   const env = deps.env ?? process.env;
   // A message to a port on this computer (a local service, a test server) is only allowed when switched on: DASHED_ALERTS_LOOPBACK=1.
   const allowLoopback = deps.allowLoopback ?? env.DASHED_ALERTS_LOOPBACK === '1';
-  const doFetch = deps.fetchFn ?? fetch;
   const resolveAll = deps.resolveFn ?? (async (host: string) => (await dns.promises.lookup(host, { all: true, verbatim: true })).map((a) => a.address));
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const delays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
@@ -180,7 +208,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   // ------------------------------------------------------------ delivery
 
   /** Why a host may not be sent to, or undefined. An address is judged as it is; a name is looked up and every address it leads to is judged. A name that cannot be looked up is left to fail as an unreachable server. */
-  async function placeRefused(host: string): Promise<string | undefined> {
+  async function placeRefused(host: string): Promise<{ refused?: string; places: string[] }> {
     const bare = host.replace(/^\[|\]$/g, '');
     let places: string[];
     if (classifyHost(bare) !== 'name') places = [bare];
@@ -188,14 +216,14 @@ export function createAlerts(deps: AlertsDeps): Alerts {
       try {
         places = await resolveAll(bare);
       } catch {
-        return undefined;
+        return { places: [] };
       }
     }
     for (const p of places) {
       const c = classifyIp(p);
-      if (c === 'unspecified' || c === 'linklocal' || (c === 'loopback' && !allowLoopback)) return 'the address leads to this computer or a reserved address, which Dashed does not send alerts to';
+      if (c === 'unspecified' || c === 'linklocal' || (c === 'loopback' && !allowLoopback)) return { refused: 'the address leads to this computer or a reserved address, which Dashed does not send alerts to', places };
     }
-    return undefined;
+    return { places };
   }
 
   async function attempt(ch: AlertChannel, m: Message): Promise<{ ok: true } | { ok: false; reason: string; retry: boolean }> {
@@ -207,10 +235,15 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     if (!still.ok) return { ok: false, reason: 'the address is not one Dashed sends alerts to now (this computer, 0.0.0.0, link-local and metadata addresses are refused)', retry: false };
     if (ch.tokenEnv && !checkEnvName(ch.tokenEnv).ok) return { ok: false, reason: 'its token variable is not one made for ntfy (the name must start with NTFY_)', retry: false };
     const where = await placeRefused(new URL(out.url).hostname);
-    if (where) return { ok: false, reason: where, retry: false };
+    if (where.refused) return { ok: false, reason: where.refused, retry: false };
     try {
-      const res = await doFetch(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
-      void res.body?.cancel().catch(() => undefined);
+      // The address that was checked is the address that is used. A test can inject its own fetch instead.
+      const res = deps.fetchFn
+        ? await deps.fetchFn(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
+        : where.places.length
+          ? await pinnedPost(out.url, { headers: out.headers, body: out.body, places: where.places, timeoutMs })
+          : await fetch(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+      if ('body' in res) void (res as Response).body?.cancel().catch(() => undefined);
       if (res.status >= 200 && res.status < 300) return { ok: true };
       if (res.status >= 300 && res.status < 400) return { ok: false, reason: `the server tried to send us somewhere else (${res.status}), which Dashed does not follow`, retry: false };
       return { ok: false, reason: `the server answered ${res.status}`, retry: res.status >= 500 || res.status === 429 || res.status === 408 };
@@ -271,7 +304,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
    */
   function detailOf(raw: string | undefined, run?: Run): string | undefined {
     if (!state.config.details || !raw) return undefined;
-    if (!run || run.untrustedInput) return undefined;
+    if (!run || run.untrustedInput || UNTRUSTED_ORIGINS.includes(run.origin)) return undefined;
     return cutDetail(redact(raw));
   }
   const agentName = (id?: string): string | undefined => (id ? registry.get(id)?.name : undefined);
