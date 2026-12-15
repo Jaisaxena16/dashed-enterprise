@@ -253,6 +253,8 @@ export interface RunnerDeps extends BaseDeps {
   onHold?: (run: Run, check: Extract<StartCheck, { ok: false }>) => void;
   /** A held run was let go, by the limit lifting or by "Start anyway". */
   onRelease?: (run: Run) => void;
+  /** A held run was dropped at start because its agent no longer exists. Called before the run's own event. */
+  onDropHeld?: (run: Run) => void;
 }
 export type CreateRunner = (deps: RunnerDeps) => Runner;
 

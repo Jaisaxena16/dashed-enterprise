@@ -498,3 +498,24 @@
   top: 8vh;
   max-height: 84vh;
 }
+
+/* The plan card header: the title and the age never break in the middle of a phrase. On a narrow screen the age sits under the title and the refresh button stays at the end of the first line. */
+.td-tile--limits .td-tile__label {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.td-tile--limits .td-tile__name,
+.td-tile--limits .td-tile__hint {
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .td-tile--limits .td-tile__name {
+    margin-right: auto;
+  }
+  .td-tile--limits .td-tile__hint {
+    order: 3;
+    flex: 1 0 100%;
+    margin-left: 24px;
+  }
+}

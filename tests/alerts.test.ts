@@ -11,7 +11,7 @@ import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
 import { createAlerts, type Alerts } from '../server/alerts.ts';
 import { DEFAULT_SETTINGS, type AgentDef, type NeedItem, type Run, type Settings } from '../shared/types.ts';
-import { alertLink, alertText, checkAddress, checkAlertUrl, cutDetail, maskUrl, outgoing, summaryText, type AlertChannel } from '../shared/alerts.ts';
+import { alertLink, alertText, checkAddress, checkAlertUrl, checkEnvName, checkNtfyServer, classifyIp, cutDetail, maskUrl, outgoing, summaryText, type AlertChannel } from '../shared/alerts.ts';
 
 const MEL = 'Australia/Melbourne';
 const dirs: string[] = [];
@@ -49,9 +49,9 @@ async function listen(statuses: number[] = [200], extra: Record<string, string> 
 const agent = (id: string, name: string) => ({ id, name }) as AgentDef;
 const agents = [agent('researcher', 'Researcher'), agent('fixer', 'Fixer')];
 
-function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.ProcessEnv; timeoutMs?: number; delays?: number[]; runs?: Run[]; allowLoopback?: boolean } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-alerts-'));
-  dirs.push(dir);
+function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.ProcessEnv; timeoutMs?: number; delays?: number[]; runs?: Run[]; allowLoopback?: boolean; dir?: string; resolveFn?: (host: string) => Promise<string[]>; fetchFn?: typeof fetch } = {}) {
+  const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-alerts-'));
+  if (!opts.dir) dirs.push(dir);
   const store = new JsonStore(dir);
   const bus = new Bus();
   let clock = opts.now ?? new Date('2026-11-17T02:00:00.000Z'); // Tuesday 13:00 in Melbourne
@@ -73,6 +73,8 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; env?: NodeJS.
     retryDelaysMs: opts.delays ?? [5, 10],
     env: opts.env ?? {},
     allowLoopback: opts.allowLoopback ?? true,
+    ...(opts.resolveFn ? { resolveFn: opts.resolveFn } : {}),
+    ...(opts.fetchFn ? { fetchFn: opts.fetchFn } : {}),
   });
   return { alerts, store, bus, settings, audits, logs, dir, setNow: (d: Date) => void (clock = d) };
 }
@@ -137,14 +139,53 @@ describe('what each channel is sent', () => {
 describe('addresses', () => {
   test('https only, plain http only to this computer, no sign-in details', () => {
     assert.ok(checkAlertUrl('https://hooks.slack.com/services/T0/B0/xyz').ok);
-    assert.ok(checkAlertUrl('http://127.0.0.1:9999/x').ok);
-    assert.ok(checkAlertUrl('http://localhost:9999/x').ok);
+    assert.ok(checkAlertUrl('http://127.0.0.1:9999/x', 'address', { loopback: true }).ok, 'a port on this computer, only where the switch is on');
+    assert.ok(checkAlertUrl('http://localhost:9999/x', 'address', { loopback: true }).ok);
     assert.equal(checkAlertUrl('http://hooks.example.com/x').ok, false);
     assert.equal(checkAlertUrl('https://user:pw@hooks.example.com/x').ok, false);
     assert.equal(checkAlertUrl('not a url').ok, false);
     assert.equal(checkAlertUrl('').ok, false);
     assert.ok(checkAddress('').ok, 'an empty address means no link');
     assert.equal(checkAddress('http://127.0.0.1:4650/').ok, false, 'a link for your phone must be https');
+  });
+  test('this computer is refused over http and https alike, and the message names the switch', () => {
+    for (const u of ['http://127.0.0.1:9999/x', 'http://127.8.8.8/x', 'https://127.0.0.1:8443/x', 'http://localhost/x', 'https://localhost/x', 'https://dashed.localhost/x', 'http://[::1]:5678/x', 'https://[::1]/x', 'http://[::ffff:127.0.0.1]/x']) {
+      const c = checkAlertUrl(u);
+      assert.equal(c.ok, false, u);
+      assert.match(c.ok ? '' : c.error, /DASHED_ALERTS_LOOPBACK/, u);
+      assert.equal(checkAlertUrl(u, 'address', { loopback: true }).ok, true, `${u} is fine where the switch is on`);
+    }
+    assert.equal(checkNtfyServer('https://localhost:8443').ok, false);
+    assert.ok(checkNtfyServer('http://localhost:8080', { loopback: true }).ok);
+  });
+  test('0.0.0.0 and the link-local and metadata addresses are refused always, even where this computer is allowed', () => {
+    for (const u of ['http://0.0.0.0:80/x', 'https://0.0.0.0/x', 'http://0.1.2.3/x', 'https://[::]/x', 'http://169.254.169.254/latest/meta-data', 'https://169.254.169.254/x', 'http://169.254.1.1/x', 'https://[fe80::1]/x', 'http://[fe80::abcd]/x', 'https://[febf::1]/x', 'https://metadata.google.internal/x']) {
+      assert.equal(checkAlertUrl(u).ok, false, u);
+      assert.equal(checkAlertUrl(u, 'address', { loopback: true }).ok, false, `${u} even with the switch`);
+    }
+  });
+  test('an address on your own network is allowed over http or https, because you typed it', () => {
+    for (const u of ['10.0.0.5', '10.255.255.254', '172.16.0.5', '172.31.255.1', '192.168.1.20', '[fc00::1]', '[fd12:3456::7]']) {
+      assert.equal(checkAlertUrl(`http://${u}:8080/x`).ok, true, `http ${u}`);
+      assert.equal(checkAlertUrl(`https://${u}/x`).ok, true, `https ${u}`);
+    }
+    assert.ok(checkNtfyServer('http://192.168.1.20:8080').ok, 'your own ntfy server on the LAN');
+    // Just outside the private blocks is the public internet: plain http is not for that.
+    for (const u of ['172.15.0.1', '172.32.0.1', '192.169.0.1', '11.0.0.1', '8.8.8.8']) {
+      assert.equal(checkAlertUrl(`http://${u}/x`).ok, false, `http ${u}`);
+      assert.equal(checkAlertUrl(`https://${u}/x`).ok, true, `https ${u}`);
+    }
+    assert.equal(checkAlertUrl('http://hooks.example.com/x').ok, false);
+  });
+  test('addresses are sorted into the places they point at', () => {
+    const cases: [string, string][] = [
+      ['127.0.0.1', 'loopback'], ['127.255.0.9', 'loopback'], ['::1', 'loopback'], ['::ffff:127.0.0.1', 'loopback'],
+      ['0.0.0.0', 'unspecified'], ['::', 'unspecified'],
+      ['169.254.169.254', 'linklocal'], ['fe80::1', 'linklocal'], ['::ffff:169.254.169.254', 'linklocal'],
+      ['10.1.1.1', 'private'], ['172.20.1.1', 'private'], ['192.168.0.1', 'private'], ['fd00::1', 'private'], ['::ffff:192.168.0.1', 'private'],
+      ['93.184.216.34', 'public'], ['2606:4700::1111', 'public'],
+    ];
+    for (const [ip, want] of cases) assert.equal(classifyIp(ip), want, ip);
   });
   test('the link is the address for alerts, else the request desk address, else none', () => {
     assert.equal(alertLink('https://a.example.com/', 'https://b.example.com/'), 'https://a.example.com/');
@@ -161,8 +202,8 @@ describe('addresses', () => {
 describe('delivery', () => {
   test('a test alert reaches the local server in the ntfy shape, with the token from the environment variable', async () => {
     const srv = await listen([200]);
-    const h = harness({ env: { MY_NTFY_TOKEN: 'tk_secret_value' } });
-    await h.alerts.addChannel(ntfy(srv.base, { tokenEnv: 'MY_NTFY_TOKEN' }));
+    const h = harness({ env: { NTFY_MY_TOKEN: 'tk_secret_value' } });
+    await h.alerts.addChannel(ntfy(srv.base, { tokenEnv: 'NTFY_MY_TOKEN' }));
     const id = h.alerts.view().channels[0].id;
     const r = await h.alerts.test(id);
     assert.equal(r.ok, true);
@@ -312,12 +353,104 @@ describe('which events send an alert', () => {
     const card = JSON.parse(teams!.body).attachments[0].content.body[1].text as string;
     assert.equal(card, 'Agent \\[click\\]\\(https://x\\) \\*bold\\*');
   });
+  test('the token variable must be one for ntfy: its name starts with NTFY_', () => {
+    for (const ok of ['NTFY_TOKEN', 'NTFY_PHONE', 'ntfy_token']) assert.equal(checkEnvName(ok).ok, true, ok);
+    assert.equal(checkEnvName('').ok, true, 'none is fine');
+    for (const bad of ['HF_TOKEN', 'SLACK_TOKEN', 'SERVICE_KEY', 'WORKFLOW_TOKEN', 'MY_NTFY_TOKEN', 'TOKEN', 'PATH', 'ANTHROPIC_API_KEY', 'NTFY']) {
+      const c = checkEnvName(bad);
+      assert.equal(c.ok, false, bad);
+      assert.match(c.ok ? '' : c.error, /NTFY_/, bad);
+    }
+    assert.equal(checkEnvName('NTFY TOKEN').ok, false);
+  });
   test('a token variable that holds another service key is refused, and a message to a port on this computer needs the switch', async () => {
     const h = harness();
-    await assert.rejects(() => h.alerts.addChannel({ kind: 'ntfy', name: 'N', server: 'https://ntfy.example.com', tokenEnv: 'ANTHROPIC_API_KEY' }), /another service/);
+    await assert.rejects(() => h.alerts.addChannel({ kind: 'ntfy', name: 'N', server: 'https://ntfy.example.com', tokenEnv: 'ANTHROPIC_API_KEY' }), /NTFY_/);
+    await assert.rejects(() => h.alerts.addChannel({ kind: 'ntfy', name: 'N', server: 'https://ntfy.example.com', tokenEnv: 'HF_TOKEN' }), /NTFY_/);
     await h.alerts.addChannel({ kind: 'ntfy', name: 'N2', server: 'https://ntfy.example.com', tokenEnv: 'NTFY_TOKEN' });
     const strict = harness({ allowLoopback: false });
-    await assert.rejects(() => strict.alerts.addChannel({ kind: 'webhook', name: 'W', url: 'http://127.0.0.1:5678/webhook/x' }), /https/);
+    await assert.rejects(() => strict.alerts.addChannel({ kind: 'webhook', name: 'W', url: 'http://127.0.0.1:5678/webhook/x' }), /DASHED_ALERTS_LOOPBACK/);
+    await assert.rejects(() => strict.alerts.addChannel({ kind: 'webhook', name: 'W', url: 'https://127.0.0.1:5678/webhook/x' }), /DASHED_ALERTS_LOOPBACK/);
+    await assert.rejects(() => strict.alerts.addChannel({ kind: 'webhook', name: 'W', url: 'https://169.254.169.254/x' }), /not/i);
+    await strict.alerts.addChannel({ kind: 'ntfy', name: 'LAN', server: 'http://192.168.1.20:8080', topic: 'dashed-test-topic-1234' });
+  });
+
+  describe('where a name leads is checked when the alert is sent', () => {
+    const calls: string[] = [];
+    const spyFetch = (async (url: string | URL | Request) => {
+      calls.push(String(url));
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch;
+    const named = (host: string) => ({ kind: 'webhook', name: 'Ops', url: `https://${host}/hook/abc` });
+
+    test('a name that resolves to this computer is refused (every address is looked at), and nothing is sent', async () => {
+      calls.length = 0;
+      const h = harness({ allowLoopback: false, fetchFn: spyFetch, resolveFn: async () => ['93.184.216.34', '127.0.0.1'] });
+      await h.alerts.addChannel(named('hooks.example.com'));
+      const r = await h.alerts.test(h.alerts.view().channels[0].id);
+      assert.equal(r.ok, false);
+      assert.match(r.message, /this computer or a reserved address/);
+      assert.equal(calls.length, 0, 'no request was made');
+      assert.ok(!h.logs.join(' ').includes('hooks.example.com'), 'the address is not in the log');
+    });
+    test('a name that resolves to the metadata address is refused even where this computer is allowed', async () => {
+      calls.length = 0;
+      for (const bad of [['169.254.169.254'], ['0.0.0.0'], ['fe80::1'], ['::ffff:169.254.169.254']]) {
+        const g = harness({ allowLoopback: true, fetchFn: spyFetch, resolveFn: async () => bad });
+        await g.alerts.addChannel(named('hooks.example.com'));
+        assert.equal((await g.alerts.test(g.alerts.view().channels[0].id)).ok, false, bad.join());
+      }
+      assert.equal(calls.length, 0);
+    });
+    test('a name that resolves to your own network, or the internet, is sent to', async () => {
+      calls.length = 0;
+      for (const answer of [['192.168.1.20'], ['10.0.0.9', 'fd00::5'], ['93.184.216.34']]) {
+        const h = harness({ allowLoopback: false, fetchFn: spyFetch, resolveFn: async () => answer });
+        await h.alerts.addChannel(named('ntfy.example.com'));
+        assert.equal((await h.alerts.test(h.alerts.view().channels[0].id)).ok, true, answer.join());
+      }
+      assert.equal(calls.length, 3);
+    });
+    test('a channel saved while this computer was allowed is refused once the switch is off', async () => {
+      const srv = await listen([200]);
+      const a = harness({ allowLoopback: true });
+      await a.alerts.addChannel({ kind: 'webhook', name: 'Local', url: `${srv.base}/hook` });
+      await a.alerts.idle();
+      await a.store.flush();
+      const strict = harness({ allowLoopback: false, dir: a.dir });
+      const r = await strict.alerts.test(strict.alerts.view().channels[0].id);
+      assert.equal(r.ok, false);
+      assert.equal(srv.hits.length, 0, 'nothing reached the local server');
+    });
+    test('a channel saved under older rules keeps its settings, and is refused at send time if its token variable is not an NTFY_ one', async () => {
+      calls.length = 0;
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-alerts-old-'));
+      dirs.push(dir);
+      fs.writeFileSync(path.join(dir, 'alerts.json'), JSON.stringify({ version: 1, config: { enabled: true, channels: [{ id: 'old1', kind: 'ntfy', name: 'Old', enabled: true, server: 'https://ntfy.example.com', topic: 'dashed-test-topic-1234', tokenEnv: 'HF_TOKEN' }] }, held: {} }));
+      const h = harness({ dir, fetchFn: spyFetch, resolveFn: async () => ['93.184.216.34'], env: { HF_TOKEN: 'hf_should_never_be_sent' } });
+      const c = h.alerts.view().channels[0];
+      assert.equal(c.tokenEnv, 'HF_TOKEN', 'not deleted');
+      assert.equal(c.tokenSet, false, 'and not shown as ready');
+      const r = await h.alerts.test(c.id);
+      assert.equal(r.ok, false);
+      assert.match(r.message, /NTFY_/);
+      assert.equal(calls.length, 0, 'the other service key was never sent anywhere');
+      await h.alerts.idle();
+      await h.store.flush();
+    });
+    test('a name that does not resolve fails like any unreachable server', async () => {
+      const h = harness({
+        allowLoopback: false,
+        delays: [1],
+        resolveFn: async () => {
+          throw new Error('ENOTFOUND');
+        },
+      });
+      await h.alerts.addChannel(named('nowhere.example.com'));
+      const r = await h.alerts.test(h.alerts.view().channels[0].id);
+      assert.equal(r.ok, false);
+      assert.match(r.message, /could not be reached/);
+    });
   });
   test('a held item, a review item and the report each have their own switch', async () => {
     const srv = await listen();

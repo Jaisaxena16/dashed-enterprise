@@ -188,6 +188,7 @@ runner = createRunner({
   allowanceUsd: (agentId) => limits.allowance(agentId),
   onHold: (run, check) => limits.onHold(run, check),
   onRelease: (run) => limits.onRelease(run),
+  onDropHeld: (run) => limits.onDrop(run),
 });
 limits = createLimits({ ...base, runner, registry, audit, startHeldSchedule: (id) => schedules.startHeld(id) });
 auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });
@@ -945,6 +946,7 @@ async function shutdown(signal: string): Promise<void> {
     log.error('Runner shutdown failed', err);
   }
   await requestDesk.stop().catch(() => undefined);
+  await limits.stop().catch(() => undefined); // the spending ledger, with the turns that just ended
   await audit.flush().catch(() => undefined);
   await store.flush();
   // launch.url holds the sign-in key; it is written again at the next start.

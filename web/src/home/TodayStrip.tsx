@@ -302,7 +302,7 @@ function LimitTile({ now }: { now: number }) {
     <div className="td-tile td-tile--limits">
       <span className="td-tile__label">
         <Gauge aria-hidden />
-        Claude plan usage
+        <span className="td-tile__name">Claude plan usage</span>
         <span className="td-tile__hint" data-today="usage-age" title="Claude Code's own usage figures, checked every few minutes, plus what runs report.">
           {updatedAgo(newest, now) || 'Not read yet'}
         </span>

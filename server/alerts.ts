@@ -12,6 +12,7 @@
 //  - Delivery has a 10 second limit and two retries with a pause between them. A failure is logged and audited (without the
 //    address) and shown under the channel.
 import { randomBytes, randomUUID } from 'node:crypto';
+import dns from 'node:dns';
 import type { AuditKind } from './audit.ts';
 import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner } from './contracts.ts';
@@ -31,6 +32,8 @@ import {
   checkEnvName,
   checkNtfyServer,
   checkTopic,
+  classifyHost,
+  classifyIp,
   cutDetail,
   maskUrl,
   outgoing,
@@ -72,6 +75,8 @@ export interface AlertsDeps extends BaseDeps {
   retryDelaysMs?: number[];
   env?: NodeJS.ProcessEnv;
   fetchFn?: typeof fetch;
+  /** For tests: every address a name leads to (default: the system resolver). */
+  resolveFn?: (host: string) => Promise<string[]>;
   /** For tests: allow a message to a port on this computer (otherwise DASHED_ALERTS_LOOPBACK=1). */
   allowLoopback?: boolean;
 }
@@ -111,6 +116,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   // A message to a port on this computer (a local service, a test server) is only allowed when switched on: DASHED_ALERTS_LOOPBACK=1.
   const allowLoopback = deps.allowLoopback ?? env.DASHED_ALERTS_LOOPBACK === '1';
   const doFetch = deps.fetchFn ?? fetch;
+  const resolveAll = deps.resolveFn ?? (async (host: string) => (await dns.promises.lookup(host, { all: true, verbatim: true })).map((a) => a.address));
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const delays = deps.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
@@ -163,7 +169,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   }
 
   const linkNow = (): string => alertLink(state.config.address, deps.settings().requestDesk.publicUrl);
-  const tokenSet = (c: AlertChannel): boolean => !!(c.tokenEnv && env[c.tokenEnv]);
+  const tokenSet = (c: AlertChannel): boolean => !!(c.tokenEnv && checkEnvName(c.tokenEnv).ok && env[c.tokenEnv]);
   const viewChannel = (c: AlertChannel): AlertChannelView => {
     const { url, ...rest } = c;
     return { ...rest, hasUrl: !!url, ...(url ? { urlMasked: maskUrl(url) } : {}), ...(c.kind === 'ntfy' ? { tokenSet: tokenSet(c) } : {}) };
@@ -173,9 +179,35 @@ export function createAlerts(deps: AlertsDeps): Alerts {
 
   // ------------------------------------------------------------ delivery
 
+  /** Why a host may not be sent to, or undefined. An address is judged as it is; a name is looked up and every address it leads to is judged. A name that cannot be looked up is left to fail as an unreachable server. */
+  async function placeRefused(host: string): Promise<string | undefined> {
+    const bare = host.replace(/^\[|\]$/g, '');
+    let places: string[];
+    if (classifyHost(bare) !== 'name') places = [bare];
+    else {
+      try {
+        places = await resolveAll(bare);
+      } catch {
+        return undefined;
+      }
+    }
+    for (const p of places) {
+      const c = classifyIp(p);
+      if (c === 'unspecified' || c === 'linklocal' || (c === 'loopback' && !allowLoopback)) return 'the address leads to this computer or a reserved address, which Dashed does not send alerts to';
+    }
+    return undefined;
+  }
+
   async function attempt(ch: AlertChannel, m: Message): Promise<{ ok: true } | { ok: false; reason: string; retry: boolean }> {
     const out = outgoing(ch, m, ch.tokenEnv ? env[ch.tokenEnv] : undefined);
     if (!out) return { ok: false, reason: 'the channel is missing its address', retry: false };
+    // The rules for an address are applied again at send time: a channel saved while this computer was allowed, or under older rules,
+    // is held to today's, and a name is looked up so that every address it leads to is checked, not only the one typed.
+    const still = checkAlertUrl(out.url, 'address', { loopback: allowLoopback });
+    if (!still.ok) return { ok: false, reason: 'the address is not one Dashed sends alerts to now (this computer, 0.0.0.0, link-local and metadata addresses are refused)', retry: false };
+    if (ch.tokenEnv && !checkEnvName(ch.tokenEnv).ok) return { ok: false, reason: 'its token variable is not one made for ntfy (the name must start with NTFY_)', retry: false };
+    const where = await placeRefused(new URL(out.url).hostname);
+    if (where) return { ok: false, reason: where, retry: false };
     try {
       const res = await doFetch(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
       void res.body?.cancel().catch(() => undefined);

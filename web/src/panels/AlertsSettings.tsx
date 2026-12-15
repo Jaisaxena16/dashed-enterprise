@@ -395,7 +395,7 @@ function ChannelDialog({ open, channel, onClose, onSaved }: { open: boolean; cha
               <label className="al-field">
                 <span className="vw-set__label">Server</span>
                 <input className="input" value={server} placeholder={DEFAULT_NTFY_SERVER} aria-invalid={!!show(serverCheck)} onChange={(e) => setServer(e.target.value)} />
-                <span className="vw-set__hint">Leave it as it is to use ntfy.sh, or type your own ntfy server.</span>
+                <span className="vw-set__hint">Leave it as it is to use ntfy.sh, or type your own ntfy server. An address on your own network, such as http://192.168.1.20:8080, works over plain http. A server on this computer is not allowed.</span>
                 {show(serverCheck) ? <span className="vw-field__error" role="alert">{show(serverCheck)}</span> : null}
               </label>
               <label className="al-field">
@@ -417,7 +417,7 @@ function ChannelDialog({ open, channel, onClose, onSaved }: { open: boolean; cha
               <label className="al-field">
                 <span className="vw-set__label">Access token variable (optional)</span>
                 <input className="input" value={tokenEnv} placeholder="NTFY_TOKEN" aria-invalid={!!show(envCheck)} onChange={(e) => setTokenEnv(e.target.value)} spellCheck={false} autoComplete="off" />
-                <span className="vw-set__hint">Only for a private ntfy server. Type the NAME of an environment variable that holds your token. Dashed reads it when it sends and never stores the token.</span>
+                <span className="vw-set__hint">Only for a private ntfy server. Type the NAME of an environment variable that holds your token, such as NTFY_TOKEN. The name must start with NTFY_, so a key for another service can never be sent to this server by mistake. Dashed reads it when it sends and never stores the token.</span>
                 {show(envCheck) ? <span className="vw-field__error" role="alert">{show(envCheck)}</span> : null}
               </label>
             </>

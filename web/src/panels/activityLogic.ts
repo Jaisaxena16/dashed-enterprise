@@ -31,6 +31,7 @@ export const ACTIVITY_KINDS: readonly KindOption[] = [
   { value: 'result.accepted', label: 'Result accepted' },
   { value: 'result.sent-back', label: 'Result sent back' },
   { value: 'limit.held', label: 'Run held by a limit' },
+  { value: 'limit.dropped', label: 'Held run dropped' },
   { value: 'limit.overridden', label: 'Started anyway over a limit' },
   { value: 'alerts.changed', label: 'Alert settings changed' },
   { value: 'alert.failed', label: 'Alert could not be sent' },

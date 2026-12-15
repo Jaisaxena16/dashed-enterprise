@@ -107,3 +107,109 @@ describe('limits uses the ledger, not the run list', () => {
     assert.equal(kicks.n, 1, 'nothing held, nothing to look at');
   });
 });
+
+describe('the ledger is not lost', () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  test('shutdown writes it at once, without waiting for the save timer', async () => {
+    const kicks = { n: 0 };
+    const a = service({ runs: () => [run('r1', 4)], now: () => new Date('2026-12-15T05:00:00.000Z'), kicks });
+    assert.equal(a.limits.spend().today, 4);
+    await a.limits.stop(); // well before the 2 second save
+    await a.store.flush();
+    const b = service({ runs: () => [], now: () => new Date('2026-12-15T06:00:00.000Z'), kicks, dir: a.dir });
+    assert.equal(b.limits.spend().today, 4, 'the spend survived a stop inside the save delay');
+  });
+  test('a save that fails is tried again, and the ledger on disk catches up', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-ledger-retry-'));
+    dirs.push(dir);
+    const store = new JsonStore(dir);
+    const realWrite = store.write.bind(store);
+    let failuresLeft = 2;
+    const writes: string[] = [];
+    (store as unknown as { write: (n: string, v: unknown) => Promise<void> }).write = async (n, v) => {
+      if (n === 'spend-ledger') {
+        writes.push(failuresLeft > 0 ? 'fail' : 'ok');
+        if (failuresLeft-- > 0) throw new Error('disk is busy');
+      }
+      return realWrite(n, v);
+    };
+    const warnings: string[] = [];
+    const limits = createLimits({
+      store,
+      bus: new Bus(),
+      log: { info() {}, warn: (m: string) => void warnings.push(m), error() {} },
+      settings: () => ({ ...DEFAULT_SETTINGS }),
+      runner: { list: () => [run('r1', 2)], claudeStatus: () => ({}) as never, raiseNeed: () => ({}) as never, needs: () => [], decide: async () => ({}) as never, onNeedDecided: () => {}, startAnyway: () => false, get: () => undefined },
+      registry: { get: () => undefined },
+      audit: { record() {} },
+      startHeldSchedule: async () => false,
+      now: () => new Date('2026-12-15T05:00:00.000Z'),
+      tz: MEL,
+      saveMs: 10,
+      retryMs: [20, 20],
+    } as never);
+    limits.spend();
+    await wait(400);
+    assert.deepEqual(writes, ['fail', 'fail', 'ok'], 'two failures, then it was saved');
+    assert.ok(warnings.length >= 2);
+    await store.flush();
+    const back = JSON.parse(fs.readFileSync(path.join(dir, 'spend-ledger.json'), 'utf8')) as { days: Record<string, { total: number }> };
+    assert.equal(Object.values(back.days)[0]?.total, 2);
+    await limits.stop();
+  });
+  test('a ledger file that cannot be read is rebuilt from the runs and the damaged copy is kept', async () => {
+    for (const [label, text] of [['broken', '{"days": {"2026-12-1'], ['wrong kind', '{"hello": 1}']] as const) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-ledger-bad-'));
+      dirs.push(dir);
+      fs.writeFileSync(path.join(dir, 'spend-ledger.json'), text);
+      const kicks = { n: 0 };
+      const s = service({ runs: () => [run('r1', 3), run('r2', 1.5)], now: () => new Date('2026-12-15T05:00:00.000Z'), kicks, dir });
+      assert.equal(Math.round(s.limits.spend().today * 100) / 100, 4.5, `${label}: spend is read from the runs again`);
+      const kept = fs.readdirSync(dir).filter((f) => f.startsWith('spend-ledger.json.corrupt-'));
+      assert.equal(kept.length, 1, `${label}: the damaged copy was kept`);
+      assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8'), text, `${label}: unchanged`);
+      await s.limits.stop();
+    }
+  });
+});
+
+describe('a held run whose agent is gone', () => {
+  test('its Needs you item is settled with a note and the audit trail says it was dropped', () => {
+    const decided: { id: string; decision: string; note?: string }[] = [];
+    const audits: { kind: string; summary: string; ids?: Record<string, unknown> }[] = [];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-ledger-drop-'));
+    dirs.push(dir);
+    const bus = new Bus();
+    const limits = createLimits({
+      store: new JsonStore(dir),
+      bus,
+      log: { info() {}, warn() {}, error() {} },
+      settings: () => ({ ...DEFAULT_SETTINGS }),
+      runner: {
+        list: () => [],
+        claudeStatus: () => ({}) as never,
+        raiseNeed: () => ({}) as never,
+        needs: () => [{ id: 'need-1', kind: 'held', status: 'pending', hold: { runId: 'run-9' } }] as never,
+        decide: async (id: string, decision: string, note?: string) => {
+          decided.push({ id, decision, ...(note ? { note } : {}) });
+          return {} as never;
+        },
+        onNeedDecided: () => {},
+        startAnyway: () => false,
+        get: () => undefined,
+      },
+      registry: { get: () => undefined },
+      audit: { record: (kind: string, _a: string, summary: string, ids?: Record<string, unknown>) => void audits.push({ kind, summary, ids }) },
+      startHeldSchedule: async () => false,
+      tz: MEL,
+    } as never);
+    limits.onDrop({ id: 'run-9', agentId: 'gone', title: 'Tidy the pipeline' });
+    // The run's own event follows: it must not settle the item a second time.
+    bus.emit({ t: 'run', run: { id: 'run-9', agentId: 'gone', status: 'interrupted' } } as never);
+    assert.deepEqual(decided, [{ id: 'need-1', decision: 'dismiss', note: 'The agent was deleted while Dashed was closed, so this run was dropped.' }]);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].kind, 'limit.dropped');
+    assert.match(audits[0].summary, /Tidy the pipeline/);
+    assert.deepEqual(audits[0].ids, { run: 'run-9', agent: 'gone' });
+  });
+});

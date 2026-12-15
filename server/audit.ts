@@ -29,6 +29,7 @@ export const AUDIT_KINDS = [
   'result.accepted',
   'result.sent-back',
   'limit.held',
+  'limit.dropped',
   'limit.overridden',
   'alerts.changed',
   'alert.failed',

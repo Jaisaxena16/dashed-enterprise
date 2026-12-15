@@ -6,11 +6,13 @@
 // Work Dashed starts on its own (Autopilot, chains, the Chief of Staff and the request desk, and every schedule) is HELD: it
 // stays queued, a "Held" item appears in Needs you, and it starts by itself the moment the limit allows (the day or month
 // rolls over, quiet hours end, the plan window resets, or the limit is raised). "Start anyway" on the item starts it at once.
+import fs from 'node:fs';
+import path from 'node:path';
 import { currentActor } from './audit.ts';
 import type { AuditKind } from './audit.ts';
 import type { BaseDeps, Registry, Runner, StartRunInput } from './contracts.ts';
 import { HttpError } from './http.ts';
-import { addCost, evaluateStart, heldAdvice, heldTitle, ledgerFromRuns, ledgerSummary, readLedger, startKind, type SpendLedger, type SpendSummary, type StartCheck } from '../shared/limits.ts';
+import { addCost, evaluateStart, heldAdvice, heldTitle, ledgerFromRuns, ledgerReadable, ledgerSummary, readLedger, startKind, type SpendLedger, type SpendSummary, type StartCheck } from '../shared/limits.ts';
 import { systemZone } from '../shared/cadence.ts';
 import type { NeedItem, RunOrigin } from '../shared/types.ts';
 
@@ -22,6 +24,9 @@ export interface LimitsDeps extends BaseDeps {
   startHeldSchedule: (scheduleId: string) => Promise<boolean>;
   now?: () => Date;
   tz?: string;
+  /** For tests: how long after a change the ledger is saved, and the pauses before a failed save is tried again. */
+  saveMs?: number;
+  retryMs?: number[];
 }
 
 export interface Limits {
@@ -42,8 +47,12 @@ export interface Limits {
   /** A schedule's due run is held, or let go. */
   holdSchedule(s: { id: string; name: string; agentId: string }, check: Extract<StartCheck, { ok: false }>): void;
   releaseSchedule(scheduleId: string): void;
+  /** A held run was dropped at start because its agent no longer exists: its Needs you item is settled and the audit trail says so. */
+  onDrop(run: { id: string; agentId: string; title: string }): void;
   /** Once a minute: held work is looked at again (a day or a quiet period may have ended). */
   tick(): void;
+  /** Writes the spending ledger now (shutdown). */
+  stop(): Promise<void>;
 }
 
 export function createLimits(deps: LimitsDeps): Limits {
@@ -54,15 +63,55 @@ export function createLimits(deps: LimitsDeps): Limits {
   // What was spent is kept in its own file, by day: the list of runs is pruned, and a long session that spends today belongs to today.
   const LEDGER = 'spend-ledger';
   const savedLedger = deps.store.read<unknown>(LEDGER, null);
-  const ledger: SpendLedger = savedLedger ? readLedger(savedLedger) : ledgerFromRuns(runner.list(), tz);
+  // A file that parses but is not a ledger is as unusable as one that does not parse (the store has already moved that one aside): the
+  // ledger is rebuilt from the runs, and the odd file is kept next to it under a new name, as the store keeps one it cannot read.
+  const usable = savedLedger !== null && ledgerReadable(savedLedger);
+  if (savedLedger !== null && !usable) keepUnusable();
+  const ledger: SpendLedger = usable ? readLedger(savedLedger) : ledgerFromRuns(runner.list(), tz);
+  function keepUnusable(): void {
+    try {
+      const file = path.join(deps.store.dir, `${LEDGER}.json`);
+      if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+      log.warn('The spending ledger was not readable, so it was rebuilt from the runs. The old file was kept.');
+    } catch (err) {
+      log.warn('Could not keep the unreadable spending ledger', err instanceof Error ? err.message : String(err));
+    }
+  }
+  // A save is a moment after the change. One that fails is tried again (the whole ledger is written each time, so a retry never
+  // rests on a lost change), a little later each time, until it works; shutdown writes it at once.
+  const RETRY_MS = deps.retryMs ?? [5_000, 15_000, 60_000];
+  const SAVE_MS = deps.saveMs ?? 2000;
   let saveTimer: NodeJS.Timeout | undefined;
-  const saveLedger = (): void => {
+  let failures = 0;
+  let dirty = false;
+  let writing: Promise<void> = Promise.resolve();
+  const writeNow = (): Promise<void> => {
+    dirty = false;
+    writing = writing.then(() =>
+      deps.store.write(LEDGER, ledger).then(
+        () => void (failures = 0),
+        (err) => {
+          dirty = true;
+          failures++;
+          log.warn('Could not save the spending ledger', err instanceof Error ? err.message : String(err));
+        },
+      ),
+    );
+    return writing;
+  };
+  const arm = (ms: number): void => {
     if (saveTimer) return;
     saveTimer = setTimeout(() => {
       saveTimer = undefined;
-      deps.store.write(LEDGER, ledger).catch((err) => log.warn('Could not save the spending ledger', err instanceof Error ? err.message : String(err)));
-    }, 2000);
+      void writeNow().then(() => {
+        if (dirty) arm(RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)] ?? 60_000);
+      });
+    }, ms);
     saveTimer.unref?.();
+  };
+  const saveLedger = (): void => {
+    dirty = true;
+    arm(failures ? (RETRY_MS[Math.min(failures - 1, RETRY_MS.length - 1)] ?? 60_000) : SAVE_MS);
   };
   const book = (r: { id: string; agentId: string; costUsd?: number }): void => {
     if (addCost(ledger, r.id, r.agentId, r.costUsd, clock(), tz)) saveLedger();
@@ -107,6 +156,7 @@ export function createLimits(deps: LimitsDeps): Limits {
     });
   }
 
+  const dropping = new Set<string>();
   const self: Limits = {
     check,
     gate: (input) => check(input.origin, input.agentId),
@@ -137,6 +187,13 @@ export function createLimits(deps: LimitsDeps): Limits {
       audit.record('limit.held', 'system', `A run by ${name} was held: ${c.reason}.`, { run: run.id, agent: run.agentId }, { kind: c.kind });
     },
 
+    onDrop(run) {
+      dropping.add(run.id);
+      const name = registry.get(run.agentId)?.name ?? run.agentId;
+      for (const n of pendingHeld((x) => x.hold?.runId === run.id)) quietly(runner.decide(n.id, 'dismiss', 'The agent was deleted while Dashed was closed, so this run was dropped.'));
+      audit.record('limit.dropped', 'system', `A held run "${run.title}" was dropped because its agent (${name}) no longer exists.`, { run: run.id, agent: run.agentId });
+    },
+
     onRelease(run) {
       for (const n of pendingHeld((x) => x.hold?.runId === run.id)) quietly(runner.decide(n.id, 'dismiss', 'It started when the limit allowed.'));
     },
@@ -151,6 +208,14 @@ export function createLimits(deps: LimitsDeps): Limits {
       for (const n of pendingHeld((x) => x.hold?.scheduleId === scheduleId)) quietly(runner.decide(n.id, 'dismiss', 'It ran when the limit allowed.'));
     },
 
+    async stop() {
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = undefined;
+      for (const r of runner.list()) book(r); // the last turns that ended while Dashed was closing
+      await writeNow();
+      await writing;
+    },
+
     tick() {
       // The runner looks at its queue only when something changes; a day, a month or a quiet period ending is such a change.
       // Held runs count too: a held run whose item was set aside with "Keep waiting" must still start by itself.
@@ -161,7 +226,7 @@ export function createLimits(deps: LimitsDeps): Limits {
   // A held run that was stopped (or ended some other way) no longer needs its item.
   deps.bus.on((e) => {
     if (e.t === 'run') book(e.run);
-    if (e.t !== 'run' || e.run.status === 'queued') return;
+    if (e.t !== 'run' || e.run.status === 'queued' || dropping.has(e.run.id)) return;
     for (const n of pendingHeld((x) => x.hold?.runId === e.run.id)) quietly(runner.decide(n.id, 'dismiss', 'The run is no longer waiting.'));
   });
 

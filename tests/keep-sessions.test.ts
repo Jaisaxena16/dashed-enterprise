@@ -1295,3 +1295,19 @@ test('limits: a keep-working session you started is held when it would carry on 
   await waitFor(() => h.calls.length > 1, 'the session to carry on');
   await h.runner.stop(run.id);
 });
+
+test('limits: Start anyway covers the one turn it was given for, and the session carrying on by itself is checked again', async () => {
+  const folder = project();
+  const h = harness({
+    script: () => ({ tools: 1 }),
+    gate: { startGate: () => ({ ok: false, kind: 'daily', reason: 'the daily limit of $5 is reached', wait: 'wait until tomorrow', ask: 'This goes over your daily limit of $5.' }) },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Work through the list', origin: 'manual', folder, overrideLimit: true });
+  const held = await waitFor(() => {
+    const r = h.runner.get(run.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the next automatic turn to be held');
+  assert.equal(h.calls.length, 1, 'only the turn that was started anyway ran');
+  assert.match(held.currentStep ?? '', /daily limit/);
+  await h.runner.stop(run.id);
+});

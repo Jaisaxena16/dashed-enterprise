@@ -9,6 +9,14 @@
 - Review items follow every task change. Result text shows Markdown. Skipped runs are counted, clocks that were ahead are put right, the slot is saved before a run starts, and one Dashed per data folder runs the schedules. The briefing keeps its same-day catch-up (settings default).
 - Home: Coming up has padding and one line per schedule; the plan card shows runs today by agent when no limits apply.
 
+### F3 and F4 re-review round
+
+- Held runs share the allowance: each run let go reserves its cap against what is left, one at a time, and the reservation is settled when its turn ends. Ten runs held over midnight with $1 left never reserve more than $1 between them.
+- A limit counts as reached when what is left rounds to nothing at the cent, so "allowed to start" never means an allowance of $0.00. Such a run is held, not run uncapped. Start anyway covers one turn and is capped at the agent budget, a smaller schedule budget, or the smallest money limit set aside; the session carrying on by itself is checked again.
+- The spending ledger is written at shutdown, a failed save is tried again, and an unreadable ledger file is rebuilt from the runs with the damaged copy kept. Held runs are saved one save after another, and a held run whose agent was deleted while Dashed was closed is dropped with a note in Needs you and a line in the activity log.
+- Alerts: addresses on this computer are refused over https as well as http, 0.0.0.0 and link-local or metadata addresses always, and a name is resolved at send time with every address checked. Addresses on your own network work over http or https. The token variable name must start with NTFY_.
+- The plan card header no longer breaks in the middle of a phrase on a phone.
+
 ### F3 and F4 review round
 
 - Start anyway and Run now on a schedule really start the run (they are no longer held again). Send back from Needs you, the command bar (once the agent is known), the morning briefing, request-desk triage and keep-working continuations all go through the limits.

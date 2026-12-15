@@ -90,13 +90,85 @@ export const DEFAULT_ALERTS: AlertsConfig = {
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** localhost and 127.x only: plain http is never used to reach anywhere else. */
-export function isLoopbackHost(host: string): boolean {
-  const h = host.replace(/^\[|\]$/g, '').toLowerCase();
-  return h === 'localhost' || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
+/** Where an address leads. "private" is your own network (10/8, 172.16/12, 192.168/16, fc00::/7). */
+export type PlaceClass = 'loopback' | 'unspecified' | 'linklocal' | 'private' | 'public';
+
+const v4 = (ip: string): number[] | undefined => {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return undefined;
+  const o = m.slice(1).map(Number);
+  return o.every((n) => n <= 255) ? o : undefined;
+};
+const classifyV4 = (o: number[]): PlaceClass => {
+  if (o[0] === 127) return 'loopback';
+  if (o[0] === 0) return 'unspecified';
+  if (o[0] === 169 && o[1] === 254) return 'linklocal';
+  if (o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168)) return 'private';
+  return 'public';
+};
+/** The eight 16-bit groups of an IPv6 address, or undefined when it is not one. */
+function v6groups(ip: string): number[] | undefined {
+  let text = ip.toLowerCase();
+  const zone = text.indexOf('%');
+  if (zone >= 0) text = text.slice(0, zone);
+  if (!text.includes(':')) return undefined;
+  const tail = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(text);
+  if (tail) {
+    const o = v4(tail[1]);
+    if (!o) return undefined;
+    text = `${text.slice(0, text.length - tail[1].length)}${((o[0] << 8) | o[1]).toString(16)}:${((o[2] << 8) | o[3]).toString(16)}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return undefined;
+  const part = (t: string): number[] | undefined => {
+    if (t === '') return [];
+    const g = t.split(':');
+    return g.every((x) => /^[0-9a-f]{1,4}$/.test(x)) ? g.map((x) => parseInt(x, 16)) : undefined;
+  };
+  const head = part(halves[0]);
+  const rest = halves.length === 2 ? part(halves[1]) : [];
+  if (!head || !rest) return undefined;
+  if (halves.length === 1) return head.length === 8 ? head : undefined;
+  const gap = 8 - head.length - rest.length;
+  return gap >= 1 ? [...head, ...new Array<number>(gap).fill(0), ...rest] : undefined;
 }
 
-/** An address a message may be sent to: https, or http only to this computer (and only where `loopback` is not switched off: the app never sends to a port on this computer by itself). No sign-in details inside it. */
+/** Sorts an IP address (v4 or v6; a mapped or embedded v4 address by the v4 inside it) into the place it points at. Anything that is not an address is "public": it is only a name. */
+export function classifyIp(ip: string): PlaceClass {
+  const text = ip.trim().replace(/^\[|\]$/g, '');
+  const o = v4(text);
+  if (o) return classifyV4(o);
+  const g = v6groups(text);
+  if (!g) return 'public';
+  const zeros = (n: number) => g.slice(0, n).every((x) => x === 0);
+  if (zeros(7) && g[7] === 0) return 'unspecified';
+  if (zeros(7) && g[7] === 1) return 'loopback';
+  // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::a.b.c.d): the address inside decides.
+  if ((zeros(5) && (g[5] === 0xffff || g[5] === 0)) || (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0))) return classifyV4([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]);
+  if ((g[0] & 0xffc0) === 0xfe80) return 'linklocal';
+  if ((g[0] & 0xfe00) === 0xfc00) return 'private';
+  return 'public';
+}
+
+/** Where a host in an address leads, from the text alone: a name is "name" until it is looked up (done when the alert is sent). */
+export function classifyHost(host: string): PlaceClass | 'name' {
+  const h = host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+  if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';
+  if (h === 'metadata.google.internal' || h === 'metadata') return 'linklocal';
+  if (h.includes(':') || v4(h)) return classifyIp(h);
+  return 'name';
+}
+
+/** The words for an address that leads somewhere Dashed does not send alerts. */
+export const LOOPBACK_REFUSAL = 'That address points at this computer. Dashed does not send alerts to a port on this computer unless the DASHED_ALERTS_LOOPBACK=1 switch is on.';
+export const RESERVED_REFUSAL = 'That address is not one Dashed will send alerts to: 0.0.0.0, link-local and cloud metadata addresses are always refused.';
+
+/**
+ * An address a message may be sent to. https goes to any host, and plain http only to an address on your own network (you typed it,
+ * so it is your own ntfy server). An address on this computer (127.x, ::1, localhost) is refused for http and https alike unless
+ * `loopback` is true (DASHED_ALERTS_LOOPBACK=1), and 0.0.0.0 and the link-local and cloud metadata addresses always are. No sign-in
+ * details inside it. A name is looked at again when the alert is sent, since it may lead somewhere else by then.
+ */
 export function checkAlertUrl(value: unknown, what = 'address', opts: { loopback?: boolean } = {}): Checked<string> {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return fail(`Paste the ${what} first.`);
@@ -107,7 +179,11 @@ export function checkAlertUrl(value: unknown, what = 'address', opts: { loopback
   } catch {
     return fail(`That does not look like a web address. It should start with https://.`);
   }
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && opts.loopback !== false && isLoopbackHost(u.hostname))) return fail('The address must start with https://.');
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return fail('The address must start with https://.');
+  const place = classifyHost(u.hostname);
+  if (place === 'unspecified' || place === 'linklocal') return fail(RESERVED_REFUSAL);
+  if (place === 'loopback' && opts.loopback !== true) return fail(LOOPBACK_REFUSAL);
+  if (u.protocol === 'http:' && place !== 'loopback' && place !== 'private') return fail('The address must start with https://. Plain http works only for an address on your own network, such as http://192.168.1.20.');
   if (u.username || u.password) return fail('Leave a name and password out of the address.');
   return { ok: true, value: u.toString() };
 }
@@ -128,15 +204,11 @@ export function checkTopic(value: unknown): Checked<string> {
   return { ok: true, value: text };
 }
 
-const SECRET_NAME = /ANTHROPIC|OPENAI|CLAUDE|AWS|AZURE|GITHUB|^GH_|STRIPE|GOOGLE|SECRET|PASSWORD|API_?KEY|DASHED/i;
-
-/** The name of an environment variable (never the token itself). Empty for none. */
+/** The name of an environment variable (never the token itself). Empty for none. The token is sent to the server typed above, so only a variable made for ntfy may be named: its name starts with NTFY_. */
 export function checkEnvName(value: unknown): Checked<string> {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) return { ok: true, value: '' };
-  if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(text)) return fail('Give the name of an environment variable, such as NTFY_TOKEN. Do not type the token itself.');
-  // The token is sent to the server typed above, so a variable that holds another service's key must not be named by mistake.
-  if (!/^NTFY_/i.test(text) && SECRET_NAME.test(text)) return fail('That variable looks like it holds a key for another service, and it would be sent to this server. Use a variable only for ntfy, such as NTFY_TOKEN.');
+  if (!/^NTFY_[A-Za-z0-9_]{1,59}$/i.test(text)) return fail("The token variable is the name of an environment variable made for ntfy, so its name starts with NTFY_, such as NTFY_TOKEN. Dashed sends it to the ntfy server only, so it never picks up another service's key by mistake. Type the name, not the token.");
   return { ok: true, value: text };
 }
 
@@ -205,7 +277,10 @@ export function checkAlertSettings(input: unknown, prev: AlertsConfig): Checked<
   return { ok: true, value: out };
 }
 
-/** What is on disk, made safe. A channel that does not read properly is dropped, not repaired. */
+/**
+ * What is on disk, made safe. A channel that does not read properly is dropped, not repaired. An address on this computer, or a token
+ * variable not named NTFY_..., is kept and refused when an alert is sent, so that a rule changing never silently deletes a channel.
+ */
 export function readAlerts(saved: unknown): AlertsConfig {
   const o = plain(saved) ? saved : {};
   const out: AlertsConfig = { ...DEFAULT_ALERTS, events: { ...DEFAULT_ALERTS.events }, channels: [] };
@@ -221,15 +296,15 @@ export function readAlerts(saved: unknown): AlertsConfig {
     if (!plain(c) || typeof c.id !== 'string' || !((c.kind as string) in CHANNEL_KINDS) || typeof c.name !== 'string') continue;
     const ch: AlertChannel = { id: c.id, kind: c.kind as ChannelKind, name: c.name.slice(0, 60), enabled: c.enabled !== false };
     if (ch.kind === 'ntfy') {
-      const s = checkNtfyServer(c.server);
+      const s = checkNtfyServer(c.server, { loopback: true });
       const t = checkTopic(c.topic);
       if (!s.ok || !t.ok) continue;
       ch.server = s.value;
       ch.topic = t.value;
-      const env = checkEnvName(c.tokenEnv);
-      if (env.ok && env.value) ch.tokenEnv = env.value;
+      const env = typeof c.tokenEnv === 'string' ? c.tokenEnv.trim() : '';
+      if (/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(env)) ch.tokenEnv = env;
     } else {
-      const u = checkAlertUrl(c.url);
+      const u = checkAlertUrl(c.url, 'address', { loopback: true });
       if (!u.ok) continue;
       ch.url = u.value;
     }

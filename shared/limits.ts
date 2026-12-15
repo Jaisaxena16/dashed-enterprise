@@ -285,6 +285,11 @@ export function dayKey(at: Date, tz: string = systemZone()): string {
   return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
 }
 
+/** Whether what was read from disk has the shape of a ledger at all (a file of the wrong kind is rebuilt from the runs, not read as an empty one). */
+export function ledgerReadable(saved: unknown): boolean {
+  return plain(saved) && plain(saved.days) && plain(saved.seen);
+}
+
 /** What is on disk, made safe. */
 export function readLedger(saved: unknown): SpendLedger {
   const out = emptyLedger();
@@ -416,6 +421,9 @@ export interface StartInput {
   plan?: PlanReading;
 }
 
+/** A limit is reached when what is left rounds to nothing at the cent, the same rounding the runner uses for what one run may spend, so "allowed to start" never means "an allowance of $0.00". */
+const spentUp = (limit: number, spent: number): boolean => Math.round((limit - spent) * 100) <= 0;
+
 /** The first rule that stops a start, or ok. Quiet hours hold only starts Dashed makes on its own. */
 export function evaluateStart(i: StartInput): StartCheck {
   const tz = i.tz ?? systemZone();
@@ -427,15 +435,15 @@ export function evaluateStart(i: StartInput): StartCheck {
       return { ok: false, kind: 'quiet', reason: `it is quiet hours until ${end}`, wait: `wait until quiet hours end at ${end}`, ask: `It is quiet hours until ${end}.`, until: q.until.toISOString() };
     }
   }
-  if (limits.dailyUsd !== undefined && i.spend.today >= limits.dailyUsd) {
+  if (limits.dailyUsd !== undefined && spentUp(limits.dailyUsd, i.spend.today)) {
     const n = usd(limits.dailyUsd);
     return { ok: false, kind: 'daily', reason: `the daily limit of ${n} is reached`, wait: 'wait until tomorrow', ask: `This goes over your daily limit of ${n}.`, until: nextDayStart(i.at, tz).toISOString() };
   }
-  if (limits.monthlyUsd !== undefined && i.spend.month >= limits.monthlyUsd) {
+  if (limits.monthlyUsd !== undefined && spentUp(limits.monthlyUsd, i.spend.month)) {
     const n = usd(limits.monthlyUsd);
     return { ok: false, kind: 'monthly', reason: `the monthly limit of ${n} is reached`, wait: 'wait until next month', ask: `This goes over your monthly limit of ${n}.`, until: nextMonthStart(i.at, tz).toISOString() };
   }
-  if (i.agentId && i.agentDailyUsd !== undefined && (i.spend.byAgentToday[i.agentId] ?? 0) >= i.agentDailyUsd) {
+  if (i.agentId && i.agentDailyUsd !== undefined && spentUp(i.agentDailyUsd, i.spend.byAgentToday[i.agentId] ?? 0)) {
     const n = usd(i.agentDailyUsd);
     const who = i.agentName || 'This agent';
     return { ok: false, kind: 'agent', reason: `${who}'s daily limit of ${n} is reached`, wait: 'wait until tomorrow', ask: `This goes over ${who}'s daily limit of ${n}.`, until: nextDayStart(i.at, tz).toISOString() };

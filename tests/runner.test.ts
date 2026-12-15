@@ -89,7 +89,7 @@ interface Harness {
 
 const runners: Runner[] = [];
 
-function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> } = {}): Harness {
+function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld'>> } = {}): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const grants: Grant[] = [];
@@ -1121,4 +1121,162 @@ test('budget: what is left of the daily and monthly allowance caps one run too, 
   assert.equal(await budgetSeen(0.3, 1.5, { allowanceUsd: () => 0.4 }), 0.3);
   assert.equal(await budgetSeen(2, 1.5, { allowanceUsd: () => undefined }), 1.5);
   assert.equal(await budgetSeen(2, 1.5, { allowanceUsd: () => 0.4, override: true }), 1.5);
+});
+
+// ---------------------------------------------------------------- held runs share the allowance; an empty allowance holds
+
+const ok = { ok: true as const };
+
+test('limits: ten runs held over midnight, with $1 left, never reserve more than $1 between them', async () => {
+  let allow = false;
+  let inFlight = 0;
+  let peak = 0;
+  const caps: number[] = [];
+  const h = harness({
+    agents: [agentDef({ level: 'read' })],
+    settings: { concurrency: 6 },
+    query: ((p: Parameters<typeof fakeQuery>[0]) => {
+      const cap = (p.options as { maxBudgetUsd?: number }).maxBudgetUsd ?? Number.POSITIVE_INFINITY;
+      caps.push(cap);
+      return (async function* () {
+        inFlight += cap;
+        peak = Math.max(peak, inFlight);
+        try {
+          await new Promise((r) => setTimeout(r, 25)); // long enough for a second run to start alongside, if it were let go
+          yield* fakeQuery(p);
+        } finally {
+          inFlight -= cap;
+        }
+      })();
+    }) as QueryFn,
+    gate: { startGate: () => (allow ? ok : refused), allowanceUsd: () => 1 },
+  });
+  const ids: string[] = [];
+  for (let i = 0; i < 10; i++) ids.push((await h.runner.start({ agentId: 'fixer', prompt: `midnight ${i}`, origin: 'autopilot', folder: project() })).id);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(ids.every((id) => h.runner.get(id)?.status === 'queued'), 'all held');
+  allow = true; // the day rolls over: $1 of allowance, ten runs waiting
+  // The queue is looked at again every time anything happens (a launch, a turn ending, the minute tick), long before a released run's cost is in the ledger.
+  const looking = setInterval(() => h.runner.kick?.(), 3);
+  try {
+    await waitFor(() => ids.every((id) => h.runner.get(id)?.endedAt), 'every held run to finish', 20000);
+  } finally {
+    clearInterval(looking);
+  }
+  assert.equal(caps.length, 10, 'every run did start in the end');
+  assert.ok(peak <= 1 + 1e-9, `the caps of runs going at once added up to $${peak}`);
+  assert.ok(caps.every((c) => c <= 1 + 1e-9), 'and no run was given more than what was left');
+});
+
+test('limits: a run held for a reserved allowance waits, and is let go when the reservation is settled', async () => {
+  let allow = false;
+  const h = harness({
+    agents: [agentDef({ level: 'read' })],
+    settings: { concurrency: 4 },
+    gate: { startGate: () => (allow ? ok : refused), allowanceUsd: () => 0.5 },
+  });
+  const a = await h.runner.start({ agentId: 'fixer', prompt: 'first [fake:hang]', origin: 'autopilot', folder: project() });
+  const b = await h.runner.start({ agentId: 'fixer', prompt: 'second', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 40));
+  allow = true;
+  h.runner.kick?.();
+  await waitFor(() => ['starting', 'working', 'waiting'].includes(h.runner.get(a.id)?.status ?? ''), 'the first run to start');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(h.runner.get(b.id)?.status, 'queued', 'the first run holds the whole $0.50, so the second waits');
+  await h.runner.stop(a.id);
+  await waitFor(() => h.runner.get(b.id)?.endedAt, 'the second run to go once the first one settled');
+});
+
+test('limits: an allowance that rounds to nothing holds a run Dashed starts on its own, never lets it go uncapped', async () => {
+  const held: string[] = [];
+  const seen: (number | undefined)[] = [];
+  const h = harness({
+    agents: [agentDef({ level: 'read', maxBudgetUsd: 0.5 })],
+    settings: { limits: { ...DEFAULT_SETTINGS.limits, dailyUsd: 7 } },
+    query: ((p: Parameters<typeof fakeQuery>[0]) => {
+      seen.push((p.options as { maxBudgetUsd?: number }).maxBudgetUsd);
+      return fakeQuery(p);
+    }) as QueryFn,
+    gate: { startGate: () => ok, allowanceUsd: () => 0, onHold: (r) => void held.push(r.id) },
+  });
+  const run = await h.runner.start({ agentId: 'fixer', prompt: 'Nothing left', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(h.runner.get(run.id)?.status, 'queued', 'held, not run');
+  assert.match(h.runner.get(run.id)?.currentStep ?? '', /^Held: /);
+  assert.deepEqual(held, [run.id]);
+  assert.equal(seen.length, 0, 'no model call was made');
+  // Start anyway is for this run only, and it is still capped: the agent own budget.
+  assert.equal(h.runner.startAnyway?.(run.id), true);
+  await waitFor(() => h.runner.get(run.id)?.endedAt, 'the run to finish');
+  assert.deepEqual(seen, [0.5]);
+});
+
+test('limits: Start anyway on a run whose agent has no budget is capped at the daily limit that was set aside, not unlimited', async () => {
+  const seen: (number | undefined)[] = [];
+  const h = harness({
+    agents: [agentDef({ level: 'read' })],
+    settings: { limits: { ...DEFAULT_SETTINGS.limits, dailyUsd: 7 } },
+    query: ((p: Parameters<typeof fakeQuery>[0]) => {
+      seen.push((p.options as { maxBudgetUsd?: number }).maxBudgetUsd);
+      return fakeQuery(p);
+    }) as QueryFn,
+    gate: { startGate: () => refused, allowanceUsd: () => 0 },
+  });
+  const run = await h.runner.start({ agentId: 'fixer', prompt: 'Go on', origin: 'autopilot', folder: project() });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(h.runner.startAnyway?.(run.id), true);
+  await waitFor(() => h.runner.get(run.id)?.endedAt, 'the run to finish');
+  assert.deepEqual(seen, [7]);
+  // A schedule budget smaller than that still wins.
+  seen.length = 0;
+  const small = await h.runner.start({ agentId: 'fixer', prompt: 'Small', origin: 'autopilot', folder: project(), maxBudgetUsd: 1.25 });
+  await new Promise((r) => setTimeout(r, 40));
+  h.runner.startAnyway?.(small.id);
+  await waitFor(() => h.runner.get(small.id)?.endedAt, 'the second run to finish');
+  assert.deepEqual(seen, [1.25]);
+});
+
+test('limits: held runs are written one after another, so the last write on disk is the newest set', async () => {
+  const proto = JsonStore.prototype as unknown as { write: (this: unknown, name: string, value: unknown) => Promise<void> };
+  const original = proto.write;
+  const finishedWrites: string[][] = [];
+  let calls = 0;
+  proto.write = async function (this: unknown, name: string, value: unknown): Promise<void> {
+    if (name !== 'held-runs') return original.call(this, name, value);
+    const mine = ++calls;
+    const keys = Object.keys(value as object);
+    await new Promise((r) => setTimeout(r, mine === 1 ? 150 : 0)); // the first save is slow, the second is quick
+    await original.call(this, name, value);
+    finishedWrites.push(keys);
+  };
+  try {
+    const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => refused } });
+    const a = await h.runner.start({ agentId: 'fixer', prompt: 'one', origin: 'autopilot', folder: project() });
+    await waitFor(() => h.runner.get(a.id)?.currentStep?.startsWith('Held: '), 'the first hold');
+    const b = await h.runner.start({ agentId: 'fixer', prompt: 'two', origin: 'autopilot', folder: project() });
+    await waitFor(() => h.runner.get(b.id)?.currentStep?.startsWith('Held: '), 'the second hold');
+    await waitFor(() => finishedWrites.length >= 2, 'both saves to finish', 4000);
+    const last = finishedWrites[finishedWrites.length - 1];
+    assert.deepEqual([...last].sort(), [a.id, b.id].sort(), 'the newest set is the one left on disk');
+  } finally {
+    proto.write = original;
+  }
+});
+
+test('limits: a held run whose agent was deleted while Dashed was closed is dropped with a note, not run and not left held', async () => {
+  const storeDir = path.join(TMP, 'held-deleted-agent-store');
+  const gate = { startGate: () => refused };
+  const a = harness({ agents: [agentDef({ level: 'read' })], storeDir, gate });
+  const run = await a.runner.start({ agentId: 'fixer', prompt: 'Held, then the agent goes', origin: 'autopilot', folder: project() });
+  await waitFor(() => a.runner.get(run.id)?.currentStep?.startsWith('Held: '), 'the hold');
+  await a.runner.shutdown();
+  const dropped: { id: string; error?: string }[] = [];
+  const b = harness({ agents: [agentDef({ id: 'other', name: 'Other', level: 'read' })], storeDir, gate: { ...gate, onDropHeld: (r) => void dropped.push({ id: r.id, ...(r.error ? { error: r.error } : {}) }) } });
+  await b.runner.recover();
+  b.runner.kick?.();
+  const after = b.runner.get(run.id);
+  assert.equal(after?.status, 'interrupted');
+  assert.match(after?.error ?? '', /no longer exists/);
+  assert.equal(dropped.length, 1, 'the limit service is told once, so it can settle the Needs you item and write the audit line');
+  assert.equal(dropped[0].id, run.id);
 });

@@ -660,6 +660,12 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   const held = new Map<string, string>();
   /** One-off runs a limit was holding when Dashed last stopped (held-runs.json): they are queued again at start, so a restart never loses them. */
   const heldSaved = store.read<Record<string, { input: StartRunInput; internal: Internal }>>('held-runs', {});
+  /**
+   * What each run let go from a hold may still spend: its cap, and its cost when it started. A held run is only let go while the
+   * allowance, less what the others let go are still entitled to, has room, so ten runs waiting for midnight never share more
+   * than one allowance. A reservation is settled when its turn ends (its cost is then in the spending ledger).
+   */
+  const reserved = new Map<string, { cap: number; base: number }>();
 
   const active = new Map<string, Active>();
   const waiters = new Map<string, Waiter>();
@@ -857,17 +863,22 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     void writeKeep();
   }
   /** Held one-off runs (keep-working sessions keep their first turn in keep-sessions.json), saved redacted. */
+  let heldWrites: Promise<void> = Promise.resolve();
   function writeHeld(): Promise<void> {
-    const out: Record<string, { input: StartRunInput; internal: Internal }> = {};
-    for (const id of held.keys()) {
-      const r = runs.get(id);
-      const q = queued.get(id);
-      if (!r || !q || r.keepWorking || r.status !== 'queued') continue;
-      out[id] = { input: redactInput(q.input), internal: redactInternal(q.internal) };
-    }
-    for (const k of Object.keys(heldSaved)) delete heldSaved[k];
-    Object.assign(heldSaved, out);
-    return store.write('held-runs', out).catch((err) => log.warn('Could not save held runs', err));
+    // One save after another, each built from the held runs as they are when its turn comes, so the newest set is always the last one saved.
+    heldWrites = heldWrites.then(async () => {
+      const out: Record<string, { input: StartRunInput; internal: Internal }> = {};
+      for (const id of held.keys()) {
+        const r = runs.get(id);
+        const q = queued.get(id);
+        if (!r || !q || r.keepWorking || r.status !== 'queued') continue;
+        out[id] = { input: redactInput(q.input), internal: redactInternal(q.internal) };
+      }
+      for (const k of Object.keys(heldSaved)) delete heldSaved[k];
+      Object.assign(heldSaved, out);
+      await store.write('held-runs', out).catch((err) => log.warn('Could not save held runs', err));
+    });
+    return heldWrites;
   }
   /** Every text field of a saved first turn, redacted (prompt, goal, title, extra context). */
   function redactInput(input: StartRunInput): StartRunInput {
@@ -1485,6 +1496,30 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     return n;
   }
 
+  /** What the runs let go from a hold are still entitled to spend, other than `exceptId`. Settled and finished runs drop out. */
+  function reservedExcept(exceptId: string): number {
+    let sum = 0;
+    for (const [id, r] of reserved) {
+      const run = runs.get(id);
+      if (!run || !ACTIVE_STATUSES.includes(run.status)) {
+        reserved.delete(id);
+        continue;
+      }
+      if (id === exceptId) continue;
+      sum += Math.max(0, r.cap - ((run.costUsd ?? 0) - r.base));
+    }
+    return sum;
+  }
+
+  /** The most a run may spend when the allowance does not apply to it ("Start anyway", or an allowance of nothing): the smaller of its own budgets, else the smallest money limit that was set aside. Never unlimited while a money limit exists. */
+  function ceilingFor(agent: AgentDef, input: StartRunInput): number | undefined {
+    const own = [agent.maxBudgetUsd, input.maxBudgetUsd].filter((n): n is number => typeof n === 'number' && n > 0);
+    if (own.length) return Math.min(...own);
+    const l = settings().limits;
+    const set = [l?.dailyUsd, l?.monthlyUsd, agent.dailyLimitUsd].filter((n): n is number => typeof n === 'number' && n > 0);
+    return set.length ? Math.min(...set) : undefined;
+  }
+
   /** The limit check for a queued run's first turn. Work the person started, a later turn of a session, and "Start anyway" are never held. */
   function gateFor(q: Queued): ReturnType<NonNullable<RunnerDeps['startGate']>> | undefined {
     if (!deps.startGate || q.input.overrideLimit || q.input.limitChecked) return undefined;
@@ -1542,7 +1577,16 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         notifyFinished(run);
         continue;
       }
-      const gate = gateFor(q);
+      let gate = gateFor(q);
+      // The limit check says yes, but the allowance (rounded to the cent) is nothing, or the runs already let go have it all: held, never started uncapped.
+      let room: number | undefined;
+      if (gate?.ok && !q.input.overrideLimit) {
+        const left = deps.allowanceUsd?.(agent.id);
+        if (left !== undefined) {
+          room = left - reservedExcept(id);
+          if (left <= 1e-6) gate = { ok: false, kind: 'daily', reason: 'there is no allowance left to spend', wait: 'wait until the limit allows', ask: 'There is no allowance left to spend.' };
+        }
+      }
       if (gate && !gate.ok) {
         // A limit holds this run: it stays queued, says why, and starts by itself when the answer changes.
         const why = `Held: ${gate.reason}`;
@@ -1562,12 +1606,13 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         i++;
         continue;
       }
-      if (held.has(id) && releasedHeld) {
-        i++; // the next pass (a minute later at most) lets it go, once the first run's cost is in the allowance
+      if (held.has(id) && (releasedHeld || (room !== undefined && room <= 1e-6))) {
+        i++; // let go one at a time, and only while the allowance has room beyond what the runs already let go may still spend
         continue;
       }
       if (held.delete(id)) {
         releasedHeld = true;
+        if (room !== undefined) reserved.set(id, { cap: Math.min(room, ...[agent.maxBudgetUsd, q.input.maxBudgetUsd].filter((n): n is number => typeof n === 'number' && n > 0)), base: run.costUsd ?? 0 });
         void writeHeld();
         if (run.currentStep?.startsWith('Held: ')) run.currentStep = undefined;
         try {
@@ -1990,12 +2035,23 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       if (budget !== undefined) caps.push(budget);
       if (agent.maxBudgetUsd && agent.maxBudgetUsd > 0) caps.push(agent.maxBudgetUsd);
       if (q.input.maxBudgetUsd && q.input.maxBudgetUsd > 0) caps.push(q.input.maxBudgetUsd);
-      const allowance = q.input.overrideLimit ? undefined : deps.allowanceUsd?.(agent.id);
+      const overridden = !!q.input.overrideLimit;
+      const allowance = overridden ? undefined : deps.allowanceUsd?.(agent.id);
       if (allowance !== undefined && allowance <= 1e-6) {
         // Nothing is left of the allowance. Work Dashed carries on by itself rests until you say go on; a turn you asked for
-        // was already checked (and answered "Start anyway") when you sent it.
+        // was already checked (and answered "Start anyway") when you sent it, but it is still capped, never unlimited.
         if (plan?.kind === 'auto') return goIdle(run, a, 'Waiting for you: a spending limit is reached');
-      } else if (allowance !== undefined) caps.push(allowance);
+        const ceiling = ceilingFor(agent, q.input);
+        if (ceiling !== undefined) caps.push(ceiling);
+      } else if (allowance !== undefined) {
+        caps.push(allowance);
+        const mine = reserved.get(run.id);
+        if (mine) caps.push(mine.cap);
+      } else if (overridden && !caps.length) {
+        // "Start anyway" drops the allowance for this one turn, not the run's own budget; with no budget it is held to the limit it went past.
+        const ceiling = ceilingFor(agent, q.input);
+        if (ceiling !== undefined) caps.push(ceiling);
+      }
       budget = caps.length ? Math.min(...caps) : undefined;
 
       const mcp = mcpFor(run, a, cwd);
@@ -2024,6 +2080,9 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       }
       if (failure && !a.outcome) a.error = failure;
       if (!run.keepWorking) return finalize(run, a);
+      // "Start anyway" (and a check already made) covered the turn it was given for. What follows is checked again.
+      q.input.overrideLimit = undefined;
+      q.input.limitChecked = undefined;
       const next = await afterTurn(run, a, plan, failure);
       if (!next) return;
       plan = next;
@@ -2050,6 +2109,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     for (const w of [...waiters.values()]) if (w.runId === run.id) w.resolve({ decision: 'aborted' });
     refreshFiles(run);
     forgetRunPids(run.id);
+    reserved.delete(run.id);
     if (active.get(run.id) === a) active.delete(run.id);
   }
 
@@ -2413,6 +2473,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     if (run.keepWorking) endKeep(run);
     touch(run, true);
     forgetRunPids(run.id);
+    reserved.delete(run.id);
     active.delete(run.id);
     if (status !== 'interrupted') notifyFinished(run);
     pump();
@@ -3174,20 +3235,30 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       for (const run of runs.values()) {
         if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
         const saved = heldSaved[run.id];
-        if (saved && run.status === 'queued' && registry.get(run.agentId)) {
+        const gone = !!saved && run.status === 'queued' && !registry.get(run.agentId);
+        if (saved && run.status === 'queued' && !gone) {
           // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
           queued.set(run.id, { input: saved.input, internal: saved.internal });
+          held.set(run.id, run.currentStep?.replace(/^Held: /, '') ?? 'a limit applies');
           if (!queue.includes(run.id)) queue.push(run.id);
           continue;
         }
         run.status = 'interrupted';
-        run.error = 'Dashed restarted while this was running';
+        run.error = gone ? 'This agent no longer exists, so the held run was dropped.' : 'Dashed restarted while this was running';
         run.endedAt = run.endedAt ?? t;
         run.currentStep = undefined;
         interrupted.add(run.id);
         const i = queue.indexOf(run.id);
         if (i >= 0) queue.splice(i, 1);
         queued.delete(run.id);
+        if (gone) {
+          // The Held item in Needs you is settled with a note, and the audit trail says what was dropped, before the run's own event goes out.
+          try {
+            deps.onDropHeld?.({ ...run });
+          } catch (err) {
+            log.warn('Could not record a dropped held run', errText(err));
+          }
+        }
         emitRun(run);
         // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
         notifyFinished(run);
