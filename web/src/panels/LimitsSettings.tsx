@@ -11,6 +11,7 @@ import { api, path } from '../api.ts';
 import { errorText, saveSettings } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { Button, Toggle, cx } from '../ui/kit.tsx';
+import { Select } from '../ui/Select.tsx';
 import { PanelHead } from './vwKit.tsx';
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -178,13 +179,9 @@ export function LimitsSettingsPanel() {
             <Toggle checked={draft.report.on} onChange={(v) => set('report', { ...draft.report, on: v })} label="Weekly report" />
             <label className="ls-time">
               <span className="ls-pct__label">Every</span>
-              <select className="input ls-day" value={draft.report.day} disabled={!draft.report.on} aria-label="Day of the week for the report" onChange={(e) => set('report', { ...draft.report, day: Number(e.target.value) })}>
-                {DAY_BUTTONS.map((d) => (
-                  <option key={d.n} value={d.n}>
-                    {d.long}
-                  </option>
-                ))}
-              </select>
+              <span className="ls-day">
+                <Select value={String(draft.report.day)} disabled={!draft.report.on} aria-label="Day of the week for the report" onChange={(v) => set('report', { ...draft.report, day: Number(v) })} options={DAY_BUTTONS.map((d) => ({ value: String(d.n), label: d.long }))} />
+              </span>
             </label>
             <label className="ls-time">
               <span className="ls-pct__label">at</span>

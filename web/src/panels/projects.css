@@ -160,3 +160,18 @@
   display: grid;
   gap: var(--s-2);
 }
+
+/* The page changed under an open editor: a calm note with the two ways forward. */
+.prj-conflict {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--amber-wash);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 35%, transparent);
+}
+.prj-conflict p {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.5;
+}

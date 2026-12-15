@@ -29,7 +29,7 @@ export function reviewStatus(statuses: readonly TaskStatusDef[]): TaskStatusDef 
 }
 
 export interface ResultsDeps extends BaseDeps {
-  runner: Pick<Runner, 'get' | 'list' | 'onFinished' | 'followUp' | 'send' | 'start' | 'raiseNeed' | 'decide' | 'needs'>;
+  runner: Pick<Runner, 'get' | 'list' | 'onFinished' | 'followUp' | 'send' | 'start' | 'raiseNeed' | 'decide' | 'needs'> & { finishResting?: Runner['finishResting'] };
   tasks: Pick<Tasks, 'get' | 'update' | 'setResult' | 'create' | 'linkRun'>;
   audit: { record(kind: AuditKind, actor: string, summary: string, ids?: Record<string, string | number>, data?: Record<string, unknown>): void };
 }
@@ -184,6 +184,8 @@ export function createResults(deps: ResultsDeps): Results {
         if (task.statusRole !== 'done') await tasks.update(taskId, { status: done.id });
         updated = await tasks.setResult(taskId, { ...r, state: 'accepted', decidedAt: new Date().toISOString() });
         await settleNeeds(taskId, 'allow');
+        // Accepting is the end of that work: a session still resting on it is shown as finished, not left "waiting".
+        runner.finishResting?.(r.runId, 'The result was accepted.');
       } finally {
         busyTasks.delete(taskId);
       }

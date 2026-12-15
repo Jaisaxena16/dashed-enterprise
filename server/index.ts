@@ -60,7 +60,7 @@ import { createAlerts } from './alerts.ts';
 import { createReports } from './reports.ts';
 import { checkLimits, nextDayStart, nextMonthStart, startKind } from '../shared/limits.ts';
 import { fillUserEnv } from './user-env.ts';
-import { createServiceDesk } from './service-desk.ts';
+import { SERVICE_DESK_ID, createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
 import { cleanAttachmentIds } from './attachments.ts';
 import { createUploads, serveUploadRaw } from './uploads.ts';
@@ -234,7 +234,7 @@ const schedules = createSchedules({
 });
 // Alerts when you are away (F3) and the weekly report (F4).
 const alerts = createAlerts({ ...base, runner, registry, audit });
-const reports = createReports({ ...base, audit, runner, registry, alerts });
+const reports = createReports({ ...base, audit, runner, registry, alerts, spendBetween: (from, to) => limits.spendBetween(from, to) });
 orchestrator.onTick(() => schedules.tick());
 orchestrator.onTick(() => limits.tick());
 orchestrator.onTick(() => alerts.tick());
@@ -650,7 +650,11 @@ api
     pushStatus();
     return requestDesk.info();
   })
-  .add(ROUTES.requestTriage, ({ params }) => serviceDesk.triage(requestId(params.id), true))
+  .add(ROUTES.requestTriage, ({ params, body }) => {
+    // Triage the owner presses is a start of their own: over a limit it asks "Start anyway?" and an override is audited.
+    limits.gateOwner(SERVICE_DESK_ID, body?.startAnyway);
+    return serviceDesk.triage(requestId(params.id), true);
+  })
   .add(ROUTES.chainStart, ({ params, body }) => orchestrator.startChain(params.id, { ...(body ?? {}), attachments: attachmentIds(body?.attachments) }))
 
   .add(ROUTES.sessions, () => ({ items: sessions.list() }))
@@ -785,6 +789,15 @@ api
     recordSettingsChange(prev, settings);
     bus.emit({ t: 'settings', settings });
     runner.kick?.(); // a higher limit starts waiting sessions now, not at the next run end
+    if ('limits' in picked) {
+      // Raised (or switched off) limits let held work go within moments, not at the next minute's tick, and the owner is told.
+      const waiting = runner.needs().filter((n) => n.kind === 'held' && n.status === 'pending').length > 0 || runner.list().some((r) => r.status === 'queued' && r.currentStep?.startsWith('Held: '));
+      if (waiting && limits.check('autopilot').ok) {
+        limits.tick();
+        void schedules.tick().catch((err) => log.warn('Could not look at held schedules after a limit changed', err instanceof Error ? err.message : String(err)));
+        bus.emit({ t: 'toast', level: 'info', text: 'Held work is starting.' });
+      }
+    }
     if ('requestDesk' in picked) {
       await requestDesk.apply(); // starts, stops or moves the form listener; a port that is taken shows as a message in Settings
       pushStatus();

@@ -33,6 +33,8 @@ export interface WeeklyReport {
   tokens: number;
   /** API-equivalent estimate in dollars (not a bill). */
   costUsd: number;
+  /** 'ledger' when the cost is the Spending card's own numbers over whole days. */
+  costBasis?: 'ledger';
   byAgent: ReportAgentRow[];
   tasksFinished: number;
   accepted: number;
@@ -202,7 +204,7 @@ export function reportMarkdown(r: WeeklyReport, tz: string = systemZone()): stri
     '| --- | --- |',
     `| Agent time | ${hoursText(r.agentMs)} |`,
     `| Tokens | ${r.tokens ? tokensText(r.tokens) : 'Not recorded'} |`,
-    `| Estimated cost | ${usd(r.costUsd)} (an estimate, not a bill) |`,
+    `| Estimated cost | ${usd(r.costUsd)} (an estimate, not a bill${r.costBasis ? ', counted by whole days like the Spending card' : ''}) |`,
     `| Runs | ${r.runs} (${r.clean} clean, ${r.failed} failed${r.other ? `, ${r.other} stopped` : ''}) |`,
     `| Tasks moved to done in Dashed | ${r.tasksFinished} |`,
     `| Results accepted | ${r.accepted} |`,

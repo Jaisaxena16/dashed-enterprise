@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { FolderKanban, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
 import { BLANK_NOTES, MAX_NAME, MAX_NOTES, NOTES_PROMPT_MAX, type Project, type ProjectVersion } from '../../../shared/projects.ts';
-import { api, path } from '../api.ts';
+import { ApiError, api, path } from '../api.ts';
 import { errorText } from '../hooks.ts';
 import { useDashed } from '../store.ts';
 import { useTaskLists } from '../taskLists.ts';
@@ -42,6 +42,9 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
+  /** The version of the page this editor opened (its updatedAt). A save is refused if the page has changed since. */
+  const [conflict, setConflict] = useState(false);
+  const [baseAt, setBaseAt] = useState<string | undefined>();
   const [wasOpen, setWasOpen] = useState(false);
   const uid = useId();
   if (open !== wasOpen) {
@@ -57,9 +60,29 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
   const load = (full: Full) => {
     setForm(formOf(full));
     setVersions(full.versions ?? []);
+    setBaseAt(full.updatedAt);
+    setConflict(false);
+  };
+  // The page was changed somewhere else while this editor is open (a line kept from the phone, say): say so before a save is tried.
+  const liveAt = editing?.id ? projects.find((p) => p.id === editing.id)?.updatedAt : undefined;
+  const changedMeanwhile = !!(editing?.id && busy !== 'save' && baseAt && liveAt && liveAt !== baseAt);
+  const reload = async () => {
+    if (!editing?.id) return;
+    setBusy('reload');
+    try {
+      load(await api.get<Full>(path(ROUTES.projectGet, { id: editing.id })));
+      setError('');
+      useDashed.getState().toast('success', 'Loaded the newest version of the notes.');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
   };
   const begin = async (id?: string) => {
     setError('');
+    setConflict(false);
+    setBaseAt(undefined);
     setTab('write');
     setConfirm(null);
     if (!id) {
@@ -79,7 +102,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
     }
   };
 
-  const save = async () => {
+  const save = async (overwrite = false) => {
     if (!editing) return;
     if (!form.name.trim()) {
       setError('Give the project a name.');
@@ -87,7 +110,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
     }
     setBusy('save');
     setError('');
-    const body = { name: form.name, categories: commas(form.categories), folders: lines(form.folders), notes: form.notes };
+    const body = { name: form.name, categories: commas(form.categories), folders: lines(form.folders), notes: form.notes, ...(editing.id && baseAt && !overwrite ? { baseUpdatedAt: baseAt } : {}) };
     try {
       const saved = editing.id
         ? await api.patch<Full>(path(ROUTES.projectUpdate, { id: editing.id }), body)
@@ -99,7 +122,8 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
         setEditing(null);
       }
     } catch (err) {
-      setError(errorText(err));
+      if (err instanceof ApiError && err.status === 409) setConflict(true);
+      else setError(errorText(err));
     } finally {
       setBusy(null);
     }
@@ -143,7 +167,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
             className="vw-mform"
             onSubmit={(e) => {
               e.preventDefault();
-              void save();
+              void save(false);
             }}
           >
             <div className="vw-mbody prj-form">
@@ -196,7 +220,7 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
                 {tab === 'write' ? (
                   <textarea id={`${uid}-notes`} className="textarea prj-editor" rows={14} value={form.notes} maxLength={MAX_NOTES} spellCheck onChange={(e) => setForm({ ...form, notes: e.target.value })} />
                 ) : (
-                  <div className="prj-preview" aria-label="Preview of the notes" tabIndex={0}>
+                  <div className="prj-preview" role="region" aria-label="Preview of the notes" tabIndex={0}>
                     {form.notes.trim() ? <Markdown text={form.notes} /> : <p className="vw-muted">Nothing here yet.</p>}
                   </div>
                 )}
@@ -207,6 +231,21 @@ export function ProjectsDialog({ open, onClose }: { open: boolean; onClose: () =
                 </span>
               </div>
 
+              {conflict || changedMeanwhile ? (
+                <div className="prj-conflict" role="alert">
+                  <p>
+                    These notes changed since you opened them{conflict ? ', so your save was not made' : ''}. A line may have been kept from another screen. Load the newest version to see it, or save yours over it; the version you replace stays under Earlier versions.
+                  </p>
+                  <span className="prj-version__acts">
+                    <Button type="button" variant="quiet" loading={busy === 'reload'} onClick={() => void reload()}>
+                      Load the newest
+                    </Button>
+                    <Button type="button" variant="ghost" loading={busy === 'save'} onClick={() => void save(true)}>
+                      Save mine over it
+                    </Button>
+                  </span>
+                </div>
+              ) : null}
               {error ? (
                 <p className="vw-field__error" role="alert">
                   {error}

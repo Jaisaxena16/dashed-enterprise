@@ -614,10 +614,11 @@
   color: var(--ink);
   background: var(--bg-2);
 }
+/* Top right, under the top bar: the bottom right belongs to the Send button of the composers, and a toast must never cover it. */
 .toaster {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  top: 68px;
   z-index: 80;
   display: grid;
   gap: 10px;

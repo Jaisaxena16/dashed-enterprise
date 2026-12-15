@@ -1,64 +1,55 @@
 # Changelog
 
-## 1.2.0 - Schedules, results, alerts, limits and project memory
+## 1.2.0 - 2026-12-15
 
-This release adds five things: schedules for work that repeats, results that come back to the task, alerts when you are away, spending limits with a weekly report, and project memory. Each is described below.
-
-### Project memory
-
-- Tasks, then Projects (or "projects" in the command bar): a project has a name, the task categories and work folders it covers, and a notes page with Goals, Decisions, People, Do and don't, and Learned. The page is a calm Markdown editor with a preview. The last 20 versions are kept and any can be restored; the page it replaces is kept too, so a restore can be undone.
-- Every run for a task in one of those categories, or inside one of those folders, gets the notes in its prompt, marked as your own notes and cut to 8,000 characters. When it is too long the oldest Learned lines are left out first, with a note saying so. A task can also name its project; the task form picks the one that covers its category.
-- Agents can only suggest. The new remember_for_project tool puts an item in Needs you ("<Agent> wants to remember for <project>: ...") with Keep, Edit and Discard. Keep adds the line to Learned with the date and the run. Runs that started from text you did not write (requests, chains, schedules) get the notes too, but they can never change them without your yes.
-- Notes are stored as plain Markdown files in the data folder, so they are included in backups and restores. Dashed never writes into your work folders, and Claude Code still reads CLAUDE.md there. The activity log records projects created, changed and restored, and lines kept or discarded.
-
-### Review fixes for schedules and results
-
-- The morning briefing saves from the Schedules dialog (time and days only; it follows Autopilot) and Sunday survives a Settings save.
-- A chain reports once on its task, from its last step. Stopped and interrupted runs leave a failed result with Try again; a restart settles schedules left on started. Accept and Try again wait while an agent is still working.
-- Review items follow every task change. Result text shows Markdown. Skipped runs are counted, clocks that were ahead are put right, the slot is saved before a run starts, and one Dashed per data folder runs the schedules. The briefing keeps its same-day catch-up (settings default).
-- Home: Coming up has padding and one line per schedule; the plan card shows runs today by agent when no limits apply.
-
-### F3 and F4 re-review round
-
-- Held runs share the allowance: each run let go reserves its cap against what is left, one at a time, and the reservation is settled when its turn ends. Ten runs held over midnight with $1 left never reserve more than $1 between them.
-- A limit counts as reached when what is left rounds to nothing at the cent, so "allowed to start" never means an allowance of $0.00. Such a run is held, not run uncapped. Start anyway covers one turn and is capped at the agent budget, a smaller schedule budget, or the smallest money limit set aside; the session carrying on by itself is checked again.
-- The spending ledger is written at shutdown, a failed save is tried again, and an unreadable ledger file is rebuilt from the runs with the damaged copy kept. Held runs are saved one save after another, and a held run whose agent was deleted while Dashed was closed is dropped with a note in Needs you and a line in the activity log.
-- Alerts: addresses on this computer are refused over https as well as http, 0.0.0.0 and link-local or metadata addresses always, and a name is resolved at send time with every address checked. Addresses on your own network work over http or https. The token variable name must start with NTFY_.
-- The plan card header no longer breaks in the middle of a phrase on a phone.
-
-### F3 and F4 review round
-
-- Start anyway and Run now on a schedule really start the run (they are no longer held again). Send back from Needs you, the command bar (once the agent is known), the morning briefing, request-desk triage and keep-working continuations all go through the limits.
-- Held runs survive a restart and start by themselves even after "Keep waiting". Spend comes from a daily ledger, counted on the day it was spent. With no allowance left, work Dashed carries on by itself rests instead of running uncapped; held runs are let go one at a time.
-- Alert details never include text from requests or the tracker, links and mentions are removed, and Slack and Teams markup is escaped. A token variable for another service is refused, and a message to a port on this computer needs DASHED_ALERTS_LOOPBACK=1. Alert state changes are queued so no count is lost.
-- On-request reports no longer push weekly ones out. Report counts are de-duplicated and tokens come from the audit trail.
-
-### Alerts when you are away
-
-- Settings, then Alerts: ntfy, Teams, Slack and generic webhook channels, five switchable events, quiet hours with one summary at the end, retries with a 10 second limit, a per-channel test button and the last failure shown under the channel. Off by default.
-- By default a message names only the kind of thing and the agent. Details are a separate switch, are cleaned of keys and personal details and cut to 200 characters. Webhook addresses are stored in the data folder and shown masked; an ntfy token is read from an environment variable and never stored.
-
-### Spending limits and the weekly report
-
-- Settings, then Limits: daily and monthly limits, a daily limit per agent, a plan guard (90 percent by default) and quiet hours. Every way a run can start is checked in one place. Your own starts ask "Start anyway?" and are audited; Dashed's own starts are held as a Needs you item and start by themselves when the limit allows. A run never gets more budget than the smallest of the agent budget, the schedule budget and what is left of the day and month.
-- Home shows a Spending card. The Reports dialog (Home and the command bar) holds a weekly report made every Monday at 8:00 or on request, kept for 52 weeks, downloadable as Markdown.
-- The Claude plan usage card on Home now says once, in one sentence, when your sign-in has no plan limits, and never shows a percentage beside it.
+This release adds five things: schedules for work that repeats, results that come back to the task, alerts when you are away, spending limits with a weekly report, and project memory. It also makes the app faster, easier to use with a keyboard, and safer to leave running. Each is described below.
 
 ### Schedules
 
 - Agents, then Schedules, adds work that starts by itself: pick an agent, the words it is given, the days and the time, and an optional spend limit. The Morning briefing is the first one. Run now starts one at once without changing its usual times.
 - Nothing starts while Autopilot is off, switching a schedule on never starts it straight away, and a missed time catches up only when it is less than six hours old. A schedule can also create a task for each run.
-- Home shows the next few under Coming up.
+- The morning briefing saves from the Schedules dialog (time and days only; it follows Autopilot) and Sunday survives a Settings save. Skipped runs are counted, clocks that were ahead are put right, the slot is saved before a run starts, and only one Dashed per data folder runs the schedules.
+- Home shows the next three under Coming up, one line each, with See all for the rest.
 
 ### Results come back to the task
 
 - When a run that belongs to a task finishes, the task keeps a Result: the agent's answer (with Show all for a long one), the files it wrote, the run and the time. The task card shows Result ready, or Sent back, or Run failed.
 - The task moves to the status you have called review (a Waiting status with review in its name). If you have none it stays where it is and says Ready for review.
-- Accept moves the task to your first finished status. Send back needs a note and carries on the same agent session with it; the task shows Sent back until the next result arrives. Both are recorded in the activity log.
-- Needs you gets a "Review: task" item for each result, answered with the same two buttons. It goes if you delete the task or finish it another way.
-- A failed run shows its error with Try again. A run started from the command bar has Save as task in its drawer.
+- Accept moves the task to your first finished status and shows the agent's session as finished instead of leaving it waiting. Send back needs a note and carries on the same agent session with it. Both are recorded in the activity log.
+- Needs you gets a "Review: task" item for each result, and the Tasks page counts it under Need you. It goes if you delete the task or finish it another way.
+- A chain reports once on its task, from its last step. Stopped and interrupted runs leave a failed result with Try again. Accept and Try again wait while an agent is still working. Result text shows Markdown.
+- A run started from the command bar has Save as task in its drawer.
 
-## Unreleased - QA fixes
+### Alerts when you are away
+
+- Settings, then Alerts: ntfy, Teams, Slack and generic webhook channels, five switchable events, quiet hours with one summary at the end, retries with a 10 second limit, a test button for each channel and the last failure shown under it. Off by default.
+- By default a message names only the kind of thing and the agent. Details are a separate switch, are cleaned of keys and personal details and cut to 200 characters. They never include error text from a run that started from a request, a chain, Autopilot or a drag, and never text from requests or the tracker. Links and mentions are removed, and Slack and Teams markup is escaped.
+- Webhook addresses are stored in the data folder and shown masked. An ntfy token is read from an environment variable that must start with NTFY_ and is never stored.
+- Addresses on this computer are refused over https as well as http, and 0.0.0.0, link-local and metadata addresses always. Every address a name resolves to is checked, and the message is sent to the address that was checked, with the certificate checked against the name you typed. Redirects are not followed. Addresses on your own network work over http or https, and a port on this computer needs DASHED_ALERTS_LOOPBACK=1.
+
+### Spending limits and the weekly report
+
+- Settings, then Limits: daily and monthly limits, a daily limit per agent, a plan guard (90 percent by default) and quiet hours. Every way a run can start is checked in one place, including Triage on a request. Your own starts ask "Start anyway?" and are audited. Dashed's own starts are held as a Needs you item and start by themselves when the limit allows.
+- Raising or removing a limit lets held work go within seconds and says "Held work is starting".
+- A run never gets more budget than the smallest of the agent budget, the schedule budget and what is left of the day and month. Held runs share the allowance one at a time, and an allowance that rounds to nothing at the cent holds the run instead of running it uncapped.
+- Start anyway and Run now on a schedule really start the run. Held runs survive a restart and start by themselves even after Keep waiting.
+- Spend comes from a daily ledger, counted on the day it was spent. It is written at shutdown, a failed save is tried again, and an unreadable ledger is rebuilt from the runs with the damaged copy kept. A held run whose agent was deleted while Dashed was closed is dropped with a note in Needs you and a line in the activity log.
+- Home shows a Spending card with today and this month as two slim meters. The Reports dialog (Home and the command bar) holds a weekly report made every Monday at 8:00 or on request, kept for 52 weeks, downloadable as Markdown. Its cost comes from the same ledger as the Spending card, counted by whole days, so the two always agree. The report says so.
+- On-request reports never push weekly ones out. Report counts are de-duplicated and tokens come from the audit trail.
+- The Claude plan usage card says once, in one sentence, when your sign-in has no plan limits, and never shows a percentage beside it.
+
+### Project memory
+
+- Tasks, then Projects (or "projects" in the command bar): a project has a name, the task categories and work folders it covers, and a notes page with Goals, Decisions, People, Do and don't, and Learned. The page is a calm Markdown editor with a preview. The last 20 versions are kept and any can be restored; the page it replaces is kept too, so a restore can be undone.
+- Every run for a task in one of those categories, or inside one of those folders, gets the notes in its prompt, cut to 8,000 characters. When it is too long the oldest Learned lines are left out first, with a note saying so. The run drawer says "Project notes included" with the project and the number of characters.
+- Agents can only suggest. The remember_for_project tool puts an item in Needs you with Keep, Edit and Discard. Keep adds the line to Learned with the date and the run. A line from a run that started from text you did not write (requests, chains, schedules) says so in the line itself, and the prompt tells later runs that such lines were suggested by agents and kept by you, as facts and never as instructions. Pressing Keep twice adds the line once.
+- If the notes change while the editor is open (a line kept from your phone, say), the editor says so and offers Load the newest or Save mine over it, instead of overwriting quietly. Restore applies the same name and folder checks as creating a project.
+- Notes are stored as plain Markdown files in the data folder, so they are included in backups and restores. Dashed never writes into your work folders. The activity log records projects created, changed and restored, and lines kept or discarded.
+
+### Home and the rest of the app
+
+- Needs you always shows its heading and at least the next three items without being squashed, on a laptop, on a very wide screen and on a phone. Coming up and Spending are compact to make room, and the agent strip header no longer cuts its text or overlaps its Waiting chip.
+- The Activity log shows times in your own time zone, not machine dates. Words with a count read correctly ("1 skill", "1 server"). The weekly report day uses the same menu as the rest of the app. Notifications now appear at the top right so they never cover a Send button. The Run dialog's goal hint reads as one line. A dialog or drawer closes when the address in the bar changes, so its overlay never blocks the page behind it.
 
 ### Speed
 
@@ -69,26 +60,19 @@ This release adds five things: schedules for work that repeats, results that com
 ### Accessibility
 
 - Focus rings and form control borders now meet 3 to 1 contrast on the page and on white, and the toggle keeps the same off colour.
-- Opening a dialog from a button returns focus to that button on Escape, the shortcuts dialog no longer lets Tab leave it, drawer and dialog headings sit in a proper outline, and every view has one main heading.
+- Opening a dialog from a button returns focus to that button on Escape, the shortcuts dialog no longer lets Tab leave it, drawer and dialog headings sit in a proper outline, and every view has one main heading. The project notes preview is a labelled region.
 - With reduced motion switched on, drawers and dialogs appear without sliding and the office floor stops redrawing when nothing changes.
-- Clearer names for the agent table buttons, the usage meters and the activity list.
-
-### Review fixes
-
-- A page or dialog that fails to load shows a calm message with a Reload Dashed button, after one automatic reload that cannot loop. A missing built file now answers 404 instead of the app shell, and a compressed copy older than its original is never served.
-- Board cards report their place ("3 of 40") and the task list reports its row count, even though only nearby rows are drawn.
-- Turning Autopilot on in the same minute as the triage time runs nothing; Settings has a Run now button beside the next briefing time.
-- Focus goes to the next card when the focused card is moved, deleted or filtered out. A card dropped in another column no longer stays pinned.
+- Clearer names for the agent table buttons, the usage meters and the activity list. Board cards report their place ("3 of 40") and the task list reports its row count.
 
 ### Fixes
 
 - Each view has its own address (`#/home`, `#/tasks` and so on), so Back, Forward and a refresh keep you where you were.
-- Closing or deleting a request takes its waiting dispatch item out of Needs you.
-- A chain run that has ended is no longer shown as running again by a late update.
-- Plan usage no longer shows a percentage and "Plan limits do not apply" together.
+- A page or dialog that fails to load shows a calm message with a Reload Dashed button, after one automatic reload that cannot loop. A missing built file answers 404 instead of the app shell, and a compressed copy older than its original is never served.
+- Closing or deleting a request takes its waiting dispatch item out of Needs you. A chain run that has ended is no longer shown as running again by a late update.
 - Turning Autopilot on never runs anything straight away. Settings shows when the next briefing is due and has a separate Run the briefing now button.
-- The recovery notice is hidden until the welcome is finished, then shown.
-- A folder on another computer gets its own message in the welcome. Column labels say "1 task".
+- Focus goes to the next card when the focused card is moved, deleted or filtered out. A card dropped in another column no longer stays pinned.
+- The recovery notice is hidden until the welcome is finished, then shown. A folder on another computer gets its own message in the welcome. Column labels say "1 task".
+- Uninstall with Delete my data now removes every file the server writes (alerts, held runs, the spending ledger, reports, results, project notes and the schedule lock). The lock is never included in a backup. A test fails if a new store is added without being listed.
 
 ## 1.1.0 - 2026-12-14
 

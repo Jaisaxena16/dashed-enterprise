@@ -124,7 +124,7 @@ function ReportView({ report: r }: { report: WeeklyReport }) {
   const tiles: [string, string, string?][] = [
     ['Agent time', hoursText(r.agentMs)],
     ['Tokens', r.tokens ? tokensText(r.tokens) : 'Not recorded'],
-    ['Estimated cost', usd(r.costUsd), 'An estimate, not a bill'],
+    ['Estimated cost', usd(r.costUsd), r.costBasis ? 'An estimate, not a bill. Counted by whole days, as the Spending card does' : 'An estimate, not a bill'],
     ['Runs', String(r.runs), `${r.clean} clean, ${r.failed} failed${r.other ? `, ${r.other} stopped` : ''}`],
     ['Tasks moved to done', String(r.tasksFinished)],
     ['Results accepted', String(r.accepted)],

@@ -52,7 +52,7 @@ export default function RoutingCard() {
             <div className="vw-route__cap">No runs in the last 7 days yet.</div>
           )}
           <p className="vw-route__note">
-            {total ? `${fmt(skills)} skills and ${fmt(servers)} MCP servers are installed on this computer. ` : ''}
+            {total ? `${fmt(skills)} ${skills === 1 ? 'skill' : 'skills'} and ${fmt(servers)} MCP ${servers === 1 ? 'server is' : 'servers are'} installed on this computer. ` : ''}
             Each agent keeps its own core skills{coreAvg ? ` (about ${coreAvg} each)` : ''}, and the Skill Router adds only what a task needs, so no run loads them all.
           </p>
         </div>

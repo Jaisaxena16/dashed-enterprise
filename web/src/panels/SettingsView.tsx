@@ -821,7 +821,7 @@ function ClaudeCodePanel({ draft, set }: { draft: Settings; set: <K extends keyo
             bad
               ? 'Dashed could not read your skills, MCP servers and plugins. Fix the problem above, then press Refresh.'
               : info
-                ? `${info.skills} skills, ${info.mcpServers} MCP servers and ${info.plugins} plugins are available to agents.`
+                ? `${info.skills} ${info.skills === 1 ? 'skill' : 'skills'}, ${info.mcpServers} MCP ${info.mcpServers === 1 ? 'server' : 'servers'} and ${info.plugins} ${info.plugins === 1 ? 'plugin' : 'plugins'} ${info.skills + info.mcpServers + info.plugins === 1 ? 'is' : 'are'} available to agents.`
                 : undefined
           }
         />

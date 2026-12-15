@@ -111,7 +111,7 @@ describe('the words', () => {
   });
 });
 
-function service(opts: { now: Date; settings?: Partial<Settings>; notify?: (...a: unknown[]) => void }) {
+function service(opts: { now: Date; settings?: Partial<Settings>; notify?: (...a: unknown[]) => void; spendBetween?: (from: Date, to: Date) => { total: number; byAgent: Record<string, number> } }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-reports-'));
   dirs.push(dir);
   const store = new JsonStore(dir);
@@ -128,11 +128,23 @@ function service(opts: { now: Date; settings?: Partial<Settings>; notify?: (...a
       runner: { list: () => runs as never },
       registry: { list: () => agents as never },
       alerts: { notify: async (...a: unknown[]) => void opts.notify?.(...a) },
+      ...(opts.spendBetween ? { spendBetween: opts.spendBetween } : {}),
       now: () => clock,
       tz: MEL,
     });
   return { svc: mk(), mk, store, audits, setNow: (d: Date) => void (clock = d) };
 }
+
+describe('the report and the Spending card agree', () => {
+  test('the cost is the ledger over the same days, per agent too, and the page says so', async () => {
+    const h = service({ now: new Date('2026-11-15T21:01:00.000Z'), spendBetween: () => ({ total: 7.126, byAgent: { researcher: 5, fixer: 2.126 } }) });
+    const r = await h.svc.make();
+    assert.equal(r.costUsd, 7.13, 'the ledger total, not the sum of the finished runs in the audit trail');
+    assert.equal(r.costBasis, 'ledger');
+    assert.deepEqual(Object.fromEntries(r.byAgent.map((a) => [a.agentId, a.costUsd])), { researcher: 5, fixer: 2.13 });
+    assert.match(reportMarkdown(r, MEL), /counted by whole days like the Spending card/);
+  });
+});
 
 describe('the weekly slot and the 52-report cap', () => {
   test('Monday 8:00: nothing at first start, then one report when the time comes, once', async () => {

@@ -30,6 +30,8 @@ export interface ReportsDeps extends BaseDeps {
   registry: Pick<Registry, 'list'>;
   /** The weekly report is sent through the alerts (F3) when that event is on: numbers only. */
   alerts?: { notify(event: AlertEvent, fact?: AlertFact): Promise<void> };
+  /** The spending ledger over whole days: the report's cost comes from here so it always agrees with the Spending card. */
+  spendBetween?: (from: Date, to: Date) => { total: number; byAgent: Record<string, number> };
   now?: () => Date;
   tz?: string;
 }
@@ -87,6 +89,12 @@ export function createReports(deps: ReportsDeps): Reports {
       kind,
       madeAt: clock(),
     });
+    if (deps.spendBetween) {
+      const led = deps.spendBetween(from, to);
+      report.costUsd = Math.round(led.total * 100) / 100;
+      for (const row of report.byAgent) row.costUsd = Math.round((led.byAgent[row.agentId] ?? 0) * 100) / 100;
+      report.costBasis = 'ledger';
+    }
     const sameDay = (r: WeeklyReport): boolean => r.kind === 'manual' && dayKey(new Date(r.to), tz) === dayKey(to, tz);
     const rest = state.items.filter((r) => r.id !== report.id && !(kind === 'manual' && sameDay(r)));
     const byNewest = (a: WeeklyReport, b: WeeklyReport): number => b.to.localeCompare(a.to) || b.madeAt.localeCompare(a.madeAt);

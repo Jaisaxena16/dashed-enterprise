@@ -550,6 +550,7 @@
   /* ---------------------------------------------------------------- toasts sit above the tab bar */
   .shell--compact .toaster {
     right: max(12px, var(--safe-r));
+    top: auto;
     bottom: calc(var(--ptabs-cover) + 12px);
     left: max(12px, var(--safe-l));
     width: auto;

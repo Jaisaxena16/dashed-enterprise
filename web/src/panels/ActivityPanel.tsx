@@ -10,7 +10,7 @@ import { useDashed } from '../store.ts';
 import { Button, Spinner, TimeAgo } from '../ui/kit.tsx';
 import { Select } from '../ui/Select.tsx';
 import { PanelHead } from './vwKit.tsx';
-import { ACTIVITY_KINDS, ALL_KINDS, actorLabel, auditPath, bytesText, kindLabel } from './activityLogic.ts';
+import { ACTIVITY_KINDS, ALL_KINDS, actorLabel, auditPath, bytesText, kindLabel, readableTimes } from './activityLogic.ts';
 
 const FILTERS = [{ value: ALL_KINDS, label: 'All activity' }, ...ACTIVITY_KINDS];
 
@@ -73,7 +73,7 @@ export function ActivityPanel() {
           {items.map((e, i) => (
             <li key={`${e.ts}-${i}`} className="act-row">
               <span className="act-row__kind">{kindLabel(e.kind)}</span>
-              <span className="act-row__summary">{e.summary}</span>
+              <span className="act-row__summary">{readableTimes(e.summary)}</span>
               <span className="act-row__meta">
                 {actorLabel(e.actor)} <TimeAgo iso={e.ts} />
               </span>

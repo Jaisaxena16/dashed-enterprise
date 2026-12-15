@@ -24,3 +24,11 @@ test('actors and sizes read plainly', () => {
   assert.equal(bytesText(2048), '2.0 KB');
   assert.equal(bytesText(3 * 1024 * 1024), '3.0 MB');
 });
+
+import { readableTimes } from '../web/src/panels/activityLogic.ts';
+test('a machine date in a summary is shown as a local readable time', () => {
+  const out = readableTimes('Restored the project "Widgets" to its version from 2026-12-15T02:00:40.871Z.', 'UTC');
+  assert.match(out, /15 Dec 2026/);
+  assert.doesNotMatch(out, /T02:00|\.871Z/);
+  assert.equal(readableTimes('nothing to change'), 'nothing to change');
+});

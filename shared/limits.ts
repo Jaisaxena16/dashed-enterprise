@@ -342,6 +342,22 @@ export function ledgerSummary(ledger: SpendLedger, at: Date, tz: string = system
   return out;
 }
 
+/**
+ * What the ledger holds for the local days from the day of `from` to the day before `to` (whole days, the same days and the same
+ * numbers the Spending card uses). The weekly report takes its cost from here, so the two always agree.
+ */
+export function ledgerRange(ledger: SpendLedger, from: Date, to: Date, tz: string = systemZone()): { total: number; byAgent: Record<string, number> } {
+  const a = dayKey(from, tz);
+  const b = dayKey(new Date(to.getTime() - 1), tz);
+  const out = { total: 0, byAgent: {} as Record<string, number> };
+  for (const [k, v] of Object.entries(ledger.days)) {
+    if (k < a || k > b) continue;
+    out.total += v.total;
+    for (const [id, n] of Object.entries(v.byAgent)) out.byAgent[id] = (out.byAgent[id] ?? 0) + n;
+  }
+  return out;
+}
+
 /** A ledger started from runs that already exist, each booked on the day it was created (the best that is known). */
 export function ledgerFromRuns(runs: readonly (SpendRun & { id: string })[], tz: string = systemZone()): SpendLedger {
   const out = emptyLedger();

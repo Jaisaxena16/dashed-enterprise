@@ -595,6 +595,7 @@ export const shortPath = (p?: string) => (p ? p.split(/[\\/]+/).filter(Boolean).
 
 export function Drawer({ open, onClose, title, icon, actions, footer, children, width }: { open: boolean; onClose: () => void; title: ReactNode; icon?: ReactNode; actions?: ReactNode; footer?: ReactNode; children: ReactNode; width?: number }) {
   useEscape(open, onClose);
+  useCloseOnNavigate(open, onClose);
   const trap = useFocusTrap<HTMLDivElement>(open);
   const titleId = useId();
   // Reduced motion: the drawer fades in place instead of sliding in.
@@ -651,6 +652,7 @@ export function ModalTitle({ children, className }: { children: ReactNode; class
  */
 export function Modal({ open, onClose, children, label, title, size }: { open: boolean; onClose: () => void; children: ReactNode; label: string; title?: ReactNode; size?: 'full' }) {
   useEscape(open, onClose);
+  useCloseOnNavigate(open, onClose);
   const trap = useFocusTrap<HTMLDivElement>(open);
   const lift = useMotionReduced() ? 0 : 1;
   return (
@@ -681,6 +683,22 @@ export function Modal({ open, onClose, children, label, title, size }: { open: b
       ) : null}
     </AnimatePresence>
   );
+}
+
+/** Moving to another page (a link, Back, a changed address) closes a dialog or drawer, so its overlay never stays up over the new page. */
+export function useCloseOnNavigate(open: boolean, onClose: () => void) {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const away = () => latest.current();
+    window.addEventListener('hashchange', away);
+    window.addEventListener('popstate', away);
+    return () => {
+      window.removeEventListener('hashchange', away);
+      window.removeEventListener('popstate', away);
+    };
+  }, [open]);
 }
 
 const escapeStack: (() => void)[] = [];

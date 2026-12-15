@@ -56,6 +56,12 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
     runner: {
       get: (id) => runs.get(id),
       list: () => [...runs.values()],
+      finishResting(runId) {
+        const run = runs.get(runId);
+        if (!run || run.status !== 'idle') return false;
+        run.status = 'done';
+        return true;
+      },
       onFinished: (fn) => void finished.push(fn),
       async start(input) {
         started.push(input);
@@ -302,6 +308,7 @@ describe('chains, stopped runs and clock-ups (review round 2)', () => {
     h.finish(h.addRun({ id: 'r1', taskId: 't1', status: 'idle', goalDoneAt: 'x' }));
     await flush();
     assert.equal((await h.svc.accept('t1')).result?.state, 'accepted');
+    assert.equal(h.runs.get('r1')?.status, 'done', 'the resting session is shown as finished once its result is accepted, not left waiting');
   });
 
   test('a stopped or interrupted run leaves a failed result so Try again appears', async () => {

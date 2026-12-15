@@ -168,13 +168,20 @@ test('every start path asks once the daily limit is reached, and Start anyway go
   assert.equal(runNow.status, 409);
   assert.equal(runNow.json.detail, 'over-limit');
 
+  // 7. Triage pressed on a request: the person's own start, so it asks too (the request itself need not exist for the question).
+  const triage = await api('POST', '/api/requests/1/triage', {});
+  assert.equal(triage.status, 409);
+  assert.equal(triage.json.detail, 'over-limit');
+  const triageAnyway = await api('POST', '/api/requests/1/triage', { startAnyway: true });
+  assert.notEqual(triageAnyway.status, 409, 'with Start anyway the question is not asked again');
+
   // Nothing started on any of those: the "Start anyway" is the only way through.
   const anyway = await start({ startAnyway: true });
   assert.equal(anyway.status, 200, JSON.stringify(anyway.json));
   const again = await api('POST', `/api/schedules/${sched.json.id}/run`, { startAnyway: true });
   assert.equal(again.status, 200, JSON.stringify(again.json));
   const overridden = eventsOf(await audits('limit.overridden'));
-  assert.ok(overridden.length >= 2, 'both starts anyway are in the audit trail');
+  assert.ok(overridden.length >= 2, 'the starts anyway are in the audit trail');
   assert.ok(overridden.every((e) => /anyway/i.test(e.summary)));
 });
 

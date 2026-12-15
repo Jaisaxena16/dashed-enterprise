@@ -171,6 +171,8 @@ export interface Runner {
   kick?(): void;
   start(input: StartRunInput): Promise<Run>;
   stop(runId: string, reason?: string): Promise<void>;
+  /** Ends a resting keep-working session as finished (done, not stopped): used when its result is accepted. Returns whether it did. */
+  finishResting?(runId: string, note: string): boolean;
   followUp(runId: string, text: string, attachments?: string[]): Promise<Run>;
   /** Let a run that a limit is holding go ahead now ("Start anyway"). False when it is not waiting. */
   startAnyway?(runId: string): boolean;

@@ -2981,6 +2981,21 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       return startInternal(input, internal);
     },
 
+    finishResting(runId: string, note: string): boolean {
+      const run = runs.get(runId);
+      if (!run || !run.keepWorking || active.has(runId) || (run.status !== 'idle' && run.status !== 'parked')) return false;
+      run.status = 'done';
+      run.error = undefined;
+      run.endedAt = nowIso();
+      if (!run.durationMs && run.startedAt) run.durationMs = Date.parse(run.endedAt) - Date.parse(run.startedAt);
+      run.currentStep = undefined;
+      endKeep(run);
+      addStep(run, 'note', 'Finished', { detail: note });
+      touch(run, true);
+      pump();
+      return true;
+    },
+
     async stop(runId: string, reason?: string): Promise<void> {
       const run = runs.get(runId);
       if (!run) throw new HttpError(404, 'No such run');

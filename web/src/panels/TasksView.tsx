@@ -1805,7 +1805,8 @@ export default function TasksView() {
   );
   const visible = useMemo(() => tasks.filter((t) => (!dept || t.category === dept) && (!q || haystack(t).includes(q))), [tasks, dept, q]);
   const openCount = tasks.filter((t) => !isDone(t)).length;
-  const needsYou = tasks.filter((t) => !isDone(t) && t.update?.state === 'needs_you').length;
+  // A result waiting for review is a thing that needs you, the same as the Review item in Needs you.
+  const needsYou = tasks.filter((t) => (!isDone(t) && t.update?.state === 'needs_you') || t.result?.state === 'ready').length;
   const inProgress = tasks.filter((t) => taskRole(t) === 'active').length;
   const waitingCount = tasks.filter((t) => taskRole(t) === 'waiting').length;
   const doneCount = tasks.length - openCount;

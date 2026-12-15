@@ -12,7 +12,7 @@ import { currentActor } from './audit.ts';
 import type { AuditKind } from './audit.ts';
 import type { BaseDeps, Registry, Runner, StartRunInput } from './contracts.ts';
 import { HttpError } from './http.ts';
-import { addCost, evaluateStart, heldAdvice, heldTitle, ledgerFromRuns, ledgerReadable, ledgerSummary, readLedger, startKind, type SpendLedger, type SpendSummary, type StartCheck } from '../shared/limits.ts';
+import { addCost, evaluateStart, heldAdvice, heldTitle, ledgerFromRuns, ledgerReadable, ledgerSummary, ledgerRange, readLedger, startKind, type SpendLedger, type SpendSummary, type StartCheck } from '../shared/limits.ts';
 import { systemZone } from '../shared/cadence.ts';
 import type { NeedItem, RunOrigin } from '../shared/types.ts';
 
@@ -38,6 +38,8 @@ export interface Limits {
   gateOwner(agentId: string | undefined, startAnyway: unknown): void;
   /** Today and this month, for the spend meter and for tests. */
   spend(): SpendSummary;
+  /** The same ledger over whole local days from the day of `from` to the day before `to` (the weekly report's cost). */
+  spendBetween(from: Date, to: Date): { total: number; byAgent: Record<string, number> };
   /** Dollars left of the daily and monthly allowance (and the agent's own daily limit) before one run starts; undefined when none is set. */
   allowance(agentId?: string): number | undefined;
   /** The runner held a run. */
@@ -161,6 +163,10 @@ export function createLimits(deps: LimitsDeps): Limits {
     check,
     gate: (input) => check(input.origin, input.agentId),
     spend,
+    spendBetween(from, to) {
+      for (const r of runner.list()) book(r);
+      return ledgerRange(ledger, from, to, tz);
+    },
 
     allowance(agentId) {
       const l = deps.settings().limits;

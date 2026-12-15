@@ -728,6 +728,7 @@ html[data-motion='reduced'] .wl-hand__line {
 @media (max-width: 767.98px) {
   .toaster.toaster--over-welcome {
     right: max(12px, env(safe-area-inset-right));
+    top: auto;
     bottom: calc(96px + env(safe-area-inset-bottom));
     left: max(12px, env(safe-area-inset-left));
     width: auto;

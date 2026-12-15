@@ -319,7 +319,7 @@ function Composer({ init, onClose }: { init: Init; onClose: () => void }) {
               className="input"
               value={goal}
               maxLength={2000}
-              placeholder={prompt.trim() ? prompt.trim().slice(0, 80) : 'The outcome that means it is finished'}
+              placeholder={prompt.trim() ? prompt.trim().replace(/\s+/g, ' ').slice(0, 80) : 'The outcome that means it is finished'}
               onChange={(e) => setGoal(e.target.value)}
             />
           </Field>
