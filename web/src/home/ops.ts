@@ -544,9 +544,14 @@ type LimitInput = {
  * percent or a warning, red at the limit. Always the 5-hour and weekly rows ("Not reported yet" until known); the
  * per-model weekly windows only when present, marked `extra`.
  */
+/** Said once when the sign-in has no plan limits (an API key, for example). */
+export const NO_PLAN_LIMITS = 'Your Claude plan limits do not apply to this sign-in, so there is nothing to track here.';
+
 export function limitBars(claude: LimitInput | undefined, now: number, clock: (iso: string) => string): LimitBar[] {
   // A sign-in the plan limits do not apply to has no percent to show, whatever a run once reported: never both.
   const noLimits = claude?.usage?.available === false;
+  // ...and it says so once, in one calm sentence, instead of repeating it on every row.
+  if (noLimits) return [{ key: 'plan', label: 'Claude plan', tone: 'unknown', text: NO_PLAN_LIMITS, resetText: '' }];
   const limits = noLimits ? {} : (claude?.limits ?? {});
   const keys = ['five_hour', 'seven_day', ...Object.keys(limits).filter((k) => k !== 'five_hour' && k !== 'seven_day' && limits[k])];
   const bars = keys.map((key): LimitBar => {

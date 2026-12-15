@@ -105,7 +105,11 @@ after(async () => {
     child.kill();
     await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))]);
   }
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    /* Windows may still hold the server's folder for a moment; the temp folder is cleared by the system */
+  }
 });
 
 const snap = async () => (await api('GET', '/api/snapshot')).json as { runs: { id: string; status: string }[]; needs: { id: string; kind: string; status: string; title: string; reason?: string; hold?: { runId?: string } }[] };

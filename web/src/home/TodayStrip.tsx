@@ -216,6 +216,8 @@ function localReset(iso: string, now: number): string {
 }
 
 function LimitRow({ bar }: { bar: LimitBar }) {
+  // A sign-in without plan limits: one calm sentence, no bar and no percent.
+  if (bar.key === 'plan') return <p className="td-limit__text td-limit__plain" data-limit="plan">{bar.text}</p>;
   const pct = bar.pct ?? (bar.tone === 'unknown' ? 0 : undefined);
   const stale = bar.age !== undefined && bar.age > 30 * 60_000;
   const sub = bar.pct !== undefined || bar.tone === 'unknown' ? bar.resetText || (bar.tone === 'unknown' ? bar.text : '') : bar.text;
@@ -323,7 +325,7 @@ function LimitTile({ now }: { now: number }) {
           ))}
         </ul>
       ) : null}
-      {said || usage?.note ? (
+      {said || (usage?.note && usage.available !== false) ? (
         <span className="td-limit__note" role="status">
           {said || usage?.note}
         </span>

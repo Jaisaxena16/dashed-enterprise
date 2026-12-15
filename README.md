@@ -66,6 +66,29 @@ Agents, then Schedules, lists the work that starts by itself: the Morning briefi
 
 Notion is optional. If you set `NOTION_TOKEN` and choose a data source in Settings, Dashed reads your tasks from Notion and writes the changes you make back. Without it, nothing is ever requested from Notion.
 
+## Alerts when you are away
+
+Settings, then Alerts, sends a short message to your phone or a team chat when something needs you. It is off until you switch it on.
+
+- Channels: ntfy (a free phone app and service, or your own server), Microsoft Teams, Slack, or any webhook that takes JSON. Add as many as you like. Each has a Send a test alert button, and a failed send shows under the channel with the time and the reason.
+- Events, each with its own switch: something needs you, a result is ready for review, a run failed, work was held by a limit, and the weekly report.
+- Privacy: by default a message says only the kind of thing and which agent. Include details is a separate switch, and even then the line is cleaned of keys and personal details and cut to 200 characters. File contents and the words of a request are never sent.
+- ntfy: Dashed makes a long random topic for you. Anyone who knows a topic can read it, so keep it private. A private server's access token is read from an environment variable whose name you type here; the token itself is never stored.
+- Webhook addresses are kept in the data folder, never logged and shown only masked.
+- A link back to Dashed is added only when a reachable address is set: the Requests Public address, or Address for alerts.
+- Quiet hours hold alerts and send one summary when they end. Always send failures lets a failed run go at once.
+
+## Limits and the weekly report
+
+Settings, then Limits, sets how much the agents may spend. Amounts are the API-equivalent estimate Dashed shows on every run, in US dollars. They are not a bill.
+
+- An overall daily and monthly limit, a daily limit for one agent (in the agent editor), and a plan guard that pauses new runs when your Claude plan is above a share (90 percent by default) of its 5-hour or weekly limit.
+- Quiet hours stop Dashed starting work on its own during the hours you choose.
+- Work you start yourself asks first when it would go over a limit: "This goes over your daily limit of $25. Start anyway?" A Start anyway is written to the activity log.
+- Work Dashed starts on its own (schedules, autopilot, chains, the request desk) is held, not dropped. Needs you shows "Held: the daily limit of $25 is reached. Start anyway or wait until tomorrow." Held work starts by itself when the day, the month or quiet hours roll over, or when you raise the limit.
+- Home shows today and this month against the limits under Spending.
+- The weekly report is made every Monday at 8:00 (you can change the day and time), or when you choose Make the report now. It covers agent hours, tokens, estimated cost, runs by agent, tasks finished, results accepted and sent back, approvals given and held runs. Open it from Home or the command bar, download it as Markdown, and Dashed keeps 52 weeks. When the weekly report event is on in Alerts, the numbers are sent too.
+
 ## Requests
 
 Requests let other people ask you for something without having Dashed. The request form is off until you turn it on, in the welcome or in Settings under Requests. Once it is on, Dashed gives you a link with a secret part that was made on your computer. Anyone you share it with fills in a short form and gets a reference and a private status page.

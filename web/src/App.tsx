@@ -13,6 +13,7 @@ import { useDashed, type View } from './store.ts';
 import { useHotkeys, useMediaQuery, useNotifications, useTabTitleCount, VIEWS } from './hooks.ts';
 import AgentDrawer from './panels/AgentDrawer.tsx';
 import CommandBar from './panels/CommandBar.tsx';
+import { StartAnywayHost } from './ui/StartAnyway.tsx';
 import Locked from './panels/Locked.tsx';
 import { BootScreen, setBootProgress } from './ui/Boot.tsx';
 import RunComposer from './panels/RunComposer.tsx';
@@ -310,6 +311,7 @@ function Shell() {
       <AgentDrawer />
       <RunComposer />
       <CommandBar />
+      <StartAnywayHost />
       <OnDemand when={editorOpen}>
         <AgentEditorHost />
       </OnDemand>

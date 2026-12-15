@@ -22,6 +22,7 @@ import NeedsPanel from '../home/NeedsPanel.tsx';
 import TodayStrip from '../home/TodayStrip.tsx';
 import ChainsPanel from '../home/ChainsPanel.tsx';
 import ComingUp from '../home/ComingUp.tsx';
+import SpendMeter from '../home/SpendMeter.tsx';
 import { crewGroups, elapsedWord, freeLabel, readStudio3D, writeStudio3D } from './nav.ts';
 import { goToNextUp } from './PhoneShell.tsx';
 
@@ -165,6 +166,7 @@ export default function PhoneHome({ active, liveChains, onRecent, recentOpen, re
       <div className="hm-side">
         <NeedsPanel />
         <ComingUp />
+        <SpendMeter />
       </div>
       <div className="hm-today" ref={todayRef}>
         <TodayStrip active={active && todayOn} />

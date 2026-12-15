@@ -13,6 +13,18 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A start that would go over a spending, plan or quiet-hours limit comes back 409 with the detail "over-limit" and the
+ * question in the message. The page asks the person once (the host in ui/StartAnyway.tsx); "Start anyway" sends the same
+ * request again with startAnyway: true, which the server writes to the audit log.
+ */
+type StartAnywayAsker = (question: string) => Promise<boolean>;
+let askStartAnyway: StartAnywayAsker | undefined;
+export function setStartAnywayAsker(fn: StartAnywayAsker | undefined): void {
+  askStartAnyway = fn;
+}
+export const DECLINED = 'declined';
+
 let onLocked: () => void = () => undefined;
 export function setLockedHandler(fn: () => void): void {
   onLocked = fn;
@@ -34,6 +46,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     if (res.status === 401) onLocked();
+    if (res.status === 409 && data?.detail === 'over-limit' && method === 'POST' && askStartAnyway && !(body && (body as { startAnyway?: unknown }).startAnyway === true)) {
+      const yes = await askStartAnyway(String(data.error ?? 'This goes over a limit. Start anyway?'));
+      if (!yes) throw new ApiError(409, 'Not started, because it was over a limit.', DECLINED);
+      return request<T>(method, path, { ...(body && typeof body === 'object' ? body : {}), startAnyway: true });
+    }
     throw new ApiError(res.status, data?.error ?? res.statusText, data?.detail);
   }
   return data as T;

@@ -21,6 +21,8 @@ export interface FormFields {
   instructions: string;
   maxTurns: string;
   maxBudgetUsd: string;
+  /** The most this agent may spend in one day, in API-equivalent dollars. Empty for no limit. */
+  dailyLimitUsd?: string;
   folder: string;
   look: AgentLook;
 }
@@ -40,6 +42,10 @@ export function validateForm(f: FormFields, agents: Pick<AgentDef, 'id' | 'name'
   if (f.maxBudgetUsd.trim()) {
     const b = Number(f.maxBudgetUsd);
     if (!Number.isFinite(b) || b <= 0 || b > MAX_BUDGET) e.maxBudgetUsd = `Use an amount above zero and up to ${MAX_BUDGET}, or leave it empty for no limit.`;
+  }
+  if (f.dailyLimitUsd?.trim()) {
+    const d = Number(f.dailyLimitUsd);
+    if (!Number.isFinite(d) || d <= 0 || d > 100_000) e.dailyLimitUsd = 'Use an amount above zero, or leave it empty for no daily limit.';
   }
   if (f.folder.trim() && !isAbsolutePath(f.folder)) e.folder = `Use a full folder path, such as ${examplePath()}.`;
   if (!HEX.test(f.look.color)) e.look = 'Choose the accessory colour, or type it as a hex code such as #1D1D1F.';
@@ -78,6 +84,7 @@ export function duplicateDraft(a: AgentDef, agents: Pick<AgentDef, 'name'>[]): {
   if (a.effort) draft.effort = a.effort;
   if (a.folder) draft.folder = a.folder;
   if (typeof a.maxBudgetUsd === 'number') draft.maxBudgetUsd = a.maxBudgetUsd;
+  if (typeof a.dailyLimitUsd === 'number') draft.dailyLimitUsd = a.dailyLimitUsd;
   return {
     draft,
     why: { name: `Copied from ${a.name}. Change anything, then create it. Its standing permissions are not copied, so the copy asks before risky steps.` },

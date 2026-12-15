@@ -49,6 +49,7 @@ import {
 } from './AgentWizard.tsx';
 import { ChainsDialog } from './ChainsDialog.tsx';
 import { SchedulesDialog } from './SchedulesDialog.tsx';
+import { ReportsDialog } from './ReportsDialog.tsx';
 import { ImportDialog } from './ImportDialog.tsx';
 import { LookPicker, radioKeys } from './LookPicker.tsx';
 import { MAX_BUDGET, MAX_TURNS, duplicateDraft, validateForm } from './agentForm.ts';
@@ -77,6 +78,7 @@ export function AgentEditorHost() {
       <ImportDialog open={mode === 'import'} onClose={close} />
       <ChainsDialog open={mode === 'chains'} onClose={close} />
       <SchedulesDialog open={mode === 'schedules'} onClose={close} />
+      <ReportsDialog open={mode === 'reports'} onClose={close} />
       <ReorderDialog open={mode === 'reorder'} onClose={close} />
     </>
   );
@@ -103,6 +105,7 @@ interface Form {
   useWorktree: boolean;
   maxTurns: string;
   maxBudgetUsd: string;
+  dailyLimitUsd: string;
   autoStart: boolean;
   saveAsClaudeAgent: boolean;
   look: AgentLook;
@@ -161,6 +164,7 @@ function formFrom(input: Partial<AgentInput>, agents: AgentDef[], agentId?: stri
     useWorktree: input.useWorktree ?? true,
     maxTurns: String(input.maxTurns ?? DEFAULT_TURNS),
     maxBudgetUsd: typeof input.maxBudgetUsd === 'number' ? String(input.maxBudgetUsd) : '',
+    dailyLimitUsd: typeof input.dailyLimitUsd === 'number' ? String(input.dailyLimitUsd) : '',
     autoStart: input.autoStart ?? false,
     saveAsClaudeAgent: input.saveAsClaudeAgent ?? false,
     look: input.look ? { ...input.look } : agentId ? editableLook(agentId) : startingLook(input.icon, wornColours(agents)),
@@ -189,6 +193,7 @@ function formFromAgent(a: AgentDef, agents: AgentDef[]): Form {
       useWorktree: a.useWorktree,
       maxTurns: a.maxTurns,
       maxBudgetUsd: a.maxBudgetUsd,
+      dailyLimitUsd: a.dailyLimitUsd,
       autoStart: a.autoStart,
       look: editableLook(a.id, a.look),
       paused: !!a.paused,
@@ -224,12 +229,14 @@ function toInput(f: Form, before: Form, isNew: boolean): AgentInput {
   if (f.folder.trim()) input.folder = f.folder.trim();
   else if (before.folder.trim()) input.folder = '';
   if (f.maxBudgetUsd.trim()) input.maxBudgetUsd = Number(f.maxBudgetUsd);
+  if (f.dailyLimitUsd.trim()) input.dailyLimitUsd = Number(f.dailyLimitUsd);
+  else if (before.dailyLimitUsd.trim()) input.dailyLimitUsd = null; // cleared: no daily limit any more
   if (isNew || f.look.prop !== before.look.prop || f.look.color.toLowerCase() !== before.look.color.toLowerCase()) input.look = { ...f.look };
   if (!isNew && f.paused !== before.paused) input.paused = f.paused;
   return input;
 }
 
-const FIELD_ORDER: (keyof Form)[] = ['name', 'role', 'instructions', 'folder', 'maxTurns', 'maxBudgetUsd'];
+const FIELD_ORDER: (keyof Form)[] = ['name', 'role', 'instructions', 'folder', 'maxTurns', 'maxBudgetUsd', 'dailyLimitUsd'];
 
 /** The editor's sections, in order, for the jump list at the top. */
 const SECTIONS: { id: string; label: string }[] = [
@@ -889,6 +896,27 @@ function AgentEditorDrawer({ editor, onClose }: { editor?: EditorState; onClose:
                   aria-describedby={`${uid}-maxBudgetUsd-msg`}
                   onChange={(e) => set('maxBudgetUsd', e.target.value)}
                   onBlur={() => touch('maxBudgetUsd')}
+                />
+              </FormField>
+              <FormField
+                id={`${uid}-dailyLimitUsd`}
+                label="Daily limit"
+                hint="The most this agent may spend in one day, in API-equivalent US dollars. Leave it empty for no daily limit."
+                error={shown('dailyLimitUsd')}
+              >
+                <input
+                  id={`${uid}-dailyLimitUsd`}
+                  className="input num"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step={1}
+                  value={form.dailyLimitUsd}
+                  placeholder="No limit"
+                  aria-invalid={!!shown('dailyLimitUsd')}
+                  aria-describedby={`${uid}-dailyLimitUsd-msg`}
+                  onChange={(e) => set('dailyLimitUsd', e.target.value)}
+                  onBlur={() => touch('dailyLimitUsd')}
                 />
               </FormField>
             </div>

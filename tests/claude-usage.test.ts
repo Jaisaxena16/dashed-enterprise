@@ -142,10 +142,11 @@ test('the card: exact percents, reset times, amber from 80, red at 100, per-mode
   const at = limitBars({ limits: { five_hour: { status: 'allowed', utilization: 100, at: AT }, seven_day: { status: 'rejected', at: AT } } }, NOW, clock);
   assert.deepEqual(at.map((b) => b.tone), ['at', 'at']);
   const off = limitBars({ usage: { available: false } }, NOW, clock);
+  assert.equal(off.length, 1, 'said once, not once per window');
   assert.match(off[0].text, /do not apply to this sign-in/);
   // F-05: a sign-in the plan limits do not apply to never shows a percent next to that sentence, even with a run's report on file.
   const both = limitBars({ limits: { five_hour: { status: 'allowed', utilization: 42, at: AT }, seven_day: { status: 'allowed', utilization: 10, at: AT } }, usage: { available: false } }, NOW, clock);
-  assert.deepEqual(both.map((b) => [b.key, b.pct, b.tone]), [['five_hour', undefined, 'unknown'], ['seven_day', undefined, 'unknown']]);
+  assert.deepEqual(both.map((b) => [b.key, b.pct, b.tone]), [['plan', undefined, 'unknown']]);
   assert.match(both[0].text, /do not apply to this sign-in/);
   assert.equal(updatedAgo(AT, NOW + 20_000), 'Updated just now');
   assert.equal(updatedAgo(AT, NOW + 2 * 60_000 + 5_000), 'Updated 2 min ago');

@@ -32,6 +32,7 @@
 @import './panels/requests.css';
 @import './panels/tasklists.css';
 @import './panels/requests-settings.css';
+@import './panels/limits-alerts.css';
 @import './panels/activity.css';
 @import './fx/fx.css';
 @import './fx/preview.css';

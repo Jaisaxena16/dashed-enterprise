@@ -107,6 +107,7 @@ export const KIND_LABEL: Record<NeedKind, string> = {
   decision: 'Decision',
   reply: 'Question',
   review: 'Result to review',
+  held: 'Held by a limit',
 };
 
 const APP_LABEL: Record<SessionApp, string> = {
@@ -216,6 +217,17 @@ export function NeedActions({ need }: { need: NeedItem }) {
           </Button>
           <Button variant="danger" {...state('discard')} onClick={() => go('discard')}>
             Discard
+          </Button>
+        </div>
+      );
+    case 'held':
+      return (
+        <div className="need-actions">
+          <Button variant="primary" {...state('allow')} onClick={() => go('allow')}>
+            Start anyway
+          </Button>
+          <Button variant="ghost" {...state('dismiss')} onClick={() => go('dismiss')}>
+            Keep waiting
           </Button>
         </div>
       );

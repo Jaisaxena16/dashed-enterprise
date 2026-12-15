@@ -2,6 +2,17 @@
 
 ## 1.2.0 - Schedules and results
 
+### Alerts when you are away
+
+- Settings, then Alerts: ntfy, Teams, Slack and generic webhook channels, five switchable events, quiet hours with one summary at the end, retries with a 10 second limit, a per-channel test button and the last failure shown under the channel. Off by default.
+- By default a message names only the kind of thing and the agent. Details are a separate switch, are cleaned of keys and personal details and cut to 200 characters. Webhook addresses are stored in the data folder and shown masked; an ntfy token is read from an environment variable and never stored.
+
+### Spending limits and the weekly report
+
+- Settings, then Limits: daily and monthly limits, a daily limit per agent, a plan guard (90 percent by default) and quiet hours. Every way a run can start is checked in one place. Your own starts ask "Start anyway?" and are audited; Dashed's own starts are held as a Needs you item and start by themselves when the limit allows. A run never gets more budget than the smallest of the agent budget, the schedule budget and what is left of the day and month.
+- Home shows a Spending card. The Reports dialog (Home and the command bar) holds a weekly report made every Monday at 8:00 or on request, kept for 52 weeks, downloadable as Markdown.
+- The Claude plan usage card on Home now says once, in one sentence, when your sign-in has no plan limits, and never shows a percentage beside it.
+
 ### Schedules
 
 - Agents, then Schedules, adds work that starts by itself: pick an agent, the words it is given, the days and the time, and an optional spend limit. The Morning briefing is the first one. Run now starts one at once without changing its usual times.

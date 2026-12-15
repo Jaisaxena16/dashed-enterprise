@@ -93,7 +93,7 @@ export interface DashedState {
   /** The request open in the Requests drawer (the data table row id). */
   selectedRequestId?: number;
   commandOpen: boolean;
-  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder' | 'schedules'; agentId?: string; draft?: unknown };
+  agentEditor?: { mode: 'new' | 'edit' | 'wizard' | 'import' | 'chains' | 'reorder' | 'schedules' | 'reports'; agentId?: string; draft?: unknown };
   taskForm?: { preset?: Record<string, unknown>; /** Edit this task (all its fields) instead of adding a new one. */ taskId?: string; /** Open the editor scrolled to the task files. */ files?: boolean; /** Where focus goes back to when the dialog closes (a data-focus-key on the card). */ returnTo?: string };
   /** fromText: the prompt was filled in from a task or an earlier run, so the run gets only its agent's MCP servers. */
   runComposer?: { agentId: string; taskId?: string; prompt?: string; folder?: string; keepWorking?: boolean; goal?: string; fromText?: boolean };

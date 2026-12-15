@@ -21,6 +21,8 @@ import { Select } from '../ui/Select.tsx';
 import { dataFolderText, examplePath, exampleFolder, isAbsolutePath, isWindows, logsFolderText, pasteIntoHint } from '../platform.ts';
 import { NotionPanel, TaskListsPanel } from './TaskListsPanel.tsx';
 import { RequestsSettingsPanel } from './RequestsSettings.tsx';
+import { LimitsSettingsPanel } from './LimitsSettings.tsx';
+import { AlertsSettingsPanel } from './AlertsSettings.tsx';
 import { ActivityPanel, BackupsPanel } from './ActivityPanel.tsx';
 import { MODELS } from './AgentWizard.tsx';
 
@@ -117,6 +119,14 @@ export default function SettingsView() {
         </header>
 
         <motion.div className="vw-settings__grid" variants={STAGGER} initial="hidden" animate="show">
+          <motion.div variants={RISE}>
+            <LimitsSettingsPanel />
+          </motion.div>
+
+          <motion.div variants={RISE}>
+            <AlertsSettingsPanel />
+          </motion.div>
+
           <motion.div variants={RISE}>
             <ClaudeCodePanel draft={draft} set={set} />
           </motion.div>
