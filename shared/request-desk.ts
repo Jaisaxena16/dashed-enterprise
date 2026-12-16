@@ -172,9 +172,11 @@ export function checkTitle(raw: unknown): Checked<string> {
 export function checkPrivacyNotice(raw: unknown): Checked<string> {
   if (raw === undefined || raw === null || raw === '') return { ok: true, value: '' };
   if (typeof raw !== 'string') return bad('The privacy notice must be text.');
-  const t = oneLine(raw);
+  // Each line becomes its own paragraph on the form: spaces inside a line are tidied and empty lines dropped.
+  const lines = raw.replace(/\r\n?/g, '\n').split('\n').map(oneLine).filter(Boolean);
+  const t = lines.join('\n');
   if (t.length > LIMITS.notice) return bad(`Keep the privacy notice under ${LIMITS.notice} characters, and link to your full policy for the rest.`);
-  if (hasControl(t)) return bad('The privacy notice cannot hold angle brackets or control characters.');
+  if (lines.some(hasControl)) return bad('The privacy notice cannot hold angle brackets or control characters.');
   return { ok: true, value: t };
 }
 
@@ -192,6 +194,8 @@ export function checkPrivacyUrl(raw: unknown): Checked<string> {
   }
   if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return bad('The privacy policy link must be a full address that starts with https://.');
   if (hasControl(t)) return bad('The privacy policy link cannot hold angle brackets or control characters.');
+  // The stored address is the tidied one (accented letters become %-escapes, international names their xn-- form), so its length is the one that counts.
+  if (u.href.length > LIMITS.url) return bad(`Keep the privacy policy link under ${LIMITS.url} characters.`);
   return { ok: true, value: u.href };
 }
 

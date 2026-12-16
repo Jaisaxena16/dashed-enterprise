@@ -359,8 +359,8 @@ function buildDone(){
 /* Who reads a request, and the owner's own privacy notice: shown before anything is typed and again before sending. */
 function fine(id){
   return h('div',{class:'fine',id:id},h('p',{text:AI_NOTE}),
-    PRIV?h('p',{text:PRIV}):null,
-    PRIV_URL?h('p',null,h('a',{href:PRIV_URL,target:'_blank',rel:'noopener noreferrer'},'Read the privacy policy')):null);
+    PRIV?PRIV.split('\n').filter(Boolean).map(function(l){return h('p',{text:l})}):null,
+    PRIV_URL?h('p',null,h('a',{href:PRIV_URL,target:'_blank',rel:'noopener noreferrer'},'Read the privacy policy',h('span',{class:'sr',text:' (opens in a new tab)'}))):null);
 }
 function buildWelcome(){
   var mark=h('div',{class:'brand','aria-hidden':'true'},h('div',{class:'mark'}));

@@ -173,6 +173,8 @@ describe('the form page', () => {
     assert.match(r.body, /fine\('fine-review'\)/);
     assert.match(r.body, /h\('p',\{text:AI_NOTE\}\)/);
     assert.match(r.body, /rel:'noopener noreferrer'/);
+    assert.match(r.body, /opens in a new tab/, 'screen readers are told the policy opens in a new tab');
+    assert.ok(r.body.includes("PRIV.split('" + String.fromCharCode(92) + "n')"), 'each line of the notice is its own paragraph');
   });
 
   test('scriptJson escapes the characters that can end a script block', () => {
@@ -680,7 +682,10 @@ describe('privacy notice settings', () => {
   test('the notice is optional plain text, kept to one line and a sensible length', () => {
     assert.deepEqual(checkPrivacyNotice(''), { ok: true, value: '' });
     assert.deepEqual(checkPrivacyNotice(undefined), { ok: true, value: '' });
-    assert.deepEqual(checkPrivacyNotice('  We use your email' + String.fromCharCode(10) + ' only to reply.  '), { ok: true, value: 'We use your email only to reply.' });
+    const NL = String.fromCharCode(10);
+    // Each line is kept as its own paragraph; spaces inside a line are tidied and empty lines dropped.
+    assert.deepEqual(checkPrivacyNotice('  We use your   email' + NL + NL + ' only to reply.  ' + String.fromCharCode(13) + NL), { ok: true, value: 'We use your email' + NL + 'only to reply.' });
+    assert.equal(checkPrivacyNotice('fine line' + NL + 'bad <b> line').ok, false);
     assert.equal(checkPrivacyNotice('x'.repeat(601)).ok, false);
     assert.equal(checkPrivacyNotice('<script>').ok, false);
     assert.equal(checkPrivacyNotice(42).ok, false);
@@ -688,6 +693,10 @@ describe('privacy notice settings', () => {
   test('the policy link must be a full https address', () => {
     assert.deepEqual(checkPrivacyUrl(''), { ok: true, value: '' });
     assert.deepEqual(checkPrivacyUrl(' https://example.com/privacy '), { ok: true, value: 'https://example.com/privacy' });
+    // The length that counts is the stored, tidied address: accented letters in a path grow into %C3%BC escapes.
+    const longIdn = 'https://example.com/' + 'ü'.repeat(60);
+    assert.ok(longIdn.length <= 200 && new URL(longIdn).href.length > 200);
+    assert.equal(checkPrivacyUrl(longIdn).ok, false);
     for (const bad of ['http://example.com/p', 'javascript:alert(1)', 'example.com/privacy', 'https://user:pw@example.com/', 'data:text/html,hi', 'https://' + 'a'.repeat(250) + '.com']) {
       assert.equal(checkPrivacyUrl(bad).ok, false, bad);
     }
@@ -700,5 +709,12 @@ describe('privacy notice settings', () => {
     assert.equal(read.privacyNotice, '');
     assert.equal(read.privacyUrl, '');
     assert.equal(DEFAULT_REQUEST_DESK.privacyNotice, '');
+  });
+});
+
+describe('the AI line', () => {
+  test("the form's own fallback copy is word for word the line the server sends", () => {
+    const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'portal', 'form.html'), 'utf8');
+    assert.ok(html.includes(`:'${AI_NOTICE}';`), 'portal/form.html falls back to the same sentence as AI_NOTICE');
   });
 });

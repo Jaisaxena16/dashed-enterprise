@@ -154,7 +154,7 @@ export function RequestsSettingsPanel() {
       <Row
         label="Privacy notice"
         htmlFor="rs-privacy"
-        hint={`People who send a request give you their name and email, so you may need to tell them what you do with it. The form shows your notice under this line, which is always there: "${AI_NOTICE}"`}
+        hint={`People who send a request give you their name and email, so you may need to tell them what you do with it. Each line shows as its own paragraph, under this line, which is always there: "${AI_NOTICE}"`}
         error={noticeCheck.ok ? undefined : noticeCheck.error}
       >
         <textarea
