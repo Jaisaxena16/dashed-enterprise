@@ -17,7 +17,7 @@ import { PORT, PORT_DEFAULT, REQUEST_DESK_PORT_DEFAULT, requestDeskPortFor } fro
 import type { AgentDef, Grant } from '../../shared/types.ts';
 import { REMEMBER_TOOL } from '../../shared/projects.ts';
 import type { CreatePolicy, Policy, PolicyVerdict, ToolContext } from '../contracts.ts';
-import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, sameOrInside } from '../paths.ts';
+import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, pathInside, sameOrInside } from '../paths.ts';
 import { hasHiddenUnicode, redact, truncate } from '../redact.ts';
 import {
   DASHED_ALL_TOOL_NAMES,
@@ -187,8 +187,8 @@ function resolveAgentPath(raw: string, ctx: ToolContext): string {
   return canonical(s);
 }
 
-function inAny(abs: string, dirs: (string | undefined)[]): boolean {
-  return dirs.some((d) => !!d && sameOrInside(abs, d));
+function inAny(abs: string, dirs: (string | undefined)[], inside: (child: string, parent: string) => boolean = sameOrInside): boolean {
+  return dirs.some((d) => !!d && inside(abs, d));
 }
 
 /** The folders a path is "owned" by for this run (output folder and private worktree). */
@@ -202,15 +202,15 @@ function readableDirs(ctx: ToolContext): string[] {
 }
 
 /** The agent's own Claude Code session files (large tool results are saved there and read back). */
-function ownSessionFile(abs: string, ctx: ToolContext): boolean {
+function ownSessionFile(abs: string, ctx: ToolContext, within: (child: string, parent: string) => boolean = sameOrInside): boolean {
   const sid = ctx.run.sessionId?.toLowerCase();
   if (!sid || !/^[0-9a-f-]{8,}$/.test(sid)) return false;
-  const inside = sameOrInside(abs, path.join(CLAUDE_DIR, 'projects')) || sameOrInside(abs, path.join(os.tmpdir(), 'claude'));
+  const inside = within(abs, path.join(CLAUDE_DIR, 'projects')) || within(abs, path.join(os.tmpdir(), 'claude'));
   return inside && segments(abs).includes(sid);
 }
 
 /** Why reading or writing this path is never allowed, or null. */
-function credentialReason(abs: string, ctx: ToolContext): string | null {
+function credentialReason(abs: string, ctx: ToolContext, inside: (child: string, parent: string) => boolean = sameOrInside): string | null {
   const name = path.basename(abs);
   if (isCredentialName(name)) return `${name} is a credential file. Dashed never lets agents read or change credential files.`;
   const segs = segments(abs);
@@ -218,8 +218,8 @@ function credentialReason(abs: string, ctx: ToolContext): string | null {
   if (segs.length >= 2 && segs[segs.length - 1] === 'config' && segs[segs.length - 2] === '.git') {
     return 'A git config file can hold access tokens, so agents never read it. Use the Dashed git tools instead.';
   }
-  if (sameOrInside(abs, HERMES_ENV) || sameOrInside(abs, CLAUDE_JSON)) return 'That file holds secrets. Dashed never lets agents read it.';
-  if (sameOrInside(abs, DATA_DIR) && !inAny(abs, ownDirs(ctx))) {
+  if (inside(abs, HERMES_ENV) || inside(abs, CLAUDE_JSON)) return 'That file holds secrets. Dashed never lets agents read it.';
+  if (inside(abs, DATA_DIR) && !inAny(abs, ownDirs(ctx), inside)) {
     return "The Dashed data folder holds Dashed's own keys and other runs. Agents may only use their own output folder there.";
   }
   return null;
@@ -1281,7 +1281,71 @@ const MCP_PATH_KEYS = new Set([
 ]);
 /** How far into nested arguments the check looks. Bigger arguments count as naming a place outside the folders. */
 const MCP_ARG_MAX_DEPTH = 12;
-const MCP_ARG_MAX_NODES = 10_000;
+const MCP_ARG_MAX_NODES = 20_000;
+const MCP_ARG_MAX_CHARS = 1_000_000;
+/** How many paths are looked up on disk (links, 8.3 names, which folder they are in). More make the call wait for you. */
+const MCP_ARG_MAX_RESOLVED = 32;
+
+/** Why a path names a credential as written (its name, a key folder, a git config), or null. No disk access. */
+function writtenCredentialReason(raw: string): string | null {
+  let p = raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+  if (/^file:/i.test(p)) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      return null; // reported as an invalid file address by the full check
+    }
+  }
+  if (/[$%~]/.test(p)) p = expandVars(p);
+  const parts = p.split(/[\\/]+/).filter(Boolean);
+  const name = parts[parts.length - 1] ?? '';
+  if (isCredentialName(name)) return `${name} is a credential file. Dashed never lets agents read or change credential files.`;
+  const segs = parts.map(cleanName);
+  if (segs.some((s) => CREDENTIAL_FOLDERS.has(s))) return 'That folder holds keys and credentials. Dashed never lets agents into it.';
+  if (segs.length >= 2 && segs[segs.length - 1] === 'config' && segs[segs.length - 2] === '.git') {
+    return 'A git config file can hold access tokens, so agents never read it. Use the Dashed git tools instead.';
+  }
+  return null;
+}
+
+/** sameOrInside with each path looked up on disk once per check. */
+type Inside = (child: string, parent: string) => boolean;
+function memoInside(): Inside {
+  const seen = new Map<string, string>();
+  const canon = (p: string): string => {
+    let c = seen.get(p);
+    if (c === undefined) {
+      c = canonical(p);
+      seen.set(p, c);
+      seen.set(c, c);
+    }
+    return c;
+  };
+  return (child, parent) => pathInside(canon(child), canon(parent));
+}
+
+/**
+ * A value that starts at the root of the drive (/Inbox, /api/v1) is a file path only when its first folder exists there.
+ * Answers are kept for one check, so a long list of routes costs one look at the disk.
+ */
+function rootPathChecker(): (v: string) => boolean {
+  const seen = new Map<string, boolean>();
+  return (v) => {
+    if (!/^[\\/](?![\\/])/.test(v) || /^\/[a-zA-Z]\//.test(v)) return true;
+    const first = v.split(/[\\/]+/).filter(Boolean)[0];
+    if (!first) return true; // the root itself
+    const key = first.toLowerCase();
+    let real = seen.get(key);
+    if (real === undefined) {
+      real = fs.existsSync(path.resolve(path.sep, first));
+      seen.set(key, real);
+    }
+    return real;
+  };
+}
+
+/** The result of inspectMcpArgs for the input of the check in progress: one tool call is looked at once. */
+let mcpArgsMemo: WeakMap<object, McpArgs> | null = null;
 
 /** A value under any argument name that is plainly a path on this computer: C:\..., /c/..., ~/..., \\server\..., file:, %VAR%\... */
 function looksLikeLocalPath(v: string): boolean {
@@ -1299,11 +1363,12 @@ function looksLikeLocalPath(v: string): boolean {
 /** A value that may name a file (a relative path, or a path that starts at a root): its credential name is checked. */
 function mayNameCredential(v: string): boolean {
   if (v.length > 4096 || /\s/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || isNetworkPath(v)) return false;
-  if (!/[\\/]/.test(v) && !v.startsWith('.')) return false;
-  const segs = v.split(/[\\/]+/).filter(Boolean);
-  if (isCredentialName(segs[segs.length - 1] ?? '')) return true;
-  // Worth resolving: a parent folder, a credential folder, an 8.3 short name, a .git folder, or a path from a root.
-  return /^[\\/~%$]/.test(v) || segs.some((s) => s === '..' || CREDENTIAL_FOLDERS.has(cleanName(s)) || cleanName(s) === '.git' || /~\d/.test(s));
+  return /[\\/]/.test(v) || v.startsWith('.');
+}
+
+/** A value that may name a file and is worth looking up on disk: a parent folder, an 8.3 short name, or a path from a root. */
+function looseNeedsResolving(v: string): boolean {
+  return /^[\\/~%$]/.test(v) || v.split(/[\\/]+/).some((s) => s === '..' || /~\d/.test(s));
 }
 
 interface McpArgs {
@@ -1322,10 +1387,19 @@ interface McpArgs {
  * path on this computer is checked as a path, and a value that may name a file has its credential name checked.
  */
 function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
+  const hit = mcpArgsMemo?.get(input);
+  if (hit) return hit;
+  const res = inspectMcpArgsOnce(input, ctx);
+  mcpArgsMemo?.set(input, res);
+  return res;
+}
+
+function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   const res: McpArgs = { outside: false, hasUrl: false, any: false };
   const values: string[] = [];
   const loose: string[] = [];
   let nodes = 0;
+  let chars = 0;
   let tooBig = false;
   const visit = (v: unknown, named: boolean, depth: number): void => {
     if (tooBig) return;
@@ -1334,6 +1408,11 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
       return;
     }
     if (typeof v === 'string') {
+      chars += v.length;
+      if (chars > MCP_ARG_MAX_CHARS) {
+        tooBig = true;
+        return;
+      }
       const s = v.trim();
       if (!s) return;
       if (named || looksLikeLocalPath(s)) values.push(s);
@@ -1347,8 +1426,36 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
   visit(input, false, 0);
   // Arguments too big to check in full are treated as naming a place outside the folders: they wait for you.
   if (tooBig) res.outside = true;
+  // Every value as written first: credential names and key folders, with no disk access, so a long list costs little.
+  for (const raw of [...loose, ...values]) {
+    if (/^https?:\/\//i.test(raw)) continue;
+    const why = writtenCredentialReason(raw);
+    if (why) return { ...res, deny: why };
+  }
+  // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
+  const inside = memoInside();
+  const isRealRoot = rootPathChecker();
+  const readable = readableDirs(ctx);
+  const resolved = new Map<string, string>();
+  let budget = MCP_ARG_MAX_RESOLVED;
+  const resolve = (p: string): string | null => {
+    let abs = resolved.get(p);
+    if (abs === undefined) {
+      if (budget <= 0) return null;
+      budget--;
+      abs = resolveAgentPath(p, ctx);
+      resolved.set(p, abs);
+    }
+    return abs;
+  };
   for (const raw of loose) {
-    const cred = credentialReason(resolveAgentPath(raw, ctx), ctx);
+    if (!looseNeedsResolving(raw) || !isRealRoot(raw)) continue;
+    const abs = resolve(raw);
+    if (abs === null) {
+      res.outside = true;
+      break;
+    }
+    const cred = credentialReason(abs, ctx, inside);
     if (cred) return { ...res, deny: cred };
   }
   for (const raw of values) {
@@ -1369,10 +1476,14 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
       }
     }
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
-    const abs = resolveAgentPath(p, ctx);
-    const cred = credentialReason(abs, ctx);
+    const abs = resolve(p);
+    if (abs === null) {
+      res.outside = true;
+      continue;
+    }
+    const cred = credentialReason(abs, ctx, inside);
     if (cred) return { ...res, deny: cred };
-    if (!(inAny(abs, readableDirs(ctx)) || ownSessionFile(abs, ctx))) res.outside = true;
+    if (!(inAny(abs, readable, inside) || ownSessionFile(abs, ctx, inside))) res.outside = true;
   }
   return res;
 }
@@ -1648,6 +1759,7 @@ export function grantFor(toolName: string, input: Input, ctx: ToolContext): Omit
 
 export const createPolicy: CreatePolicy = (): Policy => ({
   check(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): PolicyVerdict {
+    mcpArgsMemo = new WeakMap();
     try {
       const input = isRecord(rawInput) ? rawInput : {};
       const hard = globalDeny(toolName, input);
@@ -1658,14 +1770,19 @@ export const createPolicy: CreatePolicy = (): Policy => ({
       return standing ? allow(standing) : verdict;
     } catch {
       return deny('Dashed could not check this action, so it was refused.');
+    } finally {
+      mcpArgsMemo = null;
     }
   },
 
   allowKey(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): string | null {
+    mcpArgsMemo = new WeakMap();
     try {
       return keyFor(toolName, isRecord(rawInput) ? rawInput : {}, ctx);
     } catch {
       return null;
+    } finally {
+      mcpArgsMemo = null;
     }
   },
 

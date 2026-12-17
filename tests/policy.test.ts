@@ -1096,3 +1096,42 @@ test('46. backslash escapes and brace lists cannot hide a credential name; a wor
   }
 });
 
+test('47. MCP arguments are checked in bounded time; past the limits a call waits for you and is never allowed silently', () => {
+  const pick = { skills: [], mcpServers: ['fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  const write = 'mcp__fs__update_rows';
+  const paths = { paths: Array.from({ length: 10_000 }, (_, i) => `src/components/c${i}.tsx`) };
+  const files = { files: Array.from({ length: 10_000 }, (_, i) => ({ path: `src/components/c${i}.tsx`, content: 'x' })) };
+  const routes = { pages: Array.from({ length: 10_000 }, (_, i) => `/services/page-${i}`) };
+  policy.check(write, { paths: ['src/warm.ts'] }, c); // module and disk caches warm, as in a running server
+  const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  for (const [label, input] of [['paths', paths], ['files', files], ['routes', routes]] as const) {
+    const checks: number[] = [];
+    const keys: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      policy.check(write, input, c);
+      const t1 = performance.now();
+      policy.allowKey(write, input, c);
+      checks.push(t1 - t0);
+      keys.push(performance.now() - t1);
+    }
+    assert.ok(median(checks) < 100 && median(keys) < 100, `${label}: check ${checks.map((n) => n.toFixed(0))} ms, allowKey ${keys.map((n) => n.toFixed(0))} ms`);
+  }
+  // Too many paths to look up on disk: the call waits for you and is never allowed for the run.
+  for (const input of [paths, files]) {
+    assert.equal(expectAsk(write, input, c).canAllowForRun, false);
+    assert.equal(policy.allowKey(write, input, c), null);
+    assert.equal(expectAsk('mcp__fs__read_files', input, c).canAllowForRun, false);
+  }
+  // A credential name anywhere in a long list is still denied.
+  expectDeny('mcp__fs__read_files', { paths: [...paths.paths, path.join(CREDS, '.npmrc')] }, c, /credential/);
+  expectDeny('mcp__fs__read_files', { paths: [...paths.paths, '..\\..\\creds\\.npmrc'] }, c, /credential/);
+  // A huge text value cannot be checked in full, so a read with it waits for you.
+  assert.equal(expectAsk('mcp__fs__read_files', { query: 'x'.repeat(1_100_000) }, c).canAllowForRun, false);
+  // Site routes are not files: a long list of them keeps the plain ask with "allow for this run".
+  assert.equal(expectAsk(write, routes, c).canAllowForRun, true);
+  // A short list of files in the folders still keeps it.
+  assert.equal(expectAsk(write, { paths: paths.paths.slice(0, 20) }, c).canAllowForRun, true);
+});
+
