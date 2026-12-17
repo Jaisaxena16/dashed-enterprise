@@ -207,7 +207,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
 
   // ------------------------------------------------------------ delivery
 
-  /** Why a host may not be sent to, or undefined. An address is judged as it is; a name is looked up and every address it leads to is judged. A name that cannot be looked up is left to fail as an unreachable server. */
+  /** Why a host may not be sent to, or undefined. An address is judged as it is; a name is looked up and every address it leads to is judged. A name that cannot be looked up comes back with no places, and is not sent to. */
   async function placeRefused(host: string): Promise<{ refused?: string; places: string[] }> {
     const bare = host.replace(/^\[|\]$/g, '');
     let places: string[];
@@ -236,13 +236,14 @@ export function createAlerts(deps: AlertsDeps): Alerts {
     if (ch.tokenEnv && !checkEnvName(ch.tokenEnv).ok) return { ok: false, reason: 'its token variable is not one made for ntfy (the name must start with NTFY_)', retry: false };
     const where = await placeRefused(new URL(out.url).hostname);
     if (where.refused) return { ok: false, reason: where.refused, retry: false };
+    // A name that could not be looked up is never sent to unchecked: a plain fetch would look it up again, and a second answer
+    // (127.0.0.1, 169.254.169.254) would go out without the check above. It fails like an unreachable server and is tried again.
+    if (!where.places.length) return { ok: false, reason: 'the server could not be reached (its name could not be looked up)', retry: true };
     try {
       // The address that was checked is the address that is used. A test can inject its own fetch instead.
       const res = deps.fetchFn
         ? await deps.fetchFn(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })
-        : where.places.length
-          ? await pinnedPost(out.url, { headers: out.headers, body: out.body, places: where.places, timeoutMs })
-          : await fetch(out.url, { method: 'POST', headers: out.headers, body: out.body, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+        : await pinnedPost(out.url, { headers: out.headers, body: out.body, places: where.places, timeoutMs });
       if ('body' in res) void (res as Response).body?.cancel().catch(() => undefined);
       if (res.status >= 200 && res.status < 300) return { ok: true };
       if (res.status >= 300 && res.status < 400) return { ok: false, reason: `the server tried to send us somewhere else (${res.status}), which Dashed does not follow`, retry: false };

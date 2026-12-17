@@ -475,6 +475,34 @@ describe('which events send an alert', () => {
       assert.equal(r.ok, false);
       assert.match(r.message, /could not be reached/);
     });
+    test('a name whose lookup fails is never sent to unchecked, even if a second lookup would answer (DNS rebinding)', async () => {
+      const real = globalThis.fetch;
+      const sent: string[] = [];
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        sent.push(String(url));
+        return new Response('ok', { status: 200 });
+      }) as typeof fetch;
+      try {
+        let lookups = 0;
+        const h = harness({
+          allowLoopback: false,
+          delays: [1],
+          resolveFn: async () => {
+            lookups += 1;
+            throw new Error('EAI_AGAIN');
+          },
+        });
+        await h.alerts.addChannel(named('flaky.example.com'));
+        const r = await h.alerts.test(h.alerts.view().channels[0].id);
+        assert.equal(r.ok, false);
+        assert.match(r.message, /could not be reached/);
+        assert.ok(lookups >= 1);
+        assert.deepEqual(sent, [], 'no request went out without the address check');
+        await h.alerts.idle();
+      } finally {
+        globalThis.fetch = real;
+      }
+    });
   });
   test('a held item, a review item and the report each have their own switch', async () => {
     const srv = await listen();
