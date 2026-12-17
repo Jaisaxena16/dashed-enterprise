@@ -74,6 +74,8 @@ export interface AlertsView extends Omit<AlertsConfig, 'channels'> {
   quietNow: boolean;
   /** How many alerts quiet hours are holding. */
   heldCount: number;
+  /** DASHED_ALERTS_LOOPBACK=1 is on, so an address on this computer is allowed. The page checks addresses the same way. */
+  loopback?: boolean;
 }
 
 export const DEFAULT_ALERTS: AlertsConfig = {

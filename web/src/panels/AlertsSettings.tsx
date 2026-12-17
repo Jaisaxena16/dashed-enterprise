@@ -294,6 +294,7 @@ export function AlertsSettingsPanel() {
         key={editing?.channel?.id ?? (editing ? 'new' : 'closed')}
         open={!!editing}
         channel={editing?.channel}
+        loopback={view?.loopback === true}
         onClose={() => setEditing(undefined)}
         onSaved={(v) => {
           setView(v);
@@ -320,7 +321,7 @@ export function AlertsSettingsPanel() {
 
 // ---------------------------------------------------------------- add or change a channel
 
-function ChannelDialog({ open, channel, onClose, onSaved }: { open: boolean; channel?: AlertChannelView; onClose: () => void; onSaved: (v: AlertsView) => void }) {
+function ChannelDialog({ open, channel, loopback, onClose, onSaved }: { open: boolean; channel?: AlertChannelView; loopback: boolean; onClose: () => void; onSaved: (v: AlertsView) => void }) {
   const editing = !!channel;
   const [kind, setKind] = useState<ChannelKind>(channel?.kind ?? 'ntfy');
   const [name, setName] = useState(channel?.name ?? '');
@@ -333,10 +334,11 @@ function ChannelDialog({ open, channel, onClose, onSaved }: { open: boolean; cha
   const [error, setError] = useState('');
 
   const nameCheck = checkChannelName(name);
-  const serverCheck = checkNtfyServer(server, { loopback: false });
+  // An address on this computer passes only when the server allows it (DASHED_ALERTS_LOOPBACK=1), as the server checks.
+  const serverCheck = checkNtfyServer(server, { loopback });
   const topicCheck = checkTopic(topic);
   const envCheck = checkEnvName(tokenEnv);
-  const urlCheck = editing && !url.trim() ? ({ ok: true, value: '' } as const) : checkAlertUrl(url, 'webhook address', { loopback: false });
+  const urlCheck = editing && !url.trim() ? ({ ok: true, value: '' } as const) : checkAlertUrl(url, 'webhook address', { loopback });
   const problems = kind === 'ntfy' ? [nameCheck, serverCheck, topicCheck, envCheck] : [nameCheck, urlCheck];
   const firstProblem = problems.find((c) => !c.ok);
   const show = (c: { ok: boolean; error?: string }) => (touched && !c.ok ? (c as { error: string }).error : undefined);

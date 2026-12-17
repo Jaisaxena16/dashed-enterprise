@@ -199,6 +199,10 @@ describe('addresses', () => {
     assert.equal(alertLink('', 'https://b.example.com/'), 'https://b.example.com/');
     assert.equal(alertLink('', ''), '');
   });
+  test('the view says whether an address on this computer is allowed, so the page checks it the same way', () => {
+    assert.equal(harness({ allowLoopback: true }).alerts.view().loopback, true);
+    assert.equal(harness({ allowLoopback: false }).alerts.view().loopback, false);
+  });
   test('a masked address shows the host and four characters, never the secret path', () => {
     const m = maskUrl('https://hooks.slack.com/services/T0AAAA/B0BBBB/SECRETSECRET1234');
     assert.equal(m, 'https://hooks.slack.com/…1234');

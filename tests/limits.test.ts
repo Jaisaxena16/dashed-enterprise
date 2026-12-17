@@ -9,6 +9,7 @@ import {
   evaluateStart,
   heldAdvice,
   heldTitle,
+  limitsForSave,
   monthStart,
   nextDayStart,
   nextMonthStart,
@@ -209,6 +210,15 @@ describe('the settings accept only sensible limits', () => {
     assert.match(bad({ dailyUsd: 50, monthlyUsd: 40 }), /monthly limit cannot be smaller/);
     const cleared = checkLimits({ dailyUsd: null }, { ...prev, dailyUsd: 10 });
     assert.ok(cleared.ok && cleared.value.dailyUsd === undefined);
+  });
+  test('a limit cleared on the Settings page is removed when it is saved', () => {
+    const saved = { ...prev, dailyUsd: 0.01, monthlyUsd: 40 };
+    const page = checkLimits({ dailyUsd: null, monthlyUsd: '40' }, saved);
+    assert.ok(page.ok);
+    const server = checkLimits(JSON.parse(JSON.stringify(limitsForSave(page.value))), saved);
+    assert.ok(server.ok);
+    assert.equal(server.value.dailyUsd, undefined);
+    assert.equal(server.value.monthlyUsd, 40);
   });
   test('plan guard, quiet hours and report times', () => {
     assert.equal(ok({ planGuard: { pct: 75 } }).planGuard.pct, 75);

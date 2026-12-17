@@ -375,7 +375,7 @@ export function createAlerts(deps: AlertsDeps): Alerts {
   const self: Alerts = {
     view(): AlertsView {
       const { channels, ...rest } = state.config;
-      return { ...rest, channels: channels.map(viewChannel), link: linkNow(), quietNow: isQuiet(), heldCount: totalHeld() };
+      return { ...rest, channels: channels.map(viewChannel), link: linkNow(), quietNow: isQuiet(), heldCount: totalHeld(), loopback: allowLoopback };
     },
 
     async update(input) {

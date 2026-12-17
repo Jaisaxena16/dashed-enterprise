@@ -4,7 +4,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FileText, Gauge } from 'lucide-react';
 import { ROUTES } from '../../../shared/api.ts';
-import { checkLimits, type LimitsSettings } from '../../../shared/limits.ts';
+import { checkLimits, limitsForSave, type LimitsSettings } from '../../../shared/limits.ts';
 import type { WeeklyReport } from '../../../shared/reports.ts';
 import { WEEKDAY_NAMES } from '../../../shared/cadence.ts';
 import { api, path } from '../api.ts';
@@ -82,7 +82,8 @@ export function LimitsSettingsPanel() {
   const save = async () => {
     if (!dirty || !checked.ok || saving) return;
     setSaving(true);
-    const next = await saveSettings({ limits: checked.value });
+    // A cleared amount goes as null so the server removes it (shared/limits.ts limitsForSave).
+    const next = await saveSettings({ limits: limitsForSave(checked.value) as unknown as LimitsSettings });
     setSaving(false);
     if (next) {
       setDraft(toDraft(next.limits));

@@ -172,6 +172,12 @@ export function checkLimits(input: unknown, prev: LimitsSettings): Checked<Limit
   return { ok: true, value: out };
 }
 
+/** Checked limits as the Settings page sends them. checkLimits leaves a cleared amount out, and the server keeps an amount
+ *  that is not sent, so a cleared daily or monthly limit goes as null, which removes it. */
+export function limitsForSave(value: LimitsSettings): Omit<LimitsSettings, 'dailyUsd' | 'monthlyUsd'> & { dailyUsd: number | null; monthlyUsd: number | null } {
+  return { ...value, dailyUsd: value.dailyUsd ?? null, monthlyUsd: value.monthlyUsd ?? null };
+}
+
 // ---------------------------------------------------------------- the clock
 
 const addDays = (y: number, m: number, d: number, n: number) => {
