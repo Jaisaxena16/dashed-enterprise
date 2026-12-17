@@ -2765,6 +2765,19 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     }
     // Working, waiting for an approval, or queued: it reads your message at the start of its next turn.
     k.inbox.push(text);
+    const q = run.status === 'queued' ? queued.get(run.id) : undefined;
+    if (q?.internal.segment?.kind === 'auto') {
+      // The queued turn was one Dashed started by itself (a limit may hold it): it becomes your turn, and yours are never held.
+      const plan: SegmentPlan = { kind: 'owner', messages: k.inbox.splice(0) };
+      q.internal.segment = plan;
+      k.next = plan;
+      run.pendingMessages = 0;
+      run.autoContinues = 0;
+      saveKeep();
+      touch(run, true);
+      pump();
+      return { ...run };
+    }
     run.pendingMessages = k.inbox.length;
     if (a?.paused) a.resumeAfterPause = true; // you paused it, then wrote: carry on with your message
     saveKeep();

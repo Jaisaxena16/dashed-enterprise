@@ -1337,3 +1337,29 @@ test('K1: a message to a session parked before Claude Code started keeps the ear
     ['You: FIRST MESSAGE please do A', 'You: SECOND MESSAGE also do B'],
   );
 });
+
+test('K2: a message to a session whose automatic turn is held by a limit starts at once (your turns are never held)', async () => {
+  const folder = project();
+  let blocked = false;
+  const h = harness({
+    gate: { startGate: () => (blocked ? { ok: false, kind: 'daily', reason: 'the daily limit is reached', wait: 'until midnight', ask: 'Over the daily limit.' } : { ok: true }) },
+    script: (_call, i) => {
+      if (i === 0) {
+        blocked = true; // the limit is reached during the first turn
+        return { session: 'sess-k2', tools: 1 }; // no report: the session would carry on by itself
+      }
+      return { report: { status: 'done', message: 'Did what you asked.' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal two', origin: 'manual', folder });
+  await waitFor(() => {
+    const r = h.runner.get(run.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the automatic turn to be held');
+  await h.runner.send(run.id, 'Stop that and summarise instead');
+  const call = await waitFor(() => h.calls[1], 'your turn to start', 3000);
+  assert.match(call.prompt, /Stop that and summarise instead/);
+  const r = await waitFor(statusOf(h, run.id, 'idle'), 'idle after your turn');
+  assert.equal(r.pendingMessages ?? 0, 0);
+  assert.doesNotMatch(r.currentStep ?? '', /^Held:/);
+});
