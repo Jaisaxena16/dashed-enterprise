@@ -7,6 +7,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { spawnSync } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import type { AddressInfo } from 'node:net';
 
 const NAMES = ['NOTION_TOKEN', 'DASHED_REMOTE_HOST', 'ANTHROPIC_API_KEY'];
@@ -53,11 +54,14 @@ function pinTo(address: string) {
   };
 }
 
-const SECRET_NAME = /_(TOKEN|API_KEY|SECRET)$/i;
+// The rule server/agents/sdk-env.ts strips with, plus every ANTHROPIC_ name (an admin key is one of them).
+const SECRET_NAME = /(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|_KEY$|_PAT(?:$|_)|CREDENTIAL)/i;
+const ANTHROPIC_NAME = /^ANTHROPIC_/i;
+const isSecretName = (k: string): boolean => SECRET_NAME.test(k) || ANTHROPIC_NAME.test(k);
 
-test('the live key names, and any *_TOKEN, *_API_KEY or *_SECRET name, are absent from the test environment', () => {
+test('the live key names, and any secret-shaped or ANTHROPIC_ name, are absent from the test environment', () => {
   for (const name of NAMES) assert.ok(!(name in process.env), `${name} must not be in the environment of a test`);
-  assert.deepEqual(Object.keys(process.env).filter((k) => SECRET_NAME.test(k)), [], 'no secret-shaped names');
+  assert.deepEqual(Object.keys(process.env).filter(isSecretName), [], 'no secret-shaped names');
   assert.equal(process.env.DASHED_TEST_ISOLATION, '1', 'server/user-env.ts sees it is under test');
 });
 
@@ -95,10 +99,51 @@ test('loopback still works: 127.0.0.1, localhost and a name pinned to 127.0.0.1'
 });
 
 test('a child Node process loads the guard too and drops keys it was handed', () => {
-  const script = `const n = ${JSON.stringify(NAMES)}; console.log(JSON.stringify({ present: Object.keys(process.env).filter((k) => n.includes(k) || ${SECRET_NAME}.test(k)), guarded: globalThis.fetch[Symbol.for('dashed.testIsolation')] === true }));`;
+  const script = `const n = ${JSON.stringify(NAMES)}; console.log(JSON.stringify({ present: Object.keys(process.env).filter((k) => n.includes(k) || ${SECRET_NAME}.test(k) || ${ANTHROPIC_NAME}.test(k)), guarded: globalThis.fetch[Symbol.for('dashed.testIsolation')] === true }));`;
   // Obviously fake values: the child must drop them before any of its own code runs.
-  const env = { ...process.env, NOTION_TOKEN: 'fake-not-a-real-token', EXAMPLE_SERVICE_TOKEN: 'fake-not-a-real-token' };
+  const fake = 'fake-not-a-real-value';
+  const env = {
+    ...process.env,
+    NOTION_TOKEN: fake,
+    EXAMPLE_SERVICE_TOKEN: fake,
+    EXAMPLE_ADMIN_KEY: fake,
+    AIMLAPI_KEY: fake,
+    EXAMPLE_PAT: fake,
+    EXAMPLE_DB_PASSWORD: fake,
+    ANTHROPIC_EXAMPLE_SETTING: fake,
+  };
   const out = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8', windowsHide: true });
   assert.equal(out.status, 0, 'the child ran');
   assert.deepEqual(JSON.parse(out.stdout.trim()), { present: [], guarded: true });
+});
+
+test('a Worker running eval code is refused (it would not load the guard); a file Worker is not', async () => {
+  let worker: Worker | undefined;
+  assert.throws(
+    () => {
+      worker = new Worker('1', { eval: true });
+    },
+    (err: NodeJS.ErrnoException) => err.code === 'ERR_TEST_EVAL_WORKER',
+  );
+  await worker?.terminate();
+  const file = new Worker(new URL(`data:text/javascript,${encodeURIComponent("import { parentPort } from 'node:worker_threads'; parentPort.postMessage(globalThis.fetch[Symbol.for('dashed.testIsolation')] === true);")}`));
+  const guarded = await new Promise((resolve, reject) => {
+    file.once('message', resolve);
+    file.once('error', reject);
+  });
+  await file.terminate();
+  assert.equal(guarded, true, 'a file Worker loads the guard');
+});
+
+test('a named pipe on another machine is refused; a local one still works', { skip: process.platform !== 'win32' && 'Windows pipe paths' }, async (t) => {
+  // A UNC pipe path would be opened over SMB. The .invalid name never resolves, so a missing guard reaches nothing real.
+  for (const remote of [`\\\\${FAR_NAME}\\pipe\\dashed-check`, `//${FAR_NAME}/pipe/dashed-check`]) {
+    assert.ok(isBlocked(await outcome(() => net.connect({ path: remote }))), `options path ${remote}`);
+    assert.ok(isBlocked(await outcome(() => net.connect(remote))), `string path ${remote}`);
+  }
+  const local = `\\\\.\\pipe\\dashed-isolation-${process.pid}`;
+  const server = net.createServer((s) => s.end());
+  await new Promise<void>((resolve) => server.listen(local, resolve));
+  t.after(() => server.close());
+  assert.equal(await outcome(() => net.connect({ path: local })), null, 'a local pipe');
 });
