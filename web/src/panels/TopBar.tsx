@@ -38,6 +38,9 @@ export interface StateLink {
   view: View;
 }
 
+/** A chip's full words, for its tooltip and its screen reader label: a squeezed chip shows only the start of its word. */
+export const chipText = (l: Pick<StateLink, 'word' | 'detail'>): string => `${l.word}. ${l.detail}`;
+
 /** What the top line says about each connection, and which page fixes it. Pure, so it can be tested. */
 export function stateLinks(
   status: IntegrationStatus | undefined,
@@ -263,13 +266,13 @@ export default function TopBar() {
       <div className="tb-state" aria-label="System state">
         <LiveChip state={live} />
         {claude ? (
-          <button type="button" className={cx('tb-chip tip', `is-${claude.tone}`)} data-tip={claude.detail} aria-label={`${claude.word}. ${claude.detail}`} onClick={() => setView(claude.view)}>
+          <button type="button" className={cx('tb-chip tip', `is-${claude.tone}`)} data-tip={chipText(claude)} aria-label={chipText(claude)} onClick={() => setView(claude.view)}>
             <span className="tb-chip__dot" aria-hidden />
             <span className="tb-chip__word">{claude.word}</span>
           </button>
         ) : null}
         {trouble.map((l) => (
-          <button key={l.key} type="button" className={cx('tb-chip tip', `is-${l.tone}`)} data-tip={l.detail} aria-label={`${l.word}. ${l.detail}`} onClick={() => setView(l.view)}>
+          <button key={l.key} type="button" className={cx('tb-chip tip', `is-${l.tone}`)} data-tip={chipText(l)} aria-label={chipText(l)} onClick={() => setView(l.view)}>
             <span className="tb-chip__dot" aria-hidden />
             <span className="tb-chip__word">{l.word}</span>
           </button>

@@ -1744,11 +1744,10 @@
 }
 .tb-chip {
   display: inline-flex;
-  /* Chips give way (ending in an ellipsis; the full words are in the tooltip) rather than sliding over the tabs. */
+  /* Chips give way (the word ends in an ellipsis, see .tb-chip__word; the full words are in the tooltip) rather than
+     sliding over the tabs. The chip itself must not clip: its tooltip is its own ::after, drawn below it. */
   flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   align-items: center;
   gap: 6px;
   min-height: 32px;
