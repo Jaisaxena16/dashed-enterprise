@@ -61,7 +61,7 @@ import { AgentAvatar, Button, Empty, IconButton, SPRING, SPRING_SOFT, Segmented,
 import { BulkBar, SelectBox } from '../ui/insightKit.tsx';
 import { useRovingCards } from '../ui/roving.ts';
 import { setDragPin, useWindowedList } from '../ui/useWindow.ts';
-import { taskAssignUndo, taskMoveUndo } from '../ui/insight.ts';
+import { taskAssignUndo, taskMoveUndo, tasksNeedingYou } from '../ui/insight.ts';
 import { useTaskSelection } from './taskSelect.ts';
 import { Badge, LeadStat, PageHero } from './vwKit.tsx';
 import { ResultMark } from './ResultBlock.tsx';
@@ -1759,6 +1759,7 @@ function TasksBulk({ tasks, agents }: { tasks: Task[]; agents: AgentDef[] }) {
 
 export default function TasksView() {
   const tasks = useDashed((s) => s.tasks);
+  const needs = useDashed((s) => s.needs);
   const agents = useDashed((s) => s.agents);
   const fresh = useFreshIds(pickCreatedTask);
   const assigned = useFxCounts(pickAssignedTask);
@@ -1805,8 +1806,8 @@ export default function TasksView() {
   );
   const visible = useMemo(() => tasks.filter((t) => (!dept || t.category === dept) && (!q || haystack(t).includes(q))), [tasks, dept, q]);
   const openCount = tasks.filter((t) => !isDone(t)).length;
-  // A result waiting for review is a thing that needs you, the same as the Review item in Needs you.
-  const needsYou = tasks.filter((t) => (!isDone(t) && t.update?.state === 'needs_you') || t.result?.state === 'ready').length;
+  // A result waiting for review needs you through its Review item, so this count and the Needs you list agree.
+  const needsYou = tasksNeedingYou(tasks, needs);
   const inProgress = tasks.filter((t) => taskRole(t) === 'active').length;
   const waitingCount = tasks.filter((t) => taskRole(t) === 'waiting').length;
   const doneCount = tasks.length - openCount;

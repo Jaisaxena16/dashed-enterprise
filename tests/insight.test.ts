@@ -26,6 +26,7 @@ import {
   sparkGeometry,
   taskAssignUndo,
   taskMoveUndo,
+  tasksNeedingYou,
   toggleSelected,
   viewIndexForKey,
   viewSlide,
@@ -359,4 +360,28 @@ test('a view comes out of the rail: in from the left, and from below or above by
   assert.deepEqual(viewSlide(4, 1, false), { x: -24, y: -12 });
   assert.deepEqual(viewSlide(2, 2, false), { x: -24, y: 0 });
   assert.deepEqual(viewSlide(0, 3, true), { x: 0, y: 0 });
+});
+
+// ---------------------------------------------------------------- tasks that need you
+
+test('tasksNeedingYou counts what Needs you lists: a pending Review item, not a ready result on the card', () => {
+  const ready = { state: 'ready' } as const;
+  const tasks = [
+    { id: 'a', status: 'Waiting for approval', result: ready },
+    // The Review item was dismissed: the result is still on the card, but Needs you no longer lists it.
+    { id: 'b', status: 'In Progress', result: ready },
+    // A result on a task already finished raises no item.
+    { id: 'c', status: 'Completed', result: ready },
+    { id: 'd', status: 'In Progress', update: { state: 'needs_you' } },
+    { id: 'e', status: 'Completed', update: { state: 'needs_you' } },
+    // A finished task under a status of your own (its role says done) is not counted either.
+    { id: 'f', status: 'Shipped', statusRole: 'done', update: { state: 'needs_you' } },
+  ] as never[];
+  const needs = [
+    { kind: 'review', status: 'pending', taskId: 'a' },
+    { kind: 'review', status: 'dismissed', taskId: 'b' },
+    { kind: 'tool', status: 'pending', taskId: 'c' },
+  ] as never[];
+  assert.equal(tasksNeedingYou(tasks, needs), 2);
+  assert.equal(tasksNeedingYou(tasks, []), 1);
 });

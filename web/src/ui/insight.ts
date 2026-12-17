@@ -300,6 +300,19 @@ export function countsOf(s: {
 
 export const sameCounts = (a: Counts, b: Counts): boolean => (Object.keys(a) as (keyof Counts)[]).every((k) => a[k] === b[k]);
 
+/**
+ * Tasks that need you: an open task whose update asks for you, or a task with a Review item waiting in Needs you. The
+ * Review item, not the result on the card, is what counts, so the Tasks page and the Needs you list always agree (a
+ * dismissed item or a result on a finished task is not counted twice or shown where it cannot be found).
+ */
+export function tasksNeedingYou(
+  tasks: readonly (Pick<Task, 'id' | 'status' | 'update'> & Partial<Pick<Task, 'statusRole'>>)[],
+  needs: readonly Pick<NeedItem, 'kind' | 'status' | 'taskId'>[],
+): number {
+  const reviews = new Set(needs.filter((n) => n.kind === 'review' && n.status === 'pending' && n.taskId).map((n) => n.taskId));
+  return tasks.filter((t) => (!isDone(t) && t.update?.state === 'needs_you') || reviews.has(t.id)).length;
+}
+
 // ---------------------------------------------------------------- sparklines
 
 export interface SparkGeometry {
