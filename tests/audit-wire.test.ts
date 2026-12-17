@@ -8,6 +8,8 @@ import path from 'node:path';
 import { createAudit, runAs } from '../server/audit.ts';
 import { auditAgents, auditBus, auditTasks, createBackupService } from '../server/audit-wire.ts';
 import type { ServerEvent } from '../shared/api.ts';
+import { buildReport } from '../shared/reports.ts';
+import { DEFAULT_TASK_STATUSES } from '../shared/tasks.ts';
 
 function scratch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-aw-'));
@@ -48,6 +50,49 @@ test('tasks: create, update and remove are recorded with the actor, only after t
     assert.match(events[1].summary, /status, title|title, status/);
     assert.equal(events[2].ids?.task, 't1');
     assert.match(events[0].summary, /Ship it now|Ship it/);
+  } finally {
+    s.done();
+  }
+});
+
+test('tasks: a status batch (the Chief of Staff Apply) is recorded per task that moved, and the weekly report counts it', async () => {
+  const s = scratch();
+  try {
+    const list = new Map<string, { id: string; title: string; status: string }>([
+      ['t1', { id: 't1', title: 'Website refresh', status: 'In Progress' }],
+      ['t2', { id: 't2', title: 'Data sources', status: 'Testing' }],
+      ['t3', { id: 't3', title: 'Already there', status: 'Completed' }],
+      ['t4', { id: 't4', title: 'Refused', status: 'In Progress' }],
+    ]);
+    const raw = {
+      get: (id: string) => list.get(id),
+      async applyStatuses(items: { taskId: string; to: string }[]) {
+        let ok = 0;
+        const failed: string[] = [];
+        for (const i of items) {
+          if (i.taskId === 't4') failed.push(i.taskId);
+          else (list.get(i.taskId)!.status = i.to), ok++;
+        }
+        return { ok, failed };
+      },
+    };
+    const tasks = auditTasks(raw as never, s.audit) as unknown as typeof raw;
+    const res = await runAs('you', () =>
+      tasks.applyStatuses([
+        { taskId: 't1', to: 'Completed' },
+        { taskId: 't2', to: 'On Hold' },
+        { taskId: 't3', to: 'Completed' },
+        { taskId: 't4', to: 'Completed' },
+      ]),
+    );
+    assert.deepEqual(res, { ok: 3, failed: ['t4'] });
+    const events = await s.audit.read();
+    assert.deepEqual(events.map((e) => [e.kind, e.actor, e.ids?.task, e.data?.status]).sort(), [
+      ['task.updated', 'you', 't1', 'Completed'],
+      ['task.updated', 'you', 't2', 'On Hold'],
+    ]);
+    const report = buildReport({ events, runs: [], agents: [], statuses: DEFAULT_TASK_STATUSES, from: new Date(0), to: new Date(Date.now() + 60_000), kind: 'manual' });
+    assert.equal(report.tasksFinished, 1);
   } finally {
     s.done();
   }

@@ -46,6 +46,23 @@ export function auditTasks<T extends Tasks>(tasks: T, audit: Audit): T {
       );
       return result;
     },
+    // A status batch (the Chief of Staff's Apply) is recorded per task that really moved, the same as a single update, so
+    // the trail and the weekly report count tasks finished that way.
+    async applyStatuses(orig, [items]) {
+      const key = (t: Task | undefined): string | undefined => (t ? `${t.statusId ?? ''}|${t.status}` : undefined);
+      const before = new Map<string, string | undefined>();
+      for (const item of Array.isArray(items) ? items : []) {
+        const id = (item as { taskId?: unknown } | undefined)?.taskId;
+        if (typeof id === 'string' && !before.has(id)) before.set(id, key(tasks.get(id)));
+      }
+      const result = await orig(items);
+      for (const [id, was] of before) {
+        const task = tasks.get(id);
+        if (!task || key(task) === was) continue;
+        audit.record('task.updated', currentActor(), `Updated task "${task.title}" (status).`, { task: id }, { fields: ['status'], status: task.status });
+      }
+      return result;
+    },
     async remove(orig, [id]) {
       const title = tasks.get(id)?.title;
       const result = await orig(id);
