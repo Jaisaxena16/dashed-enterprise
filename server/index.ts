@@ -34,7 +34,7 @@ import { readRunFile, revealRunFile } from './run-files.ts';
 import { JsonStore } from './store.ts';
 import { AUDIT_MAX_LIMIT, auditToCsv, auditToJsonl, createAudit, currentActor, runAs, settingsDiff } from './audit.ts';
 import { createSettingsSaver } from './settings-saver.ts';
-import { auditAgents, auditBus, auditTasks, createBackupService } from './audit-wire.ts';
+import { auditAgents, auditBus, auditNotStarted, auditTasks, createBackupService } from './audit-wire.ts';
 import { createNotices } from './notices.ts';
 import { rootsFromInput } from './settings-input.ts';
 import { VERSION } from './version.ts';
@@ -166,6 +166,7 @@ sessions = createSessions({
   ...base,
   raiseNeed: (n) => runner.raiseNeed(n),
   decideNeed: (id, decision) => runner.decide(id, decision),
+  needs: () => runner.needs(),
   hookToken,
 });
 // The Chief of Staff's dispatcher.
@@ -194,6 +195,8 @@ runner = createRunner({
   onHold: (run, check) => limits.onHold(run, check),
   onRelease: (run) => limits.onRelease(run),
   onDropHeld: (run) => limits.onDrop(run),
+  // Start on a proposal that started nothing: the trail says so, and never records it as an approval.
+  onProposalNotStarted: (need, reason) => auditNotStarted(audit, need, reason),
 });
 limits = createLimits({ ...base, runner, registry, audit, startHeldSchedule: (id) => schedules.startHeld(id) });
 auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });

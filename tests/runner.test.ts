@@ -27,6 +27,9 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { JsonStore } = await import('../server/store.ts');
 const { Bus } = await import('../server/events.ts');
+const { HttpError } = await import('../server/http.ts');
+const { createAudit } = await import('../server/audit.ts');
+const { auditBus, auditNotStarted } = await import('../server/audit-wire.ts');
 const { DATA_DIR, WORKTREES_DIR, canonical } = await import('../server/paths.ts');
 const { DEFAULT_SETTINGS } = await import('../shared/types.ts');
 
@@ -89,7 +92,7 @@ interface Harness {
 
 const runners: Runner[] = [];
 
-function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld'>>; projects?: RunnerDeps['projects'] } = {}): Harness {
+function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld' | 'onProposalNotStarted'>>; projects?: RunnerDeps['projects'] } = {}): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const grants: Grant[] = [];
@@ -542,6 +545,80 @@ test('raiseNeed and decide for other kinds call the onNeedDecided handlers', asy
   const again = await h.runner.decide(need.id, 'dismiss');
   assert.equal(again.status, 'allowed', 'deciding twice changes nothing');
   await assert.rejects(h.runner.decide('need-missing', 'allow'), /No such item/);
+});
+
+test('Start on a proposal that starts nothing is not recorded as allowed: the item goes back to Needs you and says why', async () => {
+  const h = harness();
+  let fail = true;
+  h.runner.onNeedDecided(async (n, d) => {
+    if (fail && n.kind === 'dispatch' && d === 'start') throw new HttpError(409, 'Researcher is paused. Resume it on the Agents page to give it new work.');
+  });
+  const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'It has been waiting a week.', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+  await assert.rejects(h.runner.decide(need.id, 'start', 'Keep it short.'), /Researcher is paused/);
+  const back = h.runner.needs().find((n) => n.id === need.id)!;
+  assert.equal(back.status, 'pending');
+  assert.equal(back.decidedAt, undefined);
+  assert.equal(back.note, undefined, 'the note goes with the next Start');
+  fail = false;
+  const decided = await h.runner.decide(need.id, 'start');
+  assert.equal(decided.status, 'allowed', 'Start works once the agent can start');
+  // Only a Start on a proposal: a failing handler for any other decision leaves the decision as it was.
+  fail = true;
+  const other = h.runner.raiseNeed({ kind: 'statuses', title: 'Status updates', risk: 'low', reason: 'x', statuses: [] });
+  h.runner.onNeedDecided(async (n) => {
+    if (n.id === other.id) throw new Error('Notion is down');
+  });
+  assert.equal((await h.runner.decide(other.id, 'apply')).status, 'allowed');
+});
+
+test('while a Start on a proposal waits for its run, any other press on that item gets 409, and the Start still goes through', async () => {
+  const h = harness();
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  h.runner.onNeedDecided(async (n, d) => {
+    if (n.kind === 'dispatch' && d === 'start') await gate; // stands in for the router wait inside runner.start
+  });
+  const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'x', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+  const first = h.runner.decide(need.id, 'start');
+  await new Promise((r) => setImmediate(r));
+  const statuses = () => h.events.filter((e) => e.t === 'need' && e.need.id === need.id).map((e) => (e as { need: NeedItem }).need.status);
+  assert.deepEqual(statuses(), ['pending'], 'other screens still see it pending during the wait');
+  await assert.rejects(h.runner.decide(need.id, 'start'), (err: unknown) => err instanceof HttpError && err.status === 409 && /already working on this item/.test(err.message));
+  await assert.rejects(h.runner.decide(need.id, 'dismiss', 'Closed on the phone'), (err: unknown) => err instanceof HttpError && err.status === 409, 'a Dismiss during the wait is refused, not silently ignored');
+  open();
+  assert.equal((await first).status, 'allowed');
+  assert.deepEqual(statuses(), ['pending', 'allowed']);
+  // Once settled, deciding again changes nothing, as before.
+  assert.equal((await h.runner.decide(need.id, 'dismiss')).status, 'allowed');
+});
+
+test('the audit trail shows a Start that started nothing as such, never as an approval; a Start that works is one approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-audit-start-'));
+  try {
+    const audit = createAudit({ dir: path.join(dir, 'audit') });
+    const h = harness({ gate: { onProposalNotStarted: (n, reason) => auditNotStarted(audit, n, reason) } });
+    let fail = true;
+    h.runner.onNeedDecided(async (n, d) => {
+      if (fail && n.kind === 'dispatch' && d === 'start') throw new HttpError(409, 'Researcher is paused. Resume it on the Agents page to give it new work.');
+    });
+    const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'It has been waiting a week.', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+    const allowedEvents = () => h.events.filter((e) => e.t === 'need' && e.need.id === need.id && e.need.status === 'allowed').length;
+    await assert.rejects(h.runner.decide(need.id, 'start'), /Researcher is paused/);
+    assert.equal(allowedEvents(), 0, 'a Start that started nothing is never announced as allowed');
+    fail = false;
+    assert.equal((await h.runner.decide(need.id, 'start')).status, 'allowed');
+    assert.equal(allowedEvents(), 1);
+    // The trail as Dashed writes it: the bus (approvals) plus the runner's hook (a Start that started nothing).
+    auditBus({ on: (fn) => { for (const e of h.events) fn(e); return () => undefined; } }, audit, { runs: [], needs: [] });
+    const trail = (await audit.read()).filter((e) => e.kind === 'approval.decided' && e.ids?.need === need.id);
+    assert.equal(trail.length, 2);
+    const notStarted = trail.filter((e) => e.data?.decision === 'not started');
+    assert.equal(notStarted.length, 1);
+    assert.match(notStarted[0].summary, /^Start pressed, but nothing started: Chief of Staff suggests: Researcher on New Data Sources\. Researcher is paused/);
+    assert.equal(trail.filter((e) => e.data?.decision === 'allowed').length, 1, 'only the Start that worked is an approval');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('recover(): runs left running become interrupted, their approvals and diffs expire, PIDs are cleared', async () => {

@@ -195,6 +195,23 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: Ca
   };
 }
 
+/** A busy machine: every write waits in the store's own queue first, so store.flush() still covers it. */
+function slowDisk(store: JsonStore, ms = 80): void {
+  const s = store as unknown as { enqueue: (key: string, job: () => Promise<void>) => Promise<void> };
+  const enqueue = s.enqueue.bind(store);
+  s.enqueue = (key, job) =>
+    enqueue(key, async () => {
+      await new Promise((r) => setTimeout(r, ms));
+      await job();
+    });
+}
+
+/** A tick saves in the background (write, then publish): wait for every queued write, then for the publish that follows it. */
+async function savedAndPublished(store: JsonStore): Promise<void> {
+  await store.flush();
+  await new Promise((r) => setImmediate(r));
+}
+
 const input = (over: Record<string, unknown> = {}) => ({ name: 'Pipeline check', agentId: 'researcher', prompt: 'Summarise the pipeline.', cadence: daily('08:30'), ...over });
 
 describe('creating and changing schedules', () => {
@@ -350,6 +367,7 @@ describe('creating and changing schedules', () => {
   test('a held schedule lets its item go when Autopilot is switched off and on, and stops saving every minute', async () => {
     const calls: string[] = [];
     const h = harness({ now: at(8, 0), canStart: () => refusal(), holds: { held: () => void calls.push('held'), released: (id) => void calls.push(`released ${id}`) } });
+    slowDisk(h.store);
     const s = await h.svc.create(input());
     h.setNow(at(8, 31));
     await h.svc.tick();
@@ -361,13 +379,13 @@ describe('creating and changing schedules', () => {
     assert.ok(calls.includes(`released ${s.id}`), 'the Held item is let go');
     const v = h.svc.list()[1];
     assert.notEqual(v.lastStatus, 'held', 'no longer says held');
-    await new Promise((r) => setTimeout(r, 50));
+    await savedAndPublished(h.store);
     const before = h.events.length;
     h.setNow(at(10, 2));
     await h.svc.tick();
     h.setNow(at(10, 3));
     await h.svc.tick();
-    await new Promise((r) => setTimeout(r, 50));
+    await savedAndPublished(h.store);
     assert.equal(h.events.length, before, 'later ticks save and publish nothing');
     assert.equal(h.started.length, 0);
     assert.equal(await h.svc.startHeld(s.id), false, 'nothing is held now');

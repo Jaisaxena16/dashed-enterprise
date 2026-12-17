@@ -205,12 +205,13 @@ interface Harness {
   calls: Call[];
   storeDir: string;
   bus: InstanceType<typeof Bus>;
+  store: InstanceType<typeof JsonStore>;
 }
 
 const runners: Runner[] = [];
 let storeCount = 0;
 
-function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string } } }): Harness {
+function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string }; onHold?: (run: Run) => void; onRelease?: (run: Run) => void }; errorRetryMs?: number[] }): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const events: ServerEvent[] = [];
@@ -283,11 +284,11 @@ function harness(opts: { script: (call: Call, index: number) => Spec; agents?: A
     ...(opts.gate ?? {}),
     claudeJson: () => ({ projects: { [ROOT]: { hasTrustDialogAccepted: true } } }), // the test folders count as trusted
     claudeDir: path.join(TMP, 'no-user-claude'),
-    timing: { restartDelayMs: 60, unknownLimitMs: 150, staggerMs: 40, errorRetryMs: [40, 40, 40], minLimitMs: 100, limitBackoffMs: 600 },
+    timing: { restartDelayMs: 60, unknownLimitMs: 150, staggerMs: 40, errorRetryMs: opts.errorRetryMs ?? [40, 40, 40], minLimitMs: 100, limitBackoffMs: 600 },
   });
   runner.onFinished((r) => finished.push(r));
   runners.push(runner);
-  return { runner, events, finished, errors, settings, calls, storeDir, bus };
+  return { runner, events, finished, errors, settings, calls, storeDir, bus, store };
 }
 
 async function waitFor<T>(fn: () => T | undefined | false, what: string, ms = 8000): Promise<T> {
@@ -315,6 +316,17 @@ function gate(): { promise: Promise<void>; open: () => void } {
   let open: () => void = () => {};
   const promise = new Promise<void>((r) => (open = r));
   return { promise, open };
+}
+
+/** A busy machine: every write waits in the store's own queue first, so store.flush() still covers it. */
+function slowDisk(store: InstanceType<typeof JsonStore>, ms = 80): void {
+  const s = store as unknown as { enqueue: (key: string, job: () => Promise<void>) => Promise<void> };
+  const enqueue = s.enqueue.bind(store);
+  s.enqueue = (key, job) =>
+    enqueue(key, async () => {
+      await new Promise((r) => setTimeout(r, ms));
+      await job();
+    });
 }
 
 after(async () => {
@@ -701,9 +713,10 @@ test('shutdown parks a working session, and recover() resumes it after the resta
   await second.runner.stop(run.id);
 });
 
-test('recover(): working keep runs park and resume, idle stays idle, parked keeps its time, queued keep runs are queued again', async () => {
+// On a slow disk, recovery's own saves outlast the restart delay: the parked session falls due during recovery and starts when it ends.
+const recoverKeepRuns = async (slow: boolean) => {
   const folder = project();
-  const storeDir = path.join(DATA_DIR, 'keep-recover');
+  const storeDir = path.join(DATA_DIR, slow ? 'keep-recover-slow' : 'keep-recover');
   const seed = new JsonStore(storeDir);
   const base = {
     agentId: 'researcher',
@@ -734,12 +747,15 @@ test('recover(): working keep runs park and resume, idle stays idle, parked keep
 
   // Four open sessions of one agent: allow them all (the cap is tested above).
   const h = harness({ storeDir, settings: { perAgentSessions: 5 }, script: () => ({ report: { status: 'done', message: 'Recovered.' } }) });
+  if (slow) slowDisk(h.store);
   await h.runner.recover();
-  // The resume is queued at once, so on a fast machine the run may already be working again or done; the resume itself is
-  // proven by the waits below. While it is still parked, the reason must be the restart.
+  // The restart park falls due after restartDelayMs. When recovery takes longer (a busy machine, a slow disk), the session was
+  // queued during recovery and recover() started it as it finished: it may already be starting, working or done. The resume
+  // itself is proven by the waits below. While it is still parked, the reason must be the restart.
   const w = h.runner.get('run-k-working');
-  assert.ok(['parked', 'working', 'idle'].includes(String(w?.status)), `unexpected status ${w?.status}`);
+  assert.ok(['parked', 'starting', 'working', 'idle'].includes(String(w?.status)), `unexpected status ${w?.status}`);
   if (w?.status === 'parked') assert.equal(w.parkReason, 'restart');
+  if (slow) assert.notEqual(w?.status, 'parked', 'on a slow disk the park falls due during recovery');
   assert.equal(h.runner.get('run-k-idle')?.status, 'idle');
   assert.equal(h.runner.get('run-k-parked')?.parkedUntil, later);
   const status = (id: string) => h.runner.needs().find((n) => n.id === id)?.status;
@@ -750,12 +766,17 @@ test('recover(): working keep runs park and resume, idle stays idle, parked keep
   await waitFor(() => h.runner.get('run-k-queued')?.goalDoneAt, 'the queued session to start');
   const resumed = h.calls.find((c) => c.resume === 'sess-w');
   assert.equal(resumed?.prompt, KEEP_RESTART_PROMPT);
+  assert.equal(h.calls.filter((c) => c.resume === 'sess-w').length, 1, 'the session resumes once');
   assert.ok(h.calls.some((c) => c.prompt === 'Queued first turn' && c.resume === undefined));
   assert.equal(h.runner.get('run-k-parked')?.status, 'parked', 'a usage-limit park keeps its own time');
   assert.equal(h.runner.get('run-k-idle')?.status, 'idle');
   assert.ok(!h.calls.some((c) => c.resume === 'sess-p' || c.resume === 'sess-i'));
   for (const id of ['run-k-working', 'run-k-idle', 'run-k-parked', 'run-k-queued']) await h.runner.stop(id);
-});
+};
+
+test('recover(): working keep runs park and resume, idle stays idle, parked keeps its time, queued keep runs are queued again', () => recoverKeepRuns(false));
+
+test('recover() on a slow disk: a restart park that falls due during recovery starts once recovery is over', () => recoverKeepRuns(true));
 
 // ---------------------------------------------------------------- runs that do not keep working
 
@@ -1310,4 +1331,183 @@ test('limits: Start anyway covers the one turn it was given for, and the session
   assert.equal(h.calls.length, 1, 'only the turn that was started anyway ran');
   assert.match(held.currentStep ?? '', /daily limit/);
   await h.runner.stop(run.id);
+});
+
+// ---------------------------------------------------------------- round 2 review (runner)
+
+test('K1: a message to a session parked before Claude Code started keeps the earlier unsent message; both go, oldest first', async () => {
+  const folder = project();
+  const h = harness({
+    errorRetryMs: [3000, 3000, 3000], // the parked session must still be parked when the second message arrives
+    script: (_call, i) => {
+      if (i === 0) return { session: 'sess-k1', report: { status: 'done', message: 'First goal done.' } };
+      if (i === 1 || i === 2) return { throwBeforeInit: 'spawn claude ENOENT' }; // the owner turn never reaches Claude Code
+      return { report: { status: 'done', message: 'Done again.' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal one', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after turn 1');
+  await h.runner.send(run.id, 'FIRST MESSAGE please do A');
+  await waitFor(statusOf(h, run.id, 'parked'), 'parked after the crash');
+  await h.runner.send(run.id, 'SECOND MESSAGE also do B');
+  const next = await waitFor(() => h.calls[3], 'the next owner turn');
+  assert.match(next.prompt, /FIRST MESSAGE[\s\S]*SECOND MESSAGE/, 'both messages, oldest first');
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after the owner turn');
+  assert.deepEqual(
+    (await userSteps(h, run.id)).map((s) => s.label),
+    ['You: FIRST MESSAGE please do A', 'You: SECOND MESSAGE also do B'],
+  );
+});
+
+test('K2: a message to a session whose automatic turn is held by a limit starts at once (your turns are never held)', async () => {
+  const folder = project();
+  let blocked = false;
+  const h = harness({
+    gate: { startGate: () => (blocked ? { ok: false, kind: 'daily', reason: 'the daily limit is reached', wait: 'until midnight', ask: 'Over the daily limit.' } : { ok: true }) },
+    script: (_call, i) => {
+      if (i === 0) {
+        blocked = true; // the limit is reached during the first turn
+        return { session: 'sess-k2', tools: 1 }; // no report: the session would carry on by itself
+      }
+      return { report: { status: 'done', message: 'Did what you asked.' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal two', origin: 'manual', folder });
+  await waitFor(() => {
+    const r = h.runner.get(run.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the automatic turn to be held');
+  await h.runner.send(run.id, 'Stop that and summarise instead');
+  const call = await waitFor(() => h.calls[1], 'your turn to start', 3000);
+  assert.match(call.prompt, /Stop that and summarise instead/);
+  const r = await waitFor(statusOf(h, run.id, 'idle'), 'idle after your turn');
+  assert.equal(r.pendingMessages ?? 0, 0);
+  assert.doesNotMatch(r.currentStep ?? '', /^Held:/);
+});
+
+test('K4: after a restart a session the owner wrote to still rests on their words (ownerSpoke is read back)', async () => {
+  const folder = project();
+  const seen: boolean[] = [];
+  const script = (call: Call, i: number): Spec => {
+    seen.push(call.dashed?.ownerAsked?.() === true);
+    if (call.prompt === KEEP_RESTART_PROMPT) return { report: { status: 'done', message: 'done' } };
+    if (i === 0) return { session: 'sess-k4', report: { status: 'done', message: 'dragged goal done' } };
+    return { hang: true };
+  };
+  const h = harness({ script });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'A task from the board', origin: 'drag', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  await h.runner.send(run.id, 'Owner: please dispatch the follow-up jobs');
+  await waitFor(() => seen.length >= 2, 'the owner turn');
+  await h.runner.shutdown();
+  const h2 = harness({ script, storeDir: h.storeDir });
+  await h2.runner.recover();
+  await waitFor(() => seen.length >= 3, 'the restart turn');
+  assert.deepEqual(seen, [false, true, true], 'drag: no; their message: yes; the restart turn still rests on their message');
+});
+
+test('K5: a message sent while a turn works is kept when the folder leaves Settings before the next turn', async () => {
+  const folder = project();
+  const other = project('elsewhere');
+  const g = gate();
+  const h = harness({ script: (_call, i) => (i === 0 ? { session: 'sess-k5', gate: g.promise } : { report: { status: 'done', message: 'ok' } }) });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Folder job', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'working'), 'working');
+  await h.runner.send(run.id, 'IMPORTANT MESSAGE for the next turn');
+  assert.equal(h.runner.get(run.id)?.pendingMessages, 1);
+  h.settings.roots = [canonical(other)];
+  g.open();
+  const idle = await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  assert.match(idle.currentStep ?? '', /folder is no longer allowed/);
+  assert.equal(idle.pendingMessages, 1, 'the message waits in the inbox');
+  h.settings.roots = [canonical(ROOT)];
+  await h.runner.send(run.id, 'second');
+  const next = await waitFor(() => h.calls[1], 'the next turn');
+  assert.match(next.prompt, /IMPORTANT MESSAGE for the next turn[\s\S]*second/);
+});
+
+test('K6: recover() starts no session until every leftover process is checked, so a resumed session never keeps its old process', async () => {
+  const folder = project();
+  const storeDir = path.join(DATA_DIR, 'keep-recover-race');
+  const seed = new JsonStore(storeDir);
+  const base = { agentId: 'researcher', origin: 'manual' as const, folder: canonical(folder), outputDir: path.join(TMP, 'out'), createdAt: now(), pick: { skills: [], mcpServers: [], reasons: {}, method: 'core' as const }, skillsUsed: [], stepCount: 0, files: [], keepWorking: true };
+  await seed.write('runs', [
+    { ...base, id: 'run-old-oneoff', title: 'Old', prompt: 'o', status: 'done', keepWorking: undefined },
+    { ...base, id: 'run-x', title: 'Working', prompt: 'w', status: 'working', sessionId: 'sess-x', segments: 1 },
+  ]);
+  // Dashed crashed with processes recorded for two runs. Checking each one takes time (tasklist and PowerShell on Windows),
+  // longer in total than the 60 ms restart delay of this harness.
+  const t = Date.now() - 60_000;
+  await seed.write('pids', { 'run-old-oneoff': [999991, 999993, 999995], 'run-x': [999992] });
+  await seed.write('pid-starts', { '999991': t, '999993': t, '999995': t, '999992': t });
+  await seed.flush();
+  const pidsFile = path.join(storeDir, 'pids.json');
+  let leftoverAtStart: unknown = 'not started';
+  const h = harness({
+    storeDir,
+    script: () => {
+      leftoverAtStart = (JSON.parse(fs.readFileSync(pidsFile, 'utf8')) as Record<string, number[]>)['run-x'];
+      return { report: { status: 'done', message: 'Recovered.' } };
+    },
+  });
+  await h.runner.recover();
+  assert.equal((JSON.parse(fs.readFileSync(pidsFile, 'utf8')) as Record<string, number[]>)['run-x'], undefined, "run-x's leftover PID was checked and forgotten");
+  await waitFor(() => h.calls[0], 'the resumed turn');
+  assert.equal(leftoverAtStart, undefined, 'the session resumed only after its leftover process was settled');
+  await waitFor(statusOf(h, 'run-x', 'idle'), 'run-x idle');
+});
+
+test('M1: when your message turns a held automatic turn into yours and no slot is free, it waits for a slot and the Held item is let go', async () => {
+  const folder = project();
+  let blocked = false;
+  const released: string[] = [];
+  const b = gate();
+  const h = harness({
+    settings: { concurrency: 1 },
+    gate: { startGate: () => (blocked ? { ok: false, kind: 'daily', reason: 'the daily limit is reached', wait: 'until midnight', ask: 'Over the daily limit.' } : { ok: true }), onRelease: (r) => void released.push(r.id) },
+    script: (call) => {
+      if (/Goal B/.test(call.prompt)) return { session: 'sess-m1-b', gate: b.promise, report: { status: 'done', message: 'B done' } };
+      if (/M1 please summarise/.test(call.prompt)) return { report: { status: 'done', message: 'Summarised.' } };
+      blocked = true; // the limit is reached during A's first turn
+      return { session: 'sess-m1-a', tools: 1 }; // no report: A would carry on by itself
+    },
+  });
+  const a = await h.runner.start({ agentId: 'researcher', prompt: 'Goal A', origin: 'manual', folder });
+  await waitFor(() => {
+    const r = h.runner.get(a.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the automatic turn to be held');
+  const other = await h.runner.start({ agentId: 'researcher', prompt: 'Goal B', origin: 'manual', folder, keepWorking: false });
+  await waitFor(statusOf(h, other.id, 'working'), 'the other run working in the only slot');
+  const sent = await h.runner.send(a.id, 'M1 please summarise');
+  assert.equal(sent.status, 'queued');
+  assert.equal(sent.currentStep, 'Waiting for a free slot', 'no longer held by the limit, only waiting for the slot');
+  assert.deepEqual(released, [a.id], 'the Held item is let go at once');
+  b.open();
+  await waitFor(statusOf(h, a.id, 'idle'), 'A idle after your turn');
+  assert.equal(h.calls.filter((c) => /M1 please summarise/.test(c.prompt)).length, 1, 'your turn ran once');
+  assert.deepEqual(released, [a.id], 'let go once');
+});
+
+test('M2: a message, Pause before Claude Code starts that turn, then another message: both go once, oldest first', async () => {
+  const folder = project();
+  const h = harness({
+    script: (_call, i) => {
+      if (i === 0) return { session: 'sess-m2', report: { status: 'done', message: 'First goal done.' } };
+      if (i === 1) return { hangBeforeInit: true };
+      return { report: { status: 'done', message: 'ok' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal M2', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  await h.runner.send(run.id, 'FIRST MESSAGE do A');
+  await waitFor(() => h.calls[1], 'the owner turn begins');
+  const paused = h.runner.pause(run.id);
+  await h.runner.send(run.id, 'SECOND MESSAGE do B');
+  await paused;
+  const next = await waitFor(() => h.calls[2], 'the next turn');
+  assert.match(next.prompt, /FIRST MESSAGE do A[\s\S]*SECOND MESSAGE do B/);
+  assert.equal((next.prompt.match(/FIRST MESSAGE do A/g) ?? []).length, 1);
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after the turn');
+  assert.deepEqual((await userSteps(h, run.id)).map((s) => s.label), ['You: FIRST MESSAGE do A', 'You: SECOND MESSAGE do B']);
 });

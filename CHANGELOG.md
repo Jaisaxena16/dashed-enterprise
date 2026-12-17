@@ -25,6 +25,19 @@
 - Setting a task's progress to 1% on a Notion number column with no format no longer reads back as 100%.
 - A Notion task trashed while one of your changes to it was on its way stays off the board.
 - A Notion source with more than 5000 rows says so in the Notion panel in Settings, instead of silently showing only the first 5000.
+- A message you send to a session parked before Claude Code started no longer replaces your earlier message: both are sent, oldest first.
+- A message you send to a session whose automatic next turn is held by a spending limit starts your turn at once. Only turns Dashed starts by itself are held.
+- After a restart, a session you wrote to still treats your message as the latest words, so the jobs it hands over start as you asked instead of becoming proposals.
+- A message you send while a session works is kept if its folder is removed from Settings before the next turn. It is sent with your next message.
+- After Dashed restarts, no session carries on until every Claude Code process left over from before has been checked, so a session that resumes never runs next to its own old process.
+- A "Claude Code session is waiting for you" item raised before a restart now goes away when you answer in that session, and the next wait in that session does not add a second item.
+- When your message turns a session's held automatic turn into your own turn and every slot is busy, the session says it is waiting for a free slot, and its Held item in Needs you goes at once.
+- If you send a message, press Pause before Claude Code starts that turn, and then send another message, both messages are now sent once, oldest first. Before, the first one was lost.
+- Cancelling a chain in the first seconds of a step, while that step is still starting, now stops that step's agent too. Before, the chain read cancelled while the agent kept working.
+- A finished chain still reads Done after a restart, however many other jobs have finished since. Before, an older chain could read "stopped: Step 1 did not finish". A paused chain also keeps the step before its next one, so that step is not held and still gets the result.
+- Start on a Chief of Staff or Service Desk suggestion that cannot start (the agent was deleted or is paused, or there is no work folder) now keeps the suggestion in Needs you and says why. Before, it left Needs you, was recorded as allowed and nothing started. The activity log records it as "Start pressed, but nothing started" with the reason, and only a Start that worked counts as an approval.
+- While a Start on a suggestion is still starting its run, a second Start or a Dismiss pressed on another screen is refused with "Dashed is already working on this item." Before, it was reported as done: a Dismiss was silently ignored and the run started anyway.
+- The Skill Router drops its cached picks when the list of skills and MCP servers is rebuilt (at start and after the startup check of which skills load), so a run is not handed a skill or server that the new list no longer offers. A server that signs out while Dashed runs is still noticed only at the next restart.
 
 ## 1.2.0 - 2026-12-15
 
