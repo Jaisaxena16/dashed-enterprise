@@ -712,7 +712,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   /** Keep-working sessions: inbox, the next turn, crash and loop-guard counters (persisted). */
   const keep = new Map<string, KeepState>();
   for (const [id, k] of Object.entries(store.read<Record<string, KeepState>>('keep-sessions', {}))) {
-    if (k && typeof k === 'object') keep.set(id, { inbox: Array.isArray(k.inbox) ? k.inbox.filter((m) => typeof m === 'string') : [], errors: Number(k.errors) || 0, idleTurns: Number(k.idleTurns) || 0, ...(typeof k.costMark === 'number' ? { costMark: k.costMark } : {}), ...(typeof k.limitParks === 'number' ? { limitParks: k.limitParks } : {}), ...(k.next ? { next: k.next } : {}), ...(k.first ? { first: k.first } : {}), ...(k.extraContext ? { extraContext: k.extraContext } : {}) });
+    if (k && typeof k === 'object') keep.set(id, { inbox: Array.isArray(k.inbox) ? k.inbox.filter((m) => typeof m === 'string') : [], errors: Number(k.errors) || 0, idleTurns: Number(k.idleTurns) || 0, ...(typeof k.costMark === 'number' ? { costMark: k.costMark } : {}), ...(typeof k.limitParks === 'number' ? { limitParks: k.limitParks } : {}), ...(typeof k.ownerSpoke === 'boolean' ? { ownerSpoke: k.ownerSpoke } : {}), ...(k.next ? { next: k.next } : {}), ...(k.first ? { first: k.first } : {}), ...(k.extraContext ? { extraContext: k.extraContext } : {}) });
   }
   /** Timers that resume parked sessions. */
   const parkTimers = new Map<string, NodeJS.Timeout>();

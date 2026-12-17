@@ -1363,3 +1363,24 @@ test('K2: a message to a session whose automatic turn is held by a limit starts 
   assert.equal(r.pendingMessages ?? 0, 0);
   assert.doesNotMatch(r.currentStep ?? '', /^Held:/);
 });
+
+test('K4: after a restart a session the owner wrote to still rests on their words (ownerSpoke is read back)', async () => {
+  const folder = project();
+  const seen: boolean[] = [];
+  const script = (call: Call, i: number): Spec => {
+    seen.push(call.dashed?.ownerAsked?.() === true);
+    if (call.prompt === KEEP_RESTART_PROMPT) return { report: { status: 'done', message: 'done' } };
+    if (i === 0) return { session: 'sess-k4', report: { status: 'done', message: 'dragged goal done' } };
+    return { hang: true };
+  };
+  const h = harness({ script });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'A task from the board', origin: 'drag', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  await h.runner.send(run.id, 'Owner: please dispatch the follow-up jobs');
+  await waitFor(() => seen.length >= 2, 'the owner turn');
+  await h.runner.shutdown();
+  const h2 = harness({ script, storeDir: h.storeDir });
+  await h2.runner.recover();
+  await waitFor(() => seen.length >= 3, 'the restart turn');
+  assert.deepEqual(seen, [false, true, true], 'drag: no; their message: yes; the restart turn still rests on their message');
+});
