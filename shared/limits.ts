@@ -350,14 +350,16 @@ export function ledgerSummary(ledger: SpendLedger, at: Date, tz: string = system
 
 /**
  * What the ledger holds for the local days from the day of `from` to the day before `to` (whole days, the same days and the same
- * numbers the Spending card uses). The weekly report takes its cost from here, so the two always agree.
+ * numbers the Spending card uses). The weekly report takes its cost from here, so the two always agree. The day of `to` is left
+ * out: a week from Monday 08:00 to the next Monday 08:00 covers Monday to Sunday (7 days), and the end Monday is counted once,
+ * in the next week's report.
  */
 export function ledgerRange(ledger: SpendLedger, from: Date, to: Date, tz: string = systemZone()): { total: number; byAgent: Record<string, number> } {
   const a = dayKey(from, tz);
-  const b = dayKey(new Date(to.getTime() - 1), tz);
+  const b = dayKey(to, tz);
   const out = { total: 0, byAgent: {} as Record<string, number> };
   for (const [k, v] of Object.entries(ledger.days)) {
-    if (k < a || k > b) continue;
+    if (k < a || k >= b) continue;
     out.total += v.total;
     for (const [id, n] of Object.entries(v.byAgent)) out.byAgent[id] = (out.byAgent[id] ?? 0) + n;
   }

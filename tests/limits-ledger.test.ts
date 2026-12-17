@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Bus } from '../server/events.ts';
 import { JsonStore } from '../server/store.ts';
 import { createLimits } from '../server/limits.ts';
-import { addCost, dayKey, emptyLedger, ledgerFromRuns, ledgerSummary, readLedger } from '../shared/limits.ts';
+import { addCost, dayKey, emptyLedger, ledgerFromRuns, ledgerRange, ledgerSummary, readLedger } from '../shared/limits.ts';
 import { DEFAULT_SETTINGS, type Run } from '../shared/types.ts';
 
 const MEL = 'Australia/Melbourne';
@@ -42,6 +42,27 @@ describe('the ledger', () => {
     const dec = ledgerSummary(l, new Date('2026-12-01T05:00:00.000Z'), MEL);
     assert.equal(dec.month, 0, 'a new month starts from nothing');
     assert.equal(ledgerSummary(l, new Date('2026-11-30T06:00:00.000Z'), MEL).month, 2, 'but November still shows it');
+  });
+  test('the weekly report covers exactly 7 local days and a day is counted in one report only', () => {
+    const l = emptyLedger();
+    addCost(l, 'a', 'x', 5, new Date('2026-12-06T23:00:00.000Z'), MEL); // Mon 7 Dec 10:00 Melbourne
+    addCost(l, 'b', 'x', 3, new Date('2026-12-13T20:00:00.000Z'), MEL); // Mon 14 Dec 07:00 Melbourne
+    addCost(l, 'c', 'x', 2, new Date('2026-12-13T12:00:00.000Z'), MEL); // Sun 13 Dec 23:00 Melbourne
+    const from = new Date('2026-12-06T21:00:00.000Z'); // Mon 7 Dec 08:00 Melbourne
+    const to = new Date('2026-12-13T21:00:00.000Z'); // Mon 14 Dec 08:00 Melbourne
+    const next = new Date('2026-12-20T21:00:00.000Z'); // Mon 21 Dec 08:00 Melbourne
+    const week1 = ledgerRange(l, from, to, MEL);
+    const week2 = ledgerRange(l, to, next, MEL);
+    assert.equal(week1.total, 7, 'Mon 7 to Sun 13 Dec: $5 + $2');
+    assert.equal(week2.total, 3, 'Mon 14 Dec belongs to the next week only');
+    assert.equal(week1.total + week2.total, 10, 'nothing counted twice');
+    // a report covers 7 days: mark every day near the window and count the ones it takes in
+    const one = emptyLedger();
+    for (let t = from.getTime() - 2 * 86400_000; t < to.getTime() + 2 * 86400_000; t += 3600_000) one.days[dayKey(new Date(t), MEL)] = { total: 1, byAgent: {} };
+    assert.equal(ledgerRange(one, from, to, MEL).total, 7);
+    // the report made on request (now less 7 days to now) also covers 7 days
+    const now = new Date('2026-12-16T03:00:00.000Z');
+    assert.equal(ledgerRange(one, new Date(now.getTime() - 7 * 86400_000), now, MEL).total, 7);
   });
   test('it reads back safely from disk, and is started from existing runs once', () => {
     const l = ledgerFromRuns([{ id: 'r1', agentId: 'a', createdAt: '2026-12-15T01:00:00.000Z', costUsd: 3 }], MEL);
