@@ -15,7 +15,7 @@
 - A status change made by the Chief of Staff's Apply is recorded in the activity log, and the weekly report counts tasks finished that way.
 - Results are no longer lost when a run ends before its task is loaded, for example a Notion task after a restart. A Review item stays while Notion cannot be read, and goes when the task is finished another way.
 - Send back always reaches the agent, clears the Review item and is recorded, even when the task's status cannot be saved. Try again on a failed follow-up carries on the earlier session with the same note. Save as task puts a ready result up for review.
-- A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you.
+- A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
 

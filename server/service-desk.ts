@@ -339,6 +339,8 @@ export function createServiceDesk(deps: ServiceDeskDeps, opts: ServiceDeskOption
 
   /** Clears the waiting item of every request that is Done, Won't do or deleted. The item's title carries the request's reference. */
   function sweepDispatches(): void {
+    // The request file was locked at start: the list is an older copy, so it cannot say which requests are closed or gone.
+    if (!requests.known()) return;
     for (const n of runner.needs()) {
       if (n.status !== 'pending' || n.kind !== 'dispatch' || n.agentId !== SERVICE_DESK_ID || n.jobId) continue;
       const ref = /REQ-(\d+)/.exec(n.title)?.[1];

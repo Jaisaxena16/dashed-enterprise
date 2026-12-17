@@ -418,6 +418,54 @@ describe('service desk', () => {
     assert.equal(d.needs[2].status, 'dismissed', 'a deleted request resolves it');
   });
 
+  test('a request file locked at start: the sweep clears nothing, since the older copy shown is not the real list', async () => {
+    const d = desk(3, {}, changeAgent);
+    await d.sd.triage(1);
+    await d.sd.triage(2);
+    await d.sd.triage(3);
+    await d.requests.flush();
+    const real = fs.readFileSync(path.join(tmp, 'requests.json'), 'utf8');
+    // The .bak is older: request 2 is not in it yet, and request 3 still reads Done there.
+    const old = JSON.parse(real) as { items: { ref: string; status: string }[] };
+    old.items = old.items.filter((s) => s.ref !== refFor(2)).map((s) => (s.ref === refFor(3) ? { ...s, status: 'Done' } : s));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-requests-locked-'));
+    try {
+      const main = path.join(dir, 'requests.json');
+      fs.writeFileSync(main, real);
+      fs.writeFileSync(`${main}.bak`, JSON.stringify(old));
+      const store = new JsonStore(dir, {
+        lockWaitMs: 50,
+        readFileSync: (f) => {
+          if (f === main) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+          return fs.readFileSync(f, 'utf8');
+        },
+      });
+      const lockedDeps: BaseDeps = { ...deps, store, bus: new Bus() };
+      const needs: NeedItem[] = d.needs.map((n) => ({ ...n, status: 'pending' }));
+      const runner = {
+        needs: () => needs,
+        decide: async (id: string, decision: string) => {
+          const need = needs.find((n) => n.id === id)!;
+          need.status = decision === 'dismiss' ? 'dismissed' : 'allowed';
+          return need;
+        },
+        onFinished: () => undefined,
+        raiseNeed: () => undefined,
+        structured: async () => ({ value: {} }),
+      } as unknown as Runner;
+      const registry = { list: () => d.agents, get: (id: string) => d.agents.find((a) => a.id === id) } as unknown as Registry;
+      const requests = createRequests(lockedDeps);
+      assert.equal(requests.get(2), undefined, 'the older copy is what is shown');
+      createServiceDesk({ ...lockedDeps, runner, registry, requests: { ...requests, onPending: () => undefined }, structured: runner.structured }, { retryMs: 0 }).start();
+      lockedDeps.bus.emit({ t: 'requests', requests: requests.list() });
+      await new Promise((r) => setTimeout(r, 30));
+      assert.deepEqual(needs.map((n) => n.status), ['pending', 'pending', 'pending'], 'nothing is cleared from a copy that is not the real list');
+      assert.equal(fs.readFileSync(main, 'utf8'), real, 'the real file is untouched');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a read agent near the usage limit waits for the owner instead of starting', async () => {
     const d = desk(1, {}, readAuto, 'allowed_warning');
     const result = await d.sd.triage(1);

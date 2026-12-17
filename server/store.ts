@@ -119,6 +119,11 @@ export class JsonStore {
     for (const n of this.noticeList) fn(n);
   }
 
+  /** True when this store's file was locked at start: what is shown is the .bak copy or nothing, not the file's content. */
+  isHeld(name: string): boolean {
+    return this.held.has(name);
+  }
+
   /** Whether the last write worked. A failed write makes this false until a later write succeeds. */
   health(): { writable: boolean; error?: string; failing?: string[]; lastWriteAt?: string } {
     const names = [...this.failing.keys()];

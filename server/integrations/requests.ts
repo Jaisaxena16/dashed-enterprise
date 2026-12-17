@@ -64,6 +64,11 @@ export interface Requests {
   /** The newest KEEP requests, newest first. */
   list(): EmployeeRequest[];
   get(id: number): EmployeeRequest | undefined;
+  /**
+   * False while the request file is held read-only because another program kept it locked at start: the list shown is the
+   * older .bak copy (or nothing), so a request missing from it is unknown, not deleted.
+   */
+  known(): boolean;
   status(): IntegrationStatus['requests'];
   /** Starts handing untriaged requests to onPending, now and then once a minute (a failed read is tried again). */
   start(): void;
@@ -303,6 +308,7 @@ export function createRequests(deps: BaseDeps): Requests {
       const s = find(id);
       return s ? toRequest(s) : undefined;
     },
+    known: () => !store.isHeld('requests'),
     status: () => ({ state: 'ok', checkedAt: new Date().toISOString() }),
     start() {
       if (timer) return;
