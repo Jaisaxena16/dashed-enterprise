@@ -190,3 +190,20 @@ test('an arrival is celebrated once, never inside the quiet window and never twi
 test('Home shows at most three requests', () => {
   assert.equal(HOME_REQUEST_ROWS, 3);
 });
+
+test('a deleted task is not brought back by a late task event, until a full list says it is there again', async () => {
+  const { forgetTask } = (await import('../web/src/store.ts')) as unknown as { forgetTask: (id: string) => void };
+  const st = useDashed.getState();
+  const task = (id: string, status = 'Not Started') => ({ id, source: 'local', title: id, status }) as never;
+  st.apply({ t: 'tasks', tasks: [task('gone-1'), task('kept-1')] });
+  forgetTask('gone-1');
+  useDashed.getState().apply({ t: 'tasks', tasks: useDashed.getState().tasks.filter((t) => t.id !== 'gone-1') });
+  useDashed.getState().apply({ t: 'task', task: task('gone-1', 'Testing') }); // a late echo or event
+  assert.deepEqual(useDashed.getState().tasks.map((t) => t.id), ['kept-1']);
+  useDashed.getState().apply({ t: 'task', task: task('kept-1', 'Testing') });
+  assert.equal(useDashed.getState().tasks.find((t) => t.id === 'kept-1')?.status, 'Testing', 'other tasks still update');
+  // Restored in Notion: the next full list has it, and it shows again and takes events again.
+  useDashed.getState().apply({ t: 'tasks', tasks: [task('gone-1'), task('kept-1')] });
+  useDashed.getState().apply({ t: 'task', task: task('gone-1', 'Done') });
+  assert.equal(useDashed.getState().tasks.find((t) => t.id === 'gone-1')?.status, 'Done');
+});

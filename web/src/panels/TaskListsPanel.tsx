@@ -543,7 +543,7 @@ export function NotionPanel() {
         <p className="vw-conn__detail">
           {linked
             ? status?.state === 'ok'
-              ? `Tasks are read from ${linked.title} and your changes are written back to it.${status.integrationName ? ` Connected as ${status.integrationName}.` : ''}`
+              ? `Tasks are read from ${linked.title} and your changes are written back to it.${status.integrationName ? ` Connected as ${status.integrationName}.` : ''}${status.detail ? ` ${status.detail}` : ''}`
               : status?.detail || ''
             : 'Choose the Notion source that holds your tasks. Dashed matches its columns to the task fields for you, and you can change any match.'}
         </p>

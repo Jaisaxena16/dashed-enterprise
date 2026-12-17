@@ -558,15 +558,22 @@ api
     if (body.start && typeof body.agentId === 'string' && body.agentId) limits.gateOwner(body.agentId, body.startAnyway); // asked before the task is made
     const task = await tasks.create({ ...body, title: need(body.title, 'title'), ...(attachments ? { attachments } : {}) });
     if (body.start && task.agentId) {
-      const run = await runner.start({
-        agentId: task.agentId,
-        prompt: [task.title, task.description].filter(Boolean).join('\n\n'),
-        title: task.title,
-        taskId: task.id,
-        folder: task.folder,
-        origin: 'manual',
-      });
-      return { task, run };
+      // The task exists now: a start that fails is reported with it, never as "not added", so a retry does not add it twice.
+      try {
+        const run = await runner.start({
+          agentId: task.agentId,
+          prompt: [task.title, task.description].filter(Boolean).join('\n\n'),
+          title: task.title,
+          taskId: task.id,
+          folder: task.folder,
+          origin: 'manual',
+        });
+        return { task, run };
+      } catch (err) {
+        const startError = err instanceof HttpError ? err.message : 'The agent could not start.';
+        log.warn(`Task added, but its agent did not start: ${startError}`);
+        return { task, startError };
+      }
     }
     return { task };
   })

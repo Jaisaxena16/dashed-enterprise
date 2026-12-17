@@ -18,6 +18,15 @@
 - A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
+- Editing a Notion task's name, description, notes or outstanding work never writes the text Dashed shows over the original when Dashed shows it changed: with contact details hidden, shortened, or without its links, mentions or formatting. Dashed says so and asks you to edit that field in Notion. Other fields on the task still save.
+- The same holds for assignees kept in a Notion text or multi-select column: when Dashed shows them with contact details hidden, a name shortened, more than 10 names cut, or without their links or formatting, Dashed will not write them back and asks you to change them in Notion. Other fields on the task still save.
+- Adding a task with "start now" when its agent cannot start (paused, removed, or the folder is outside your project folders) says the task was added and why the agent did not start. Saving again no longer adds the task twice.
+- A deleted task no longer comes back on the Tasks board from a late update. If you restore it in Notion, it shows again on the next refresh.
+- When a task change is refused, the card goes back only if nothing changed it since, so a later change that saved is kept.
+- Two quick changes to the same task that are both refused leave the card on the last saved value, whichever refusal arrives first.
+- Setting a task's progress to 1% on a Notion number column with no format no longer reads back as 100%.
+- A Notion task trashed while one of your changes to it was on its way stays off the board.
+- A Notion source with more than 5000 rows says so in the Notion panel in Settings, instead of silently showing only the first 5000.
 - A message you send to a session parked before Claude Code started no longer replaces your earlier message: both are sent, oldest first.
 - A message you send to a session whose automatic next turn is held by a spending limit starts your turn at once. Only turns Dashed starts by itself are held.
 - After a restart, a session you wrote to still treats your message as the latest words, so the jobs it hands over start as you asked instead of becoming proposals.

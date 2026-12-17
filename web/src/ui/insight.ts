@@ -397,6 +397,54 @@ export function requestChangeUndo(from: string, to: string): UndoVerdict {
   return { ok: true };
 }
 
+/**
+ * Numbers every task change on its way to the server and remembers, per field, the last value the server confirmed.
+ * Only the newest change to a field decides what a failure shows: an older change's failure puts nothing back, and
+ * the newest change's failure puts back the confirmed value (not the value just before it, which may be an older
+ * change that failed too). Nothing is put back when the task no longer shows every field the change set, so a change
+ * from elsewhere is kept and a status and its role are never split.
+ */
+export function createTaskChanges() {
+  let seq = 0;
+  const open = new Map<string, { count: number; latest: Record<string, number>; saved: Record<string, unknown> }>();
+  const done = (id: string): void => {
+    const t = open.get(id);
+    if (t && --t.count <= 0) open.delete(id);
+  };
+  return {
+    /** A change starts: `before` holds the fields it sets as the task showed them. Returns its number. */
+    begin(id: string, before: Record<string, unknown>): number {
+      const t = open.get(id) ?? { count: 0, latest: {}, saved: {} };
+      const n = ++seq;
+      for (const k of Object.keys(before)) {
+        if (!(k in t.latest)) t.saved[k] = before[k];
+        t.latest[k] = n;
+      }
+      t.count++;
+      open.set(id, t);
+      return n;
+    },
+    /** A change was saved: `values` are what the server now holds (the task it returned, or the fields sent). */
+    saved(id: string, values: Record<string, unknown>): void {
+      const t = open.get(id);
+      if (!t) return;
+      for (const k of Object.keys(t.saved)) if (k in values) t.saved[k] = values[k];
+      done(id);
+    },
+    /** Change `n` failed: the fields to put back on the task now (empty when nothing should change). */
+    failed<T extends object>(id: string, n: number, cur: T, shown: Partial<T>): Partial<T> {
+      const t = open.get(id);
+      const out: Partial<T> = {};
+      if (t) {
+        const mine = (Object.keys(shown) as (keyof T & string)[]).filter((k) => t.latest[k] === n);
+        if (mine.length && mine.every((k) => JSON.stringify(cur[k]) === JSON.stringify(shown[k]))) for (const k of mine) out[k] = t.saved[k] as T[keyof T & string];
+      }
+      done(id);
+      return out;
+    },
+  };
+}
+
 /** A task move is undone only while the task still has the status the move gave it, and the old status is a real one. */
 export function taskMoveUndo(args: { from: string; to: string; current: string | undefined; known: readonly string[] }): UndoVerdict {
   if (args.from === args.to) return { ok: false, reason: 'Nothing changed.' };

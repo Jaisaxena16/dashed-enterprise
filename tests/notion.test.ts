@@ -588,6 +588,18 @@ describe('connecting Notion', () => {
 });
 
 describe('reading Notion', () => {
+  test('a source larger than Dashed reads says so in the status instead of silently stopping', async () => {
+    const pages = Array.from({ length: 51 }, (_, i) => [page(`${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`, { title: [`Task ${i}`], status: 'Testing' })]);
+    serve({ pages });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    assert.equal(tasks.status().state, 'ok');
+    assert.match(tasks.status().detail ?? '', /only the first 5000/i);
+    serve({ pages: [PAGES_A] });
+    await tasks.refresh();
+    assert.equal(tasks.status().detail, undefined, 'the note goes once the source fits');
+  });
+
   test('a source not shared with the integration reads as not_shared with the one-step fix', async () => {
     serve({ shared: false });
     const tasks = makeLinked();
@@ -705,6 +717,62 @@ describe('writing to Notion', () => {
     await assert.rejects(tasks.remove('no-such-task'), (err) => err instanceof HttpError && err.status === 404);
   });
 
+  test('a task that left the source while an update was queued does not come back', async () => {
+    let reads = 0;
+    let release: (() => void) | undefined;
+    serve({
+      pages: [PAGES_A],
+      override: (method, p) => {
+        if (method === 'PATCH' && p === `/v1/pages/${P1}`) return json({ ...page(P1, { title: ['Website refresh'], status: 'Testing' }), in_trash: true });
+        return undefined;
+      },
+    });
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (init.method === 'POST' && url.pathname.endsWith('/query') && ++reads === 2) {
+        // The second read finds P1 gone (someone trashed it in Notion); it answers only once the update is queued.
+        await new Promise<void>((r) => (release = r));
+        return json({ object: 'list', results: [PAGES_A[1]], has_more: false, next_cursor: null });
+      }
+      return original(input, init);
+    }) as typeof fetch;
+    const tasks = makeLinked();
+    await tasks.refresh();
+    const reading = tasks.refresh();
+    while (!release) await new Promise((r) => setTimeout(r, 1));
+    const updating = tasks.update(P1, { status: 'Testing' }); // queued behind the read
+    const before = events.length;
+    release();
+    await reading;
+    await updating;
+    assert.equal(tasks.get(P1), undefined, 'the task stays gone');
+    assert.ok(!events.slice(before).some((e) => e.t === 'task' && e.task.id === P1), 'no task event brings it back on the board');
+  });
+
+  test('a progress number with no format reads back as the value Dashed wrote, 1% included', async () => {
+    const noFormat = structuredClone(SCHEMA) as typeof SCHEMA;
+    (noFormat.properties as Record<string, Json>).Progress = { id: 'pg%3A1', name: 'Progress', type: 'number', number: {} };
+    let stored: unknown = null;
+    serve({
+      pages: [[page(P1, { title: ['Website refresh'], status: 'Testing' })]],
+      override: (method, p, body) => {
+        if (method === 'GET' && p === `/v1/data_sources/${DS}`) return json(noFormat);
+        if (method === 'PATCH' && p === `/v1/pages/${P1}`) {
+          stored = ((body?.properties as Record<string, Json> | undefined)?.['pg%3A1'] as Json | undefined)?.number;
+          return json(page(P1, { title: ['Website refresh'], status: 'Testing', progress: stored as number }));
+        }
+        return undefined;
+      },
+    });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    for (const want of [0.01, 0.5, 1]) {
+      const back = await tasks.update(P1, { progress: want });
+      assert.equal(back.progress, want, `wrote ${String(stored)} for ${want * 100}% and read back ${String(back.progress)}`);
+    }
+  });
+
   test('update refuses bad input before anything is sent', async () => {
     serve();
     const tasks = makeLinked();
@@ -716,6 +784,86 @@ describe('writing to Notion', () => {
     await assert.rejects(tasks.update(P2, { notes: 'New notes' }), conflict, 'redacted notes must not overwrite the real ones');
     assert.equal(calls.length, n);
   });
+
+  test('a text field Dashed shows changed is never written back over the original in Notion', async () => {
+    const P3 = '33333333-3333-4333-8333-333333333333';
+    const P4 = '44444444-4444-4444-8444-444444444444';
+    const p3 = page(P3, { title: ['Call back'], status: 'Testing', description: 'Ring the client on 0412 345 678 or email jo.client@example.com about the loan file.' });
+    // A long outstanding list, a linked title and bold notes: plain text would shorten or strip them.
+    (p3.properties as Json).Outstanding = { id: 'or%3A1', type: 'rich_text', rich_text: rt('x'.repeat(4100)) };
+    const p4 = page(P4, { title: ['Plain task'], status: 'Testing', description: 'Nothing private here.' });
+    const props4 = p4.properties as Record<string, Json>;
+    props4['Task name'] = { id: 'title', type: 'title', title: [{ type: 'text', text: { content: 'Linked task', link: { url: 'https://example.com' } }, plain_text: 'Linked task', href: 'https://example.com' }] };
+    props4.Notes = { id: 'no%3A1', type: 'rich_text', rich_text: [{ type: 'text', text: { content: 'Bold notes' }, plain_text: 'Bold notes', annotations: { bold: true, italic: false, strikethrough: false, underline: false, code: false, color: 'default' } }] };
+    serve({ pages: [[p3, p4]], override: (method, p) => (method === 'PATCH' ? json(p.endsWith(P3) ? p3 : p4) : undefined) });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    const shown = tasks.get(P3)!;
+    assert.notEqual(shown.description, undefined);
+    const n = calls.length;
+    await assert.rejects(tasks.update(P3, { description: `${shown.description} Urgent.` }), conflict, 'a redacted description must not overwrite the real one');
+    await assert.rejects(tasks.update(P3, { outstanding: 'Shorter now' }), conflict, 'a shortened field must not overwrite the full text');
+    await assert.rejects(tasks.update(P4, { title: 'Renamed' }), conflict, 'a linked title loses its link');
+    await assert.rejects(tasks.update(P4, { notes: 'Bold notes, edited' }), conflict, 'formatted notes lose their formatting');
+    assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0);
+    assert.equal(calls.length, n);
+    // A field that is shown as it is in Notion can still be changed, and a status change on the same task still goes.
+    await tasks.update(P4, { description: 'Nothing private here, still.' });
+    await tasks.update(P3, { status: 'Completed' });
+    const sent = calls.filter((c) => c.method === 'PATCH').map((c) => Object.keys(c.body?.properties as Json));
+    assert.deepEqual(sent, [['de%3A1'], ['st%3A1']]);
+  });
+
+  for (const type of ['rich_text', 'multi_select'] as const) {
+    test(`E1: assignees in a ${type} column that Dashed shows changed are never written back; other fields still save`, async () => {
+      const P6 = '66666666-6666-4666-8666-666666666666';
+      const P7 = '77777777-7777-4777-8777-777777777777';
+      const P8 = '88888888-8888-4888-8888-888888888888';
+      const names = (list: string[]) =>
+        type === 'rich_text' ? { id: 'as%3A1', type, rich_text: rt(list.join(', ')) } : { id: 'as%3A1', type, multi_select: list.map((name, i) => ({ id: `as-${i}`, name })) };
+      const withNames = (id: string, title: string, list: string[]) => {
+        const p = page(id, { title: [title], status: 'Testing' });
+        (p.properties as Json).Assignee = names(list);
+        return p;
+      };
+      const pages = [
+        withNames(P3, 'Hidden contact', ['Jo Smith jo.smith@example.com', 'Sam']), // shown with the email hidden
+        withNames(P4, 'Long list', Array.from({ length: 11 }, (_, i) => `Person ${i}`)), // shown cut to 10
+        withNames(P6, 'Long name', ['Sam', 'x'.repeat(61)]), // a name shown shortened
+        withNames(P7, 'Plain', ['Alex', 'Sam']),
+      ];
+      if (type === 'rich_text') {
+        // Linked or formatted text would lose its links or formatting.
+        const p = withNames(P8, 'Linked', ['Alex']);
+        (p.properties as Json).Assignee = { id: 'as%3A1', type, rich_text: [{ type: 'text', text: { content: 'Alex', link: { url: 'https://example.com' } }, plain_text: 'Alex', href: 'https://example.com' }] };
+        pages.push(p);
+      }
+      const options = opts(['Alex', 'Sam', 'Robin'], 'as');
+      const textSchema = { ...SCHEMA, properties: { ...SCHEMA.properties, Assignee: { id: 'as%3A1', name: 'Assignee', type, [type]: type === 'rich_text' ? {} : { options } } } };
+      serve({
+        pages: [pages],
+        override: (method, p) =>
+          method === 'GET' && p === `/v1/data_sources/${DS}` ? json(textSchema) : method === 'PATCH' ? json(pages.find((x) => p.endsWith(String(x.id)))) : undefined,
+      });
+      const tasks = makeLinked();
+      settings = { ...settings, notion: { ...settings.notion!, props: { ...settings.notion!.props, assignees: 'Assignee' } } };
+      await tasks.refresh();
+      for (const id of [P3, P4, P6, ...(type === 'rich_text' ? [P8] : [])]) {
+        const shown = tasks.get(id)!.assignees ?? [];
+        await assert.rejects(tasks.update(id, { assignees: [...shown.slice(0, 9), 'Robin'] }), conflict, `${id}: changed names must not overwrite the originals`);
+      }
+      assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0, 'nothing was written');
+      // Other fields on a locked task still save, and plain names can still be changed.
+      await tasks.update(P3, { status: 'Completed' });
+      await tasks.update(P7, { assignees: ['Alex', 'Sam', 'Robin'] });
+      const patches = calls.filter((c) => c.method === 'PATCH');
+      assert.deepEqual(
+        patches.map((c) => Object.keys(c.body?.properties as Json)),
+        [['st%3A1'], ['as%3A1']],
+      );
+      assert.ok(!JSON.stringify(patches).includes('[email]'), 'no placeholder reaches Notion');
+    });
+  }
 
   test('create posts a page to the data source with selects by option id and keeps agent and folder locally', async () => {
     let created: Json | undefined;

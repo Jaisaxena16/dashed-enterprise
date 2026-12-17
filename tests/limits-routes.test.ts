@@ -124,6 +124,20 @@ test('the settings refuse a limit that makes no sense, and accept one that does'
   assert.match(bad.json.error ?? bad.json.message ?? JSON.stringify(bad.json), /50 to 100/);
 });
 
+test('a task whose agent cannot start is still reported as added, so a retry does not add it twice', async () => {
+  // The folder exists but is outside the project roots: the task is made, then the start is refused.
+  const outside = path.join(tmp, 'elsewhere');
+  fs.mkdirSync(outside, { recursive: true });
+  const r = await api('POST', '/api/tasks', { title: 'Start me outside the roots', agentId: 'researcher', folder: outside, start: true });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.ok(r.json.task?.id, 'the task that was made comes back');
+  assert.equal(r.json.task.source, 'local', 'a test server never reaches Notion');
+  assert.equal(r.json.run, undefined);
+  assert.match(String(r.json.startError ?? ''), /outside the folders/, 'the reason the agent did not start comes back');
+  const list = (await api('GET', '/api/tasks')).json.items as { title: string }[];
+  assert.equal(list.filter((t) => t.title === 'Start me outside the roots').length, 1);
+});
+
 test('nothing is held or asked while no limit is set', async () => {
   const r = await start();
   assert.equal(r.status, 200, JSON.stringify(r.json));
