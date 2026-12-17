@@ -386,15 +386,66 @@ test('tasksNeedingYou counts what Needs you lists: a pending Review item, not a 
   assert.equal(tasksNeedingYou(tasks, []), 1);
 });
 
-test('a failed task change rolls back only the fields no later change has moved on', async () => {
-  const { taskRollback } = (await import('../web/src/ui/insight.ts')) as unknown as {
-    taskRollback: (cur: Record<string, unknown>, shown: Record<string, unknown>, before: Record<string, unknown>) => Record<string, unknown>;
-  };
-  // Move A set status Testing (it failed); move B set Done and succeeded before A's error came back.
-  assert.deepEqual(taskRollback({ id: 't', status: 'Done' }, { status: 'Testing' }, { status: 'Not Started' }), {});
+type Card = Record<string, unknown>;
+interface Changes {
+  begin(id: string, before: Card): number;
+  saved(id: string, values: Card): void;
+  failed(id: string, n: number, cur: Card, shown: Card): Card;
+}
+const changeLog = async (): Promise<Changes> =>
+  ((await import('../web/src/ui/insight.ts')) as unknown as { createTaskChanges: () => Changes }).createTaskChanges();
+
+test('a failed task change puts back the saved value, whole, unless something newer moved the task on', async () => {
   // Nothing else touched it: the old value comes back.
-  assert.deepEqual(taskRollback({ id: 't', status: 'Testing' }, { status: 'Testing' }, { status: 'Not Started' }), { status: 'Not Started' });
+  let c = await changeLog();
+  let n = c.begin('t', { status: 'Not Started' });
+  assert.deepEqual(c.failed('t', n, { id: 't', status: 'Testing' }, { status: 'Testing' }), { status: 'Not Started' });
+  // A move to Testing failed after a later move to Done was saved: Done stays.
+  c = await changeLog();
+  const a = c.begin('t', { status: 'Not Started' });
+  const b = c.begin('t', { status: 'Testing' });
+  c.saved('t', { status: 'Done' });
+  void b;
+  assert.deepEqual(c.failed('t', a, { id: 't', status: 'Done' }, { status: 'Testing' }), {});
+  // The task changed from elsewhere since (the server sent Done): nothing is put back.
+  c = await changeLog();
+  n = c.begin('t', { status: 'Not Started' });
+  assert.deepEqual(c.failed('t', n, { id: 't', status: 'Done' }, { status: 'Testing' }), {});
   // A change shown as several fields (a status and its role) goes back whole or not at all, never split.
-  assert.deepEqual(taskRollback({ id: 't', status: 'Done', role: 'active' }, { status: 'Testing', role: 'active' }, { status: 'Not Started', role: 'todo' }), {});
-  assert.deepEqual(taskRollback({ id: 't', status: 'Testing', role: 'active' }, { status: 'Testing', role: 'active' }, { status: 'Not Started', role: 'todo' }), { status: 'Not Started', role: 'todo' });
+  c = await changeLog();
+  n = c.begin('t', { status: 'Not Started', role: 'todo' });
+  assert.deepEqual(c.failed('t', n, { id: 't', status: 'Done', role: 'active' }, { status: 'Testing', role: 'active' }), {});
+  c = await changeLog();
+  n = c.begin('t', { status: 'Not Started', role: 'todo' });
+  assert.deepEqual(c.failed('t', n, { id: 't', status: 'Testing', role: 'active' }, { status: 'Testing', role: 'active' }), { status: 'Not Started', role: 'todo' });
+});
+
+test('O6: two quick moves that both fail leave the card on the saved status, whichever error comes back first', async () => {
+  for (const order of ['a-first', 'b-first'] as const) {
+    const c = await changeLog();
+    let card: Card = { id: 't', status: 'Not Started' }; // the server keeps Not Started
+    const a = c.begin('t', { status: card.status });
+    card = { ...card, status: 'Testing' };
+    const b = c.begin('t', { status: card.status });
+    card = { ...card, status: 'Done' };
+    const fail = (n: number, shown: Card) => (card = { ...card, ...c.failed('t', n, card, shown) });
+    if (order === 'a-first') {
+      fail(a, { status: 'Testing' });
+      fail(b, { status: 'Done' });
+    } else {
+      fail(b, { status: 'Done' });
+      fail(a, { status: 'Testing' });
+    }
+    assert.equal(card.status, 'Not Started', order);
+  }
+  // The first move saved, the second failed: the card shows the first.
+  const c = await changeLog();
+  let card: Card = { id: 't', status: 'Not Started' };
+  c.begin('t', { status: card.status });
+  card = { ...card, status: 'Testing' };
+  const b = c.begin('t', { status: card.status });
+  card = { ...card, status: 'Done' };
+  c.saved('t', { status: 'Testing' });
+  card = { ...card, ...c.failed('t', b, card, { status: 'Done' }) };
+  assert.equal(card.status, 'Testing');
 });

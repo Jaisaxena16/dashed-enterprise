@@ -61,7 +61,7 @@ import { AgentAvatar, Button, Empty, IconButton, SPRING, SPRING_SOFT, Segmented,
 import { BulkBar, SelectBox } from '../ui/insightKit.tsx';
 import { useRovingCards } from '../ui/roving.ts';
 import { setDragPin, useWindowedList } from '../ui/useWindow.ts';
-import { taskAssignUndo, taskMoveUndo, taskRollback, tasksNeedingYou } from '../ui/insight.ts';
+import { createTaskChanges, taskAssignUndo, taskMoveUndo, tasksNeedingYou } from '../ui/insight.ts';
 import { useTaskSelection } from './taskSelect.ts';
 import { Badge, LeadStat, PageHero } from './vwKit.tsx';
 import { ResultMark } from './ResultBlock.tsx';
@@ -198,6 +198,8 @@ function useStored<T extends string | boolean>(key: string, initial: T): [T, (v:
 
 // ---------------------------------------------------------------- actions
 
+const taskChanges = createTaskChanges();
+
 /**
  * PATCH a task. The change shows at once and rolls back if the server refuses it. Setting an agent is
  * the exception: it celebrates the moment the store sees it, so it shows only from the confirmed task
@@ -208,9 +210,12 @@ async function patchTask(task: Task, body: UpdateTaskRequest, optimistic: Partia
   const before: Record<string, unknown> = {};
   for (const k of Object.keys(now) as (keyof Task)[]) before[k] = task[k];
   const showNow = Object.keys(now).length > 0;
+  // Numbered, so only the newest change to a field decides what a failure shows (ui/insight.ts).
+  const change = taskChanges.begin(task.id, before);
   if (showNow) useDashed.getState().apply({ t: 'task', task: { ...task, ...now } });
   try {
     const updated = await api.patch<Task>(path(ROUTES.tasksUpdate, { id: task.id }), body);
+    taskChanges.saved(task.id, updated?.id ? (updated as unknown as Record<string, unknown>) : now);
     const st = useDashed.getState();
     if (updated?.id) st.apply({ t: 'task', task: updated });
     else {
@@ -223,7 +228,8 @@ async function patchTask(task: Task, body: UpdateTaskRequest, optimistic: Partia
   } catch (err) {
     const st = useDashed.getState();
     const cur = st.tasks.find((t) => t.id === task.id);
-    if (cur && showNow) st.apply({ t: 'task', task: { ...cur, ...taskRollback(cur, now as Partial<Task>, before as Partial<Task>) } });
+    const back = taskChanges.failed(task.id, change, cur ?? task, now as Partial<Task>);
+    if (cur && showNow) st.apply({ t: 'task', task: { ...cur, ...back } });
     st.toast('error', `That change was not saved. ${errorText(err)}`);
     announce(`That change was not saved. ${errorText(err)}`);
     return false;
