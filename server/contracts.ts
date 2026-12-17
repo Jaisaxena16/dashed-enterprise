@@ -444,6 +444,8 @@ export type CreateSessions = (
     raiseNeed: Runner['raiseNeed'];
     /** Dismiss a session's own pending need when the owner answers in that session. */
     decideNeed?: (needId: string, decision: Decision) => Promise<unknown>;
+    /** The saved needs: after a restart, a session's pending need is found here again. */
+    needs?: Runner['needs'];
     hookToken: string;
   },
 ) => Sessions;

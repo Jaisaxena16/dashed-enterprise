@@ -232,6 +232,7 @@ interface Meta {
 type SessionsDeps = BaseDeps & {
   raiseNeed: Runner['raiseNeed'];
   decideNeed?: (needId: string, decision: 'dismiss') => Promise<unknown>;
+  needs?: Runner['needs'];
   hookToken: string;
 };
 
@@ -506,7 +507,22 @@ export function createSessionsWith(deps: SessionsDeps, opts: SessionsOptions = {
 
   // ------------------------------------------------ needs
 
+  /** After a restart the saved waiting items are still pending, but which session each one belongs to was only in memory. */
+  let adopted = false;
+  function adoptSaved(): void {
+    if (adopted || !deps.needs) return;
+    try {
+      for (const n of deps.needs()) {
+        if (n.kind === 'session' && n.status === 'pending' && n.sessionId && !pending.has(n.sessionId)) pending.set(n.sessionId, { needId: n.id, at: now() });
+      }
+      adopted = true;
+    } catch (err) {
+      deps.log.warn('Dashed could not read the saved session waits', redact(String((err as Error)?.message ?? err)));
+    }
+  }
+
   async function raiseFor(id: string, cwd: string | undefined, message: string): Promise<void> {
+    adoptSaved();
     if (pending.has(id)) return; // one pending need per session
     pending.set(id, { at: now() });
     try {
@@ -533,6 +549,7 @@ export function createSessionsWith(deps: SessionsDeps, opts: SessionsOptions = {
 
   /** The owner answered in the session (or its turn ended): the waiting item is no longer true. */
   function dismissFor(id: string): void {
+    adoptSaved();
     const p = pending.get(id);
     if (!p) return;
     pending.delete(id);

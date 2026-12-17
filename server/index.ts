@@ -165,6 +165,7 @@ sessions = createSessions({
   ...base,
   raiseNeed: (n) => runner.raiseNeed(n),
   decideNeed: (id, decision) => runner.decide(id, decision),
+  needs: () => runner.needs(),
   hookToken,
 });
 // The Chief of Staff's dispatcher.
