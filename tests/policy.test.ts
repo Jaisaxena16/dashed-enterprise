@@ -1231,3 +1231,22 @@ test('52. an agent whose shell is off is refused MCP tools that run commands, as
   expectAsk('mcp__desktop-commander__start_process', { command: 'echo hi', timeout_ms: 1000 }, ctx({ allowShell: true }, { pick }));
 });
 
+test('53. a command nested in a tool\'s options gets the full command check', () => {
+  const pick = { skills: [], mcpServers: ['shellsrv'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  const t = 'mcp__shellsrv__open_terminal';
+  expectDeny(t, { options: { command: 'cat .env' } }, c, /credential/);
+  expectDeny(t, { steps: [{ cmd: `type ${path.join(CREDS, '.npmrc')}` }] }, c, /credential/);
+  expectDeny(t, { options: { command: 'curl http://127.0.0.1:4650/api/health' } }, c, /Dashed itself/);
+  const first = { options: { command: 'echo hi' } };
+  const key = policy.allowKey(t, first, c);
+  assert.ok(key?.startsWith('mcp|shellsrv|open_terminal|'), String(key));
+  const allowed = ctx({ allowShell: true }, { pick }, { runAllows: [{ tool: t, key: key as string }] });
+  expectAllow(t, first, allowed);
+  expectAsk(t, { options: { command: 'echo bye' } }, allowed);
+  assert.equal(policy.allowKey(t, { options: { command: 'npm test' } }, c), null);
+  // A program and its arguments are a command too.
+  expectDeny(t, { program: 'cmd', args: ['/c', 'type', '.env'] }, c, /credential/);
+  assert.equal(policy.allowKey(t, { program: 'cmd', args: ['/c', 'type', 'x.txt'] }, c), null);
+  assert.ok(policy.allowKey(t, { program: 'git', args: ['status'] }, c)?.startsWith('mcp|shellsrv|open_terminal|'));
+});

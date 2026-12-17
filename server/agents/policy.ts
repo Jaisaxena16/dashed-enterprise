@@ -1619,18 +1619,35 @@ interface McpCommands {
 function mcpCommands(server: string, tool: string, input: Input): McpCommands {
   const shell = [...toolWords(server), ...toolWords(tool)].some((w) => MCP_SHELL_WORDS.has(w));
   const texts: string[] = [];
-  for (const [k, v] of Object.entries(input)) {
-    const key = k.toLowerCase();
-    if (!MCP_COMMAND_KEYS.has(key) && !(shell && key === 'input')) continue;
-    if (typeof v === 'string') {
-      if (v.trim()) texts.push(v);
-    } else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) {
-      // A list of commands, or one command as a list of words: each piece and the whole line.
-      texts.push(...v.filter((x) => x.trim()), v.join(' '));
-    } else if (v !== undefined && v !== null) {
-      texts.push(JSON.stringify(v) ?? '');
+  let nodes = 0;
+  // A shell tool's command arguments at any depth ({options:{command}}, {steps:[{cmd}]}), within the argument check's limits.
+  // Other tools are read at the top level only, as before.
+  const visit = (obj: Record<string, unknown>, depth: number): void => {
+    for (const [k, v] of Object.entries(obj)) {
+      if (++nodes > MCP_ARG_MAX_NODES) return;
+      const key = k.toLowerCase();
+      if (MCP_COMMAND_KEYS.has(key) || (shell && key === 'input')) {
+        if (typeof v === 'string') {
+          if (v.trim()) texts.push(v);
+        } else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) {
+          // A list of commands, or one command as a list of words: each piece and the whole line.
+          texts.push(...v.filter((x) => x.trim()), v.join(' '));
+        } else if (v !== undefined && v !== null) {
+          texts.push(JSON.stringify(v) ?? '');
+        }
+      } else if (shell && depth < MCP_ARG_MAX_DEPTH) {
+        if (isRecord(v)) visit(v, depth + 1);
+        else if (Array.isArray(v)) for (const x of v) if (isRecord(x)) visit(x, depth + 1);
+      }
     }
-  }
+    // A shell tool given a program and its arguments ({program:'cmd', args:['/c', ...]}) runs that command line.
+    const program = shell ? str(obj.program ?? obj.executable ?? obj.file) : '';
+    if (program.trim()) {
+      const args = obj.args ?? obj.argv ?? obj.arguments;
+      texts.push([program, ...(Array.isArray(args) ? args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))) : [])].join(' '));
+    }
+  };
+  visit(input, 0);
   return { shell, texts: texts.filter((t) => t.trim()) };
 }
 
