@@ -1352,7 +1352,7 @@ function looksLikeLocalPath(v: string): boolean {
   if (v.length > 4096 || /[\r\n]/.test(v)) return false;
   return (
     /^[a-zA-Z]:[\\/]/.test(v) ||
-    /^\/[a-zA-Z](\/|$)/.test(v) ||
+    /^\/[a-zA-Z]\//.test(v) ||
     /^~[\\/]/.test(v) ||
     /^\\\\[^\\]/.test(v) ||
     /^file:/i.test(v) ||
@@ -1491,6 +1491,8 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
     }
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
+    // A mail folder or a route (/Inbox, /api/v1) is not a file: only a path whose first folder exists is one.
+    if (!isRealRoot(p)) continue;
     const abs = resolve(p);
     if (abs === null) {
       res.outside = true;

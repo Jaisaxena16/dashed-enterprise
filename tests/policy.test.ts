@@ -1149,3 +1149,16 @@ test('48. credential names are caught in values with spaces, as bare names and i
   expectAllow('mcp__fs__read_note', { payload: '{"title":"Weekly notes","tags":["a","b"]}' }, c);
 });
 
+test('49. values that are not file paths (a mail folder, a sort order) do not count as files outside the folders', () => {
+  const c = ctx({}, { pick: { skills: [], mcpServers: ['fs'], reasons: {}, method: 'core' } });
+  expectAllow('mcp__fs__search_messages', { folder: '/Inbox', query: 'x' }, c);
+  expectAllow('mcp__fs__search_messages', { folder: '/Sent Items' }, c);
+  expectAllow('mcp__fs__list_items', { order: '/a' }, c);
+  // A real path from the root of the drive still waits for you, and a credential name is still denied.
+  const win = process.platform === 'win32';
+  assert.equal(expectAsk('mcp__fs__read_files', { path: win ? '/Windows/win.ini' : '/etc/hosts' }, c).canAllowForRun, false);
+  const outside = path.join(OUTSIDE, 'notes.txt');
+  assert.equal(expectAsk('mcp__fs__read_files', { path: win ? slashCForm(outside) : outside }, c).canAllowForRun, false);
+  expectDeny('mcp__fs__search_messages', { folder: '/Inbox/.env' }, c, /credential/);
+});
+
