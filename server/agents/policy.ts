@@ -1143,8 +1143,38 @@ function isLoopbackHost(hostname: string): boolean {
   return !!v4 && Number(v4[1]) === 127;
 }
 
-/** Argument names that carry a web address to a browser tool: url, href, uri, their plurals, and any name ending in "url". */
-const isBrowserUrlKey = (k: string): boolean => /^(url|href|uri)s?$/i.test(k) || /url$/i.test(k);
+/**
+ * Argument names that carry a web address to a browser tool: url, href, uri, their plurals, any name ending in "url",
+ * and upstream (browser_route fetches its responses from there).
+ */
+const isBrowserUrlKey = (k: string): boolean => /^(url|href|uri)s?$/i.test(k) || /url$/i.test(k) || /^upstream$/i.test(k);
+
+/** Argument names of Playwright tools that name a file the browser reads or writes (Playwright MCP 0.0.87). */
+const BROWSER_FILE_KEYS = new Set(['filename', 'bodyfile', 'paths']);
+
+/** Every file name a browser tool was given, nested objects and lists included (a few levels deep). */
+function browserFiles(input: Input): string[] {
+  const out: string[] = [];
+  const visit = (v: unknown, named: boolean, depth: number): void => {
+    if (depth > 4 || out.length > 50) return;
+    if (typeof v === 'string') {
+      if (named && v.trim()) out.push(v.trim());
+    } else if (Array.isArray(v)) v.slice(0, 50).forEach((x) => visit(x, named, depth + 1));
+    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) visit(x, BROWSER_FILE_KEYS.has(k.toLowerCase()), depth + 1);
+  };
+  visit(input, false, 0);
+  return out;
+}
+
+/** A browser_route that answers the page from a site off this computer. */
+function routesOffComputer(tool: string, input: Input): boolean {
+  if (tool !== 'browser_route' || !str(input.upstream).trim()) return false;
+  try {
+    return !isLoopbackHost(new URL(str(input.upstream).trim()).hostname);
+  } catch {
+    return true;
+  }
+}
 
 /** Every web address a browser tool was given, nested objects and lists included (a few levels deep). */
 function browserUrls(input: Input): string[] {
@@ -1178,6 +1208,35 @@ function checkPlaywright(tool: string, input: Input, ctx: ToolContext): PolicyVe
   for (const u of browserUrls(input)) {
     const why = browserUrlReason(u, ctx);
     if (why) return deny(why);
+  }
+  // Files the browser reads or writes (a response body, saved storage state, a snapshot): the same credential checks as
+  // any other tool. Playwright resolves relative names in the agent's working folder.
+  const files = browserFiles(input);
+  for (const f of files) {
+    if (hasHiddenUnicode(f)) return deny('An argument contains hidden Unicode characters.');
+    if (isNetworkPath(f)) return deny('Network paths are not allowed.');
+    const why = writtenCredentialReason(f) ?? credentialReason(resolveAgentPath(f, ctx), ctx);
+    if (why) return deny(why);
+  }
+  if (routesOffComputer(tool, input)) {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants the browser to answer requests from another site`,
+      action: `${str(input.pattern)} from ${str(input.upstream)}`,
+      reason: 'The page would be answered by that web address, and what the page sends would go there too.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  if (tool === 'browser_drop' && files.length) {
+    return ask({
+      risk: 'high',
+      title: `${ctx.agent.name} wants to drop ${files.length === 1 ? 'a file' : `${files.length} files`} onto a page`,
+      action: files.join('\n'),
+      reason: 'Dropping files on a page sends them from this PC to that website.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
   }
   if (tool === 'browser_file_upload') {
     const paths = Array.isArray(input.paths) ? input.paths.filter((p): p is string => typeof p === 'string') : [];
@@ -1706,6 +1765,7 @@ function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null
   const parts = splitMcp(toolName);
   if (parts) {
     if (/playwright/i.test(parts.server) && parts.tool === 'browser_file_upload') return null;
+    if (/playwright/i.test(parts.server) && (parts.tool === 'browser_drop' || routesOffComputer(parts.tool, input))) return null;
     if (isConverterServer(parts.server)) return null;
     if (isMessagingSend(parts.server, parts.tool)) return null; // never remembered, not even for this run
     // A browser script from an agent without web access is checked by you every time.
