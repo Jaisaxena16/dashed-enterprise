@@ -314,7 +314,7 @@ function DayPicker({ days, onChange, label, error }: { days: number[]; onChange:
   );
 }
 
-function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; set: <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => void; errors: FormErrors; builtin: boolean }) {
+export function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; set: <K extends keyof ScheduleForm>(k: K, v: ScheduleForm[K]) => void; errors: FormErrors; builtin: boolean }) {
   const agents = useDashed((s) => s.agents);
   const tasks = useDashed((s) => s.tasks);
   const { categories } = useTaskLists();
@@ -393,18 +393,15 @@ function ScheduleFields({ form, set, errors, builtin }: { form: ScheduleForm; se
         </>
       ) : null}
 
-      <div className={cx('field', errors.cadence && 'vw-field--error')}>
-        {builtin ? (
-          <span className="field__label">When</span>
-        ) : (
-          <>
-            <label className="field__label" htmlFor="sch-kind">
-              When
-            </label>
-            <Select id="sch-kind" value={form.kind} onChange={(v) => set('kind', v as ScheduleForm['kind'])} options={KIND_OPTIONS} />
-          </>
-        )}
-      </div>
+      {/* The built-in briefing always runs daily: it has no kind to choose, so only its time and days are shown. */}
+      {!builtin ? (
+        <div className={cx('field', errors.cadence && 'vw-field--error')}>
+          <label className="field__label" htmlFor="sch-kind">
+            When
+          </label>
+          <Select id="sch-kind" value={form.kind} onChange={(v) => set('kind', v as ScheduleForm['kind'])} options={KIND_OPTIONS} />
+        </div>
+      ) : null}
 
       {kind === 'hours' ? (
         <div className="sch-grid">
