@@ -1159,6 +1159,8 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
       const agent = deps.registry.get(item.agentId);
       const task = tasksById.get(item.taskId);
       if (!agent || !task) continue;
+      // A result is waiting for your review: a new run would replace it unseen (server/results.ts), so nothing starts.
+      if (task.result?.state === 'ready') continue;
       // Already in hand: a live run of this agent on this task, or the same proposal still waiting.
       if (runs.some((r) => r.taskId === task.id && r.agentId === agent.id && ACTIVE_RUN.has(r.status))) continue;
       if (pending.some((n) => n.kind === 'dispatch' && n.proposal?.taskId === task.id && n.proposal.agentId === agent.id)) continue;

@@ -550,6 +550,14 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
           changed = true;
           continue;
         }
+        // The task's last result is waiting for your review: a new run would replace it unseen (server/results.ts).
+        if (s.target.kind === 'task' && deps.tasks.get(s.target.taskId)?.result?.state === 'ready') {
+          s.handledSlot = d.slot.toISOString();
+          s.lastStatus = 'skipped';
+          s.lastNote = 'Skipped: the last result for this task is waiting for your review.';
+          changed = true;
+          continue;
+        }
         const check = canStart('autopilot', s.agentId);
         if (!check.ok) {
           const first = !s.heldSlot;

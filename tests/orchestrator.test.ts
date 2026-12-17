@@ -757,6 +757,17 @@ describe('keep-working sessions', () => {
       assert.equal(needsOf(h, 'dispatch').filter((n) => n.proposal?.agentId === 'researcher').length, 0);
     }
   });
+
+  test('Autopilot leaves a task whose result is waiting for review: no run on top of it, no proposal', async () => {
+    const tasks = baseTasks().map((t) =>
+      t.id === 't2' ? { ...t, result: { state: 'ready' as const, runId: 'r0', at: '2026-11-10T00:00:00.000Z', runStatus: 'done' as const, summary: 'Answer.', files: [] } } : t,
+    );
+    const h = harness({ tasks });
+    await h.orch.triage({});
+    assert.equal(h.runner.started.length, 0, 'the unreviewed result is not replaced');
+    assert.equal(needsOf(h, 'dispatch').filter((n) => n.proposal?.taskId === 't2').length, 0);
+    assert.equal(needsOf(h, 'dispatch').filter((n) => n.proposal?.taskId === 't1').length, 1, 'other tasks are handled as before');
+  });
 });
 
 describe('folder matching', () => {

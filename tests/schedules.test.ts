@@ -191,6 +191,7 @@ function harness(opts: { now?: Date; settings?: Partial<Settings>; canStart?: Ca
     store,
     briefings: () => briefings,
     setNow: (d: Date) => void (clock = d),
+    tasks,
   };
 }
 
@@ -399,6 +400,26 @@ describe('creating and changing schedules', () => {
     h.setNow(at(11, 1));
     await h.svc.tick();
     assert.equal(h.started.length, 2);
+  });
+
+  test('a task whose result is waiting for review is not run again by the schedule; Run now still runs it', async () => {
+    const h = harness({ now: at(8, 0) });
+    const c: Cadence = { kind: 'hours', every: 1, from: '08:00', to: '17:00', days: [1, 2, 3, 4, 5] };
+    const s = await h.svc.create({ name: 'Pipeline', agentId: 'researcher', taskId: 'local-1', cadence: c });
+    h.tasks[0].result = { state: 'ready', runId: 'r0', at: '2026-11-20T07:00:00.000Z', runStatus: 'done', summary: 'Answer.', files: [] };
+    h.setNow(at(9, 1));
+    await h.svc.tick();
+    assert.equal(h.started.length, 0, 'the unreviewed result is not replaced');
+    const view = h.svc.list().find((x) => x.id === s.id)!;
+    assert.equal(view.lastStatus, 'skipped');
+    assert.match(view.lastNote ?? '', /waiting for your review/);
+    await h.svc.runNow(s.id);
+    assert.equal(h.started.length, 1, 'Run now is you asking');
+    h.finish('run-1', 'done');
+    h.tasks[0].result = { ...h.tasks[0].result!, state: 'accepted' };
+    h.setNow(at(10, 1));
+    await h.svc.tick();
+    assert.equal(h.started.length, 2, 'once reviewed, the schedule runs again');
   });
 
   test('Run now runs once whether or not Autopilot is on, and a switch-on still runs nothing by itself', async () => {
