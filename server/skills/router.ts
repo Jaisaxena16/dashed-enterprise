@@ -274,6 +274,7 @@ class Router implements SkillRouter {
       own = this.ownServers(agent);
       if (agent.skillMode === 'only') return this.basePick(core, own, 'core');
 
+      this.getIndex(); // a changed catalogue clears the cache before it is read
       const key = this.cacheKey(agent, text);
       const hit = this.cache.get(key);
       if (hit && this.now() - hit.at < CACHE_TTL_MS) return clonePick(hit.pick);
@@ -525,8 +526,10 @@ class Router implements SkillRouter {
 
   private cacheKey(agent: AgentDef, text: string): string {
     const skills = this.catalogue.skills();
+    // Which servers can be picked: one that signs out or goes away must not come back from the cache.
+    const servers = this.catalogue.mcpServers().map((m) => [m.name, m.usable, m.autoPick]);
     return createHash('sha256')
-      .update(JSON.stringify([agent.id, agent.updatedAt, agent.skillMode, agent.coreSkills, agent.mcpServers, skills.length, text]))
+      .update(JSON.stringify([agent.id, agent.updatedAt, agent.skillMode, agent.coreSkills, agent.mcpServers, skills.length, servers, text]))
       .digest('hex');
   }
 
