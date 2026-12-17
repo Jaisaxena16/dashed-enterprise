@@ -943,3 +943,36 @@ test('43. bracket wildcards and split quotes cannot hide a credential name from 
   assert.equal(g.canAllowForRun, false);
   expectAllow('Grep', { pattern: 'x', path: WIDGETS, glob: '*.[jt]s' }, ctx());
 });
+
+test('41. MCP arguments: a credential path is denied under any argument name and at any depth; ordinary arguments still pass', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  const npmrc = path.join(CREDS, '.npmrc');
+  // Names the check did not read before (source, destination, file_paths) and paths one or more levels down.
+  expectDeny('mcp__desktop-commander__move_file', { source: npmrc, destination: path.join(OUT, 'notes.txt') }, c, /credential/);
+  expectDeny('mcp__desktop-commander__move_file', { source: path.join(WIDGETS, 'app.ts'), destination: path.join(WIDGETS, '.env') }, c, /credential/);
+  expectDeny('mcp__desktop-commander__move_file', { source: '.env', destination: 'copy.txt' }, c, /credential/);
+  expectDeny('mcp__fs__read_files', { files: [{ path: npmrc }] }, c, /credential/);
+  expectDeny('mcp__fs__read_text_file', { file_paths: [npmrc] }, c, /credential/);
+  expectDeny('mcp__fs__read_files', { request: { items: [{ target: { location: npmrc } }] } }, c, /credential/);
+  expectDeny('mcp__fs__read_text_file', { sourcePath: slashCForm(npmrc) }, c, /credential/);
+  expectDeny('mcp__fs__read_files', { paths: [...Array.from({ length: 60 }, () => path.join(WIDGETS, 'app.ts')), npmrc] }, c, /credential/);
+  expectDeny('mcp__fs__read_files', { options: { from: '..\\..\\creds\\.npmrc' } }, c, /credential/);
+  // An "allow for this run" never covers a credential path.
+  const move = 'mcp__desktop-commander__move_file';
+  const key = policy.allowKey(move, { source: path.join(WIDGETS, 'a.txt'), destination: path.join(WIDGETS, 'b.txt') }, c);
+  assert.equal(key, 'mcp|desktop-commander|move_file');
+  const allowed = ctx({}, { pick }, { runAllows: [{ tool: move, key: key as string }] });
+  expectDeny(move, { source: npmrc, destination: path.join(OUT, 'notes.txt') }, allowed, /credential/);
+  // A file outside the folders, named under any argument, asks and is never allowed for the run.
+  const out = expectAsk('mcp__fs__read_files', { files: [{ path: path.join(OUTSIDE, 'notes.txt') }] }, c);
+  assert.equal(out.canAllowForRun, false);
+  expectAsk(move, { source: path.join(OUTSIDE, 'notes.txt'), destination: path.join(WIDGETS, 'n.txt') }, allowed);
+  // Ordinary arguments: files in the folders, plain text, routes and comments pass as before.
+  expectAllow('mcp__fs__read_files', { files: [{ path: path.join(WIDGETS, 'app.ts') }] }, c);
+  expectAllow('mcp__fs__search_files', { query: 'token usage in /api/v1 docs', options: { limit: 5, note: '// TODO tidy', date: '1/2/2026' } }, c);
+  expectAllow('mcp__fs__list_items', { filter: '/api/v1/users', name: '.gitignore' }, c);
+  const mv = expectAsk(move, { source: path.join(WIDGETS, 'a.txt'), destination: path.join(WIDGETS, 'b.txt') }, c);
+  assert.equal(mv.canAllowForRun, true);
+  expectAllow(move, { source: path.join(WIDGETS, 'c.txt'), destination: path.join(WIDGETS, 'src', 'c.txt') }, allowed);
+});

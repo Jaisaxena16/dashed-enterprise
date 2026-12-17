@@ -1084,7 +1084,36 @@ function checkDashedTool(name: string, input: Input, ctx: ToolContext): PolicyVe
 }
 
 /** Argument names that carry a file path, a file address or a web address to an MCP tool. */
-const MCP_PATH_KEYS = new Set(['uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris']);
+const MCP_PATH_KEYS = new Set([
+  'uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris',
+  'source', 'sources', 'destination', 'src', 'dest', 'file_paths', 'filepaths', 'filenames', 'directory', 'dir', 'folder', 'cwd',
+]);
+/** How far into nested arguments the check looks. Bigger arguments count as naming a place outside the folders. */
+const MCP_ARG_MAX_DEPTH = 12;
+const MCP_ARG_MAX_NODES = 10_000;
+
+/** A value under any argument name that is plainly a path on this computer: C:\..., /c/..., ~/..., \\server\..., file:, %VAR%\... */
+function looksLikeLocalPath(v: string): boolean {
+  if (v.length > 4096 || /[\r\n]/.test(v)) return false;
+  return (
+    /^[a-zA-Z]:[\\/]/.test(v) ||
+    /^\/[a-zA-Z](\/|$)/.test(v) ||
+    /^~[\\/]/.test(v) ||
+    /^\\\\[^\\]/.test(v) ||
+    /^file:/i.test(v) ||
+    /^(%[A-Za-z_][\w()]*%|\$env:[A-Za-z_]\w*|\$\{?[A-Za-z_]\w*\}?)[\\/]/i.test(v)
+  );
+}
+
+/** A value that may name a file (a relative path, or a path that starts at a root): its credential name is checked. */
+function mayNameCredential(v: string): boolean {
+  if (v.length > 4096 || /\s/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || isNetworkPath(v)) return false;
+  if (!/[\\/]/.test(v) && !v.startsWith('.')) return false;
+  const segs = v.split(/[\\/]+/).filter(Boolean);
+  if (isCredentialName(segs[segs.length - 1] ?? '')) return true;
+  // Worth resolving: a parent folder, a credential folder, an 8.3 short name, a .git folder, or a path from a root.
+  return /^[\\/~%$]/.test(v) || segs.some((s) => s === '..' || CREDENTIAL_FOLDERS.has(cleanName(s)) || cleanName(s) === '.git' || /~\d/.test(s));
+}
 
 interface McpArgs {
   deny?: string;
@@ -1096,16 +1125,41 @@ interface McpArgs {
   any: boolean;
 }
 
-/** Look at the string arguments that name files or addresses: credentials and local addresses are denied. */
+/**
+ * Look at the string arguments that name files or addresses, at any depth: credentials and local addresses are denied.
+ * Values under a path name (path, url, source ...) are paths or addresses. Under any other name, a value that is plainly a
+ * path on this computer is checked as a path, and a value that may name a file has its credential name checked.
+ */
 function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
   const res: McpArgs = { outside: false, hasUrl: false, any: false };
   const values: string[] = [];
-  const visit = (v: unknown): void => {
+  const loose: string[] = [];
+  let nodes = 0;
+  let tooBig = false;
+  const visit = (v: unknown, named: boolean, depth: number): void => {
+    if (tooBig) return;
+    if (++nodes > MCP_ARG_MAX_NODES || depth > MCP_ARG_MAX_DEPTH) {
+      tooBig = true;
+      return;
+    }
     if (typeof v === 'string') {
-      if (v.trim()) values.push(v.trim());
-    } else if (Array.isArray(v)) v.slice(0, 50).forEach(visit);
+      const s = v.trim();
+      if (!s) return;
+      if (named || looksLikeLocalPath(s)) values.push(s);
+      else if (mayNameCredential(s)) loose.push(s);
+    } else if (Array.isArray(v)) {
+      for (const x of v) visit(x, named, depth + 1);
+    } else if (isRecord(v)) {
+      for (const [k, x] of Object.entries(v)) visit(x, MCP_PATH_KEYS.has(k.toLowerCase()), depth + 1);
+    }
   };
-  for (const [k, v] of Object.entries(input)) if (MCP_PATH_KEYS.has(k.toLowerCase())) visit(v);
+  visit(input, false, 0);
+  // Arguments too big to check in full are treated as naming a place outside the folders: they wait for you.
+  if (tooBig) res.outside = true;
+  for (const raw of loose) {
+    const cred = credentialReason(resolveAgentPath(raw, ctx), ctx);
+    if (cred) return { ...res, deny: cred };
+  }
   for (const raw of values) {
     res.any = true;
     if (hasHiddenUnicode(raw)) return { ...res, deny: 'An argument contains hidden Unicode characters.' };
