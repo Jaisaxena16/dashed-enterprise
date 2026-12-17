@@ -2400,7 +2400,10 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
     // 2. Your messages take priority.
     if (k.inbox.length) {
-      const messages = k.inbox.splice(0);
+      // A turn Claude Code never started (paused before it began) still holds your earlier messages in k.next: they go first.
+      const unsent = !a.sawInit && k.next?.kind === 'owner' ? (k.next.messages ?? []) : [];
+      if (unsent.length) k.next = undefined; // now carried by the turn returned here, never sent twice
+      const messages = [...unsent, ...k.inbox.splice(0)];
       run.pendingMessages = 0;
       saveKeep();
       return { kind: 'owner', messages };

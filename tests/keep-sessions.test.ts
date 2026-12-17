@@ -1467,3 +1467,26 @@ test('M1: when your message turns a held automatic turn into yours and no slot i
   assert.equal(h.calls.filter((c) => /M1 please summarise/.test(c.prompt)).length, 1, 'your turn ran once');
   assert.deepEqual(released, [a.id], 'let go once');
 });
+
+test('M2: a message, Pause before Claude Code starts that turn, then another message: both go once, oldest first', async () => {
+  const folder = project();
+  const h = harness({
+    script: (_call, i) => {
+      if (i === 0) return { session: 'sess-m2', report: { status: 'done', message: 'First goal done.' } };
+      if (i === 1) return { hangBeforeInit: true };
+      return { report: { status: 'done', message: 'ok' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal M2', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  await h.runner.send(run.id, 'FIRST MESSAGE do A');
+  await waitFor(() => h.calls[1], 'the owner turn begins');
+  const paused = h.runner.pause(run.id);
+  await h.runner.send(run.id, 'SECOND MESSAGE do B');
+  await paused;
+  const next = await waitFor(() => h.calls[2], 'the next turn');
+  assert.match(next.prompt, /FIRST MESSAGE do A[\s\S]*SECOND MESSAGE do B/);
+  assert.equal((next.prompt.match(/FIRST MESSAGE do A/g) ?? []).length, 1);
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after the turn');
+  assert.deepEqual((await userSteps(h, run.id)).map((s) => s.label), ['You: FIRST MESSAGE do A', 'You: SECOND MESSAGE do B']);
+});
