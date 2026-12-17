@@ -1130,7 +1130,9 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       }
       case 'progress': {
         if (f.progress === undefined) return undefined;
-        const v = f.progress === null ? null : p.format === 'percent' ? f.progress : Math.round(f.progress * 100);
+        const pct = f.progress === null ? null : Math.round(f.progress * 100);
+        // With no format the reader takes 1 or less as a fraction (toFraction), so 1% goes as 0.01, not as 1 (which reads as 100%).
+        const v = f.progress === null ? null : p.format === 'percent' || (p.format === undefined && (pct ?? 0) <= 1) ? f.progress : pct;
         return { prop: p, value: { number: v } };
       }
       case 'due':

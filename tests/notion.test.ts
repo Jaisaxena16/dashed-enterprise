@@ -705,6 +705,29 @@ describe('writing to Notion', () => {
     await assert.rejects(tasks.remove('no-such-task'), (err) => err instanceof HttpError && err.status === 404);
   });
 
+  test('a progress number with no format reads back as the value Dashed wrote, 1% included', async () => {
+    const noFormat = structuredClone(SCHEMA) as typeof SCHEMA;
+    (noFormat.properties as Record<string, Json>).Progress = { id: 'pg%3A1', name: 'Progress', type: 'number', number: {} };
+    let stored: unknown = null;
+    serve({
+      pages: [[page(P1, { title: ['Website refresh'], status: 'Testing' })]],
+      override: (method, p, body) => {
+        if (method === 'GET' && p === `/v1/data_sources/${DS}`) return json(noFormat);
+        if (method === 'PATCH' && p === `/v1/pages/${P1}`) {
+          stored = ((body?.properties as Record<string, Json> | undefined)?.['pg%3A1'] as Json | undefined)?.number;
+          return json(page(P1, { title: ['Website refresh'], status: 'Testing', progress: stored as number }));
+        }
+        return undefined;
+      },
+    });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    for (const want of [0.01, 0.5, 1]) {
+      const back = await tasks.update(P1, { progress: want });
+      assert.equal(back.progress, want, `wrote ${String(stored)} for ${want * 100}% and read back ${String(back.progress)}`);
+    }
+  });
+
   test('update refuses bad input before anything is sent', async () => {
     serve();
     const tasks = makeLinked();
