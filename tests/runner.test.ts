@@ -1273,8 +1273,10 @@ test('limits: held runs are written one after another, so the last write on disk
   const original = proto.write;
   const finishedWrites: string[][] = [];
   let calls = 0;
+  // Only this test's store counts: a runner from an earlier test may still save its own held runs while this one runs.
+  const mineDir = fs.mkdtempSync(path.join(TMP, 'held-order-'));
   proto.write = async function (this: unknown, name: string, value: unknown): Promise<void> {
-    if (name !== 'held-runs') return original.call(this, name, value);
+    if (name !== 'held-runs' || (this as { dir?: string }).dir !== mineDir) return original.call(this, name, value);
     const mine = ++calls;
     const keys = Object.keys(value as object);
     await new Promise((r) => setTimeout(r, mine === 1 ? 150 : 0)); // the first save is slow, the second is quick
@@ -1282,7 +1284,7 @@ test('limits: held runs are written one after another, so the last write on disk
     finishedWrites.push(keys);
   };
   try {
-    const h = harness({ agents: [agentDef({ level: 'read' })], gate: { startGate: () => refused } });
+    const h = harness({ agents: [agentDef({ level: 'read' })], storeDir: mineDir, gate: { startGate: () => refused } });
     const a = await h.runner.start({ agentId: 'fixer', prompt: 'one', origin: 'autopilot', folder: project() });
     await waitFor(() => h.runner.get(a.id)?.currentStep?.startsWith('Held: '), 'the first hold');
     const b = await h.runner.start({ agentId: 'fixer', prompt: 'two', origin: 'autopilot', folder: project() });
