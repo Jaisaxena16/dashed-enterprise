@@ -11,6 +11,8 @@
 //   and so does every write that was already waiting behind it (it was built on a change that never reached the disk).
 //   health() lists the files that cannot be saved until a later write to each works.
 // - A read that fails only because the file is locked for a moment (EBUSY, EPERM, EACCES) is retried, never treated as damage.
+//   A file that stays locked for the whole wait is left exactly as it is: Dashed shows the .bak copy (or nothing) read-only,
+//   refuses every save to that store until it is restarted, and raises a notice. Nothing is ever written over it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureDir } from './paths.ts';
@@ -29,8 +31,11 @@ export class StoreWriteError extends Error {
 
 /** What the owner is told when a data file was unreadable at start. */
 export interface StoreNotice {
-  /** `recovered`: the last good copy was used. `empty`: nothing usable was left, so Dashed started that file empty. */
-  kind: 'recovered' | 'empty';
+  /**
+   * `recovered`: the last good copy was used. `empty`: nothing usable was left, so Dashed started that file empty.
+   * `locked`: another program held the file for the whole wait, so it was left alone and saves to it are refused until a restart.
+   */
+  kind: 'recovered' | 'empty' | 'locked';
   /** The store name, for example tasks-local. */
   name: string;
   /** A plain sentence for the owner. */
@@ -62,6 +67,8 @@ export interface JsonStoreOptions {
   /** Replace the file reads and the quarantine rename (tests use them to simulate a locked file). */
   readFileSync?: (file: string) => string;
   renameSync?: (from: string, to: string) => void;
+  /** How long a locked file is waited for at start before it is held read-only. Default 3000 ms. */
+  lockWaitMs?: number;
 }
 
 const sleepSync = (ms: number): void => {
@@ -80,6 +87,8 @@ export class JsonStore {
   /** Stores whose last write failed, with the reason. */
   private failing = new Map<string, string>();
   private lastWriteAt: string | undefined;
+  /** Stores whose file another program kept locked at start: shown read-only, never saved, until Dashed restarts. */
+  private held = new Set<string>();
 
   constructor(
     readonly dir: string,
@@ -141,8 +150,9 @@ export class JsonStore {
     }
     // The main file exists but cannot be read: keep it under a new name for inspection, never overwrite it.
     // A file that is only locked is left exactly where it is.
-    const keptMain = main.missing || main.locked ? undefined : this.quarantine(file);
     const backup = this.tryParse<T>(`${file}.bak`);
+    if (main.locked || (!backup.ok && backup.locked)) return this.hold(name, label, backup.ok ? backup.value : fallback);
+    const keptMain = main.missing ? undefined : this.quarantine(file);
     if (backup.ok) {
       this.cache.set(name, backup.value);
       this.remember(name, backup.value);
@@ -169,8 +179,28 @@ export class JsonStore {
     return fallback;
   }
 
+  /**
+   * Another program kept this store's file locked for the whole wait. The file is left exactly as it is: what is shown is
+   * the .bak copy or the fallback, read-only, and every save to this store is refused until Dashed restarts, because a save
+   * would replace the real, newer file with the copy shown here.
+   */
+  private hold<T>(name: string, label: string, value: T): T {
+    this.held.add(name);
+    this.failing.set(name, 'Another program is holding the file, so it was left as it is.');
+    this.cache.set(name, value);
+    this.remember(name, value);
+    this.raise({
+      kind: 'locked',
+      name,
+      text: `Dashed could not open your ${label} because another program was using the file. Your file was left exactly as it is, and changes to your ${label} will not be saved until you restart Dashed.`,
+    });
+    return value;
+  }
+
   private tryParse<T>(file: string): { ok: true; value: T } | { ok: false; missing: boolean; locked?: boolean } {
     const read = this.opts.readFileSync ?? ((f: string) => fs.readFileSync(f, 'utf8'));
+    const waitFor = this.opts.lockWaitMs ?? 3000;
+    let waited = 0;
     let text = '';
     for (let attempt = 0; ; attempt++) {
       try {
@@ -179,12 +209,15 @@ export class JsonStore {
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code === 'ENOENT') return { ok: false, missing: true };
-        // A lock that lasts a moment is not damage: try again before giving up on the file.
-        if ((code === 'EBUSY' || code === 'EPERM' || code === 'EACCES') && attempt < 5) {
-          sleepSync(20 * 2 ** attempt);
+        const locked = code === 'EBUSY' || code === 'EPERM' || code === 'EACCES';
+        // A lock that lasts a moment is not damage: keep trying for a few seconds before giving up on the file.
+        if (locked && waited < waitFor) {
+          const ms = Math.min(20 * 2 ** attempt, 500, waitFor - waited);
+          sleepSync(ms);
+          waited += ms;
           continue;
         }
-        return { ok: false, missing: false, locked: code === 'EBUSY' || code === 'EPERM' || code === 'EACCES' };
+        return { ok: false, missing: false, locked };
       }
     }
     try {
@@ -211,6 +244,12 @@ export class JsonStore {
     const text = JSON.stringify(value, null, 1);
     const writeFile = this.opts.writeFile ?? atomicWrite;
     const epoch = this.epochs.get(name) ?? 0;
+    if (this.held.has(name)) {
+      // Its file was locked at start: what is in memory is not the file's content, so it must never be written over it.
+      const back = this.durableText.get(name);
+      if (back !== undefined) this.cache.set(name, JSON.parse(back));
+      return Promise.reject(new StoreWriteError(labelFor(name), new Error('Another program was holding this file when Dashed started.')));
+    }
     return this.enqueue(file, async () => {
       // An earlier write to this file failed after this one was handed in: this one was built on a change that never
       // reached the disk, so it is refused too instead of being saved on top of the last good copy.

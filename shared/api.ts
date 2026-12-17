@@ -59,7 +59,7 @@ export function requestDeskPortFor(port: number): number {
 /** A message Dashed keeps in front of the owner until they dismiss it (for example, that a damaged file was recovered). */
 export interface AppNotice {
   id: string;
-  kind: 'recovered' | 'empty' | 'info';
+  kind: 'recovered' | 'empty' | 'locked' | 'info';
   text: string;
   at: string;
 }
