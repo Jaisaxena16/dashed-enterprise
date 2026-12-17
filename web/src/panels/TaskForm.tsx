@@ -287,15 +287,18 @@ export function TaskFormHost() {
     setSaving(true);
     const st = useDashed.getState();
     try {
-      const res = await api.post<{ task?: Task; run?: Run }>(path(ROUTES.tasksCreate), body);
+      const res = await api.post<{ task?: Task; run?: Run; startError?: string }>(path(ROUTES.tasksCreate), body);
       if (res?.task?.id) st.apply({ t: 'task', task: res.task });
       rememberRun(res?.run);
+      if (!res?.run && sourceKey) fx.clearSource(sourceKey);
       st.toast(
-        'success',
+        res?.startError ? 'warn' : 'success',
         res?.run
           ? `Task added, and ${agent?.name ?? 'the agent'} has started on it.`
           : body.start
-            ? 'Task added. The agent did not start, so start it from the task card.'
+            ? res?.startError
+              ? `Task added, but the agent did not start: ${res.startError} Start it from the task card.`
+              : 'Task added. The agent did not start, so start it from the task card.'
             : 'Task added.',
       );
       setSaving(false);
