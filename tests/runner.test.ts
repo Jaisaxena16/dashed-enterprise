@@ -28,6 +28,8 @@ const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.j
 const { JsonStore } = await import('../server/store.ts');
 const { Bus } = await import('../server/events.ts');
 const { HttpError } = await import('../server/http.ts');
+const { createAudit } = await import('../server/audit.ts');
+const { auditBus, auditNotStarted } = await import('../server/audit-wire.ts');
 const { DATA_DIR, WORKTREES_DIR, canonical } = await import('../server/paths.ts');
 const { DEFAULT_SETTINGS } = await import('../shared/types.ts');
 
@@ -90,7 +92,7 @@ interface Harness {
 
 const runners: Runner[] = [];
 
-function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld'>>; projects?: RunnerDeps['projects'] } = {}): Harness {
+function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Partial<Settings>; query?: QueryFn; mcpPick?: string[]; dashed?: boolean; gate?: Pick<RunnerDeps, 'startGate' | 'onHold' | 'onRelease'> & Partial<Pick<RunnerDeps, 'allowanceUsd' | 'onDropHeld' | 'onProposalNotStarted'>>; projects?: RunnerDeps['projects'] } = {}): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const grants: Grant[] = [];
@@ -567,6 +569,35 @@ test('Start on a proposal that starts nothing is not recorded as allowed: the it
     if (n.id === other.id) throw new Error('Notion is down');
   });
   assert.equal((await h.runner.decide(other.id, 'apply')).status, 'allowed');
+});
+
+test('the audit trail shows a Start that started nothing as such, never as an approval; a Start that works is one approval', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-audit-start-'));
+  try {
+    const audit = createAudit({ dir: path.join(dir, 'audit') });
+    const h = harness({ gate: { onProposalNotStarted: (n, reason) => auditNotStarted(audit, n, reason) } });
+    let fail = true;
+    h.runner.onNeedDecided(async (n, d) => {
+      if (fail && n.kind === 'dispatch' && d === 'start') throw new HttpError(409, 'Researcher is paused. Resume it on the Agents page to give it new work.');
+    });
+    const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'It has been waiting a week.', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+    const allowedEvents = () => h.events.filter((e) => e.t === 'need' && e.need.id === need.id && e.need.status === 'allowed').length;
+    await assert.rejects(h.runner.decide(need.id, 'start'), /Researcher is paused/);
+    assert.equal(allowedEvents(), 0, 'a Start that started nothing is never announced as allowed');
+    fail = false;
+    assert.equal((await h.runner.decide(need.id, 'start')).status, 'allowed');
+    assert.equal(allowedEvents(), 1);
+    // The trail as Dashed writes it: the bus (approvals) plus the runner's hook (a Start that started nothing).
+    auditBus({ on: (fn) => { for (const e of h.events) fn(e); return () => undefined; } }, audit, { runs: [], needs: [] });
+    const trail = (await audit.read()).filter((e) => e.kind === 'approval.decided' && e.ids?.need === need.id);
+    assert.equal(trail.length, 2);
+    const notStarted = trail.filter((e) => e.data?.decision === 'not started');
+    assert.equal(notStarted.length, 1);
+    assert.match(notStarted[0].summary, /^Start pressed, but nothing started: Chief of Staff suggests: Researcher on New Data Sources\. Researcher is paused/);
+    assert.equal(trail.filter((e) => e.data?.decision === 'allowed').length, 1, 'only the Start that worked is an approval');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('recover(): runs left running become interrupted, their approvals and diffs expire, PIDs are cleared', async () => {

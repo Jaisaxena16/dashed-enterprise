@@ -960,10 +960,12 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     return need;
   }
 
-  function markNeed(need: NeedItem, status: NeedStatus, note?: string): void {
+  /** `announce` false: changed here only, emitted and saved later by the caller (a Start that must start first). */
+  function markNeed(need: NeedItem, status: NeedStatus, note?: string, announce = true): void {
     need.status = status;
     need.decidedAt = nowIso();
     if (note) need.note = truncate(redact(note), 500);
+    if (!announce) return;
     emitNeed(need);
     saveNeeds();
   }
@@ -2809,10 +2811,11 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   async function decideOther(need: NeedItem, decision: Decision, note?: string): Promise<NeedItem> {
     const status: NeedStatus = decision === 'dismiss' ? 'dismissed' : decision === 'deny' || decision === 'discard' ? 'denied' : 'allowed';
     const before = { note: need.note, decidedAt: need.decidedAt };
-    markNeed(need, status, note);
     // Start on a Chief of Staff (or Service Desk) proposal that started nothing: the agent is gone or paused, or
     // there is no work folder. That is not recorded as allowed; the item goes back to Needs you and the person is told why.
+    // So Start is announced (and reaches the audit trail as an approval) only once the run has started.
     const startsProposal = need.kind === 'dispatch' && decision === 'start' && !need.jobId;
+    markNeed(need, status, note, !startsProposal);
     let notStarted: { err: unknown } | undefined;
     for (const fn of needHandlers) {
       try {
@@ -2831,7 +2834,17 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       emitNeed(need);
       saveNeeds();
       const err = notStarted.err;
-      throw err instanceof HttpError ? err : new HttpError(409, `Nothing was started: ${truncate(redact(errText(err)), 300)}`);
+      const out = err instanceof HttpError ? err : new HttpError(409, `Nothing was started: ${truncate(redact(errText(err)), 300)}`);
+      try {
+        deps.onProposalNotStarted?.({ ...need }, out.message);
+      } catch (e) {
+        log.warn('Could not record a Start that started nothing', errText(e));
+      }
+      throw out;
+    }
+    if (startsProposal && !notStarted) {
+      emitNeed(need);
+      saveNeeds();
     }
     return { ...need };
   }
