@@ -60,6 +60,7 @@ import { createAlerts } from './alerts.ts';
 import { createReports } from './reports.ts';
 import { checkLimits, nextDayStart, nextMonthStart, startKind } from '../shared/limits.ts';
 import { fillUserEnv } from './user-env.ts';
+import { scriptedRunner } from './test-mode.ts';
 import { SERVICE_DESK_ID, createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
 import { cleanAttachmentIds } from './attachments.ts';
@@ -956,7 +957,7 @@ for (const c of orchestrator.chainRuns()) if (c.status === 'stopped' && c.taskId
   sessions.start();
   orchestrator.start();
   // Not with the scripted runner (demo and tests): it has no Claude Code to ask.
-  if (process.env.DASHED_FAKE_RUNNER !== '1') usage.start();
+  if (!scriptedRunner()) usage.start();
   if (!NO_OPEN) openBrowser(sessionKeys.launchUrl());
 });
 
