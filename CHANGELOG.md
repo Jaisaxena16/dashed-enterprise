@@ -18,6 +18,11 @@
 - A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
+- "Allow for this run" on an MCP tool that runs commands (a terminal or process tool) covers only that exact call. A different command asks you again. A command through such a tool is checked like a shell command, so it can never reach credential files or Dashed itself.
+- MCP tool arguments are checked for credential files under any argument name (source, destination and others) and at any depth, not only under path or url.
+- A shell command cannot hide a credential file name in a bracket wildcard (`.en[v]`) or in split quotes (`.en""v`). A search whose file pattern is a bracket wildcard is checked the same way.
+- A network tool given this computer and one of Dashed's ports as separate words (`nc 127.0.0.1 4650`, `Test-NetConnection localhost -Port 4650`) is refused, like the same address written as one word.
+- The first screen the app loads hides keys and contact details the same way the live updates do. Before, an agent's text could show them until the first update arrived.
 
 ## 1.2.0 - 2026-12-15
 
