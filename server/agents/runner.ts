@@ -21,6 +21,7 @@ import type { CanUseTool, HookCallback, McpServerConfig, Options, PermissionResu
 import type { AgentDef, ClaudeLimitWindow, Decision, IntegrationStatus, NeedItem, NeedStatus, ParkReason, RoutePick, Run, RunAttachment, RunOrigin, RunStatus, RunStep, RunTokens, StepKind } from '../../shared/types.ts';
 import { OPEN_RUN_STATUSES, SLOT_RUN_STATUSES, UNTRUSTED_ORIGINS } from '../../shared/types.ts';
 import { checkSnooze } from '../../shared/snooze.ts';
+import { scriptedRunner } from '../test-mode.ts';
 import { AUTOMATED_ORIGINS } from '../../shared/limits.ts';
 import type { CreateRunner, KeepTiming, PolicyVerdict, QueryFn, RunAllow, Runner, RunnerDeps, SessionReport, StartRunInput, StructuredRequest, ToolContext } from '../contracts.ts';
 import { INPUTS_DIR, attachmentBlock, uniqueName } from '../attachments.ts';
@@ -637,8 +638,9 @@ export function onlyDashed(servers: Record<string, McpServerConfig>): Record<str
 
 export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   const { store, bus, log, settings, registry, policy, catalogue, router, dashedTools, tasks, uploads } = deps;
-  const FAKE = process.env.DASHED_FAKE_RUNNER === '1' || !!deps.query;
-  const queryFn: QueryFn = deps.query ?? (process.env.DASHED_FAKE_RUNNER === '1' ? fakeQuery : (p) => query(p));
+  const SCRIPTED = scriptedRunner();
+  const FAKE = SCRIPTED || !!deps.query;
+  const queryFn: QueryFn = deps.query ?? (SCRIPTED ? fakeQuery : (p) => query(p));
   const readClaudeJson: () => unknown =
     deps.claudeJson ??
     (() => {
