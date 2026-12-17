@@ -189,7 +189,10 @@ export interface Runner {
   needs(): NeedItem[];
   /** Add a NeedItem raised by another module (dispatch proposals, session waits, status batches). */
   raiseNeed(need: Omit<NeedItem, 'id' | 'createdAt' | 'status'>): NeedItem;
-  /** Register what happens when a non-tool need is decided (dispatch, statuses, session). */
+  /**
+   * Register what happens when a non-tool need is decided (dispatch, statuses, session). A handler that throws on
+   * Start of a proposal (a dispatch item with no job) means nothing started: the item stays pending and decide() throws.
+   */
   onNeedDecided(fn: (need: NeedItem, decision: Decision) => void | Promise<void>): void;
   steps(runId: string): Promise<RunStep[]>;
   diff(runId: string): Promise<string>;

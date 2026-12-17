@@ -20,6 +20,7 @@
 - A squeezed chip in the top bar shows its full words in its tooltip.
 - Cancelling a chain in the first seconds of a step, while that step is still starting, now stops that step's agent too. Before, the chain read cancelled while the agent kept working.
 - A finished chain still reads Done after a restart, however many other jobs have finished since. Before, an older chain could read "stopped: Step 1 did not finish". A paused chain also keeps the step before its next one, so that step is not held and still gets the result.
+- Start on a Chief of Staff or Service Desk suggestion that cannot start (the agent was deleted or is paused, or there is no work folder) now keeps the suggestion in Needs you and says why. Before, it left Needs you, was recorded as allowed and nothing started.
 
 ## 1.2.0 - 2026-12-15
 

@@ -27,6 +27,7 @@ const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
 const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
 const { JsonStore } = await import('../server/store.ts');
 const { Bus } = await import('../server/events.ts');
+const { HttpError } = await import('../server/http.ts');
 const { DATA_DIR, WORKTREES_DIR, canonical } = await import('../server/paths.ts');
 const { DEFAULT_SETTINGS } = await import('../shared/types.ts');
 
@@ -542,6 +543,30 @@ test('raiseNeed and decide for other kinds call the onNeedDecided handlers', asy
   const again = await h.runner.decide(need.id, 'dismiss');
   assert.equal(again.status, 'allowed', 'deciding twice changes nothing');
   await assert.rejects(h.runner.decide('need-missing', 'allow'), /No such item/);
+});
+
+test('Start on a proposal that starts nothing is not recorded as allowed: the item goes back to Needs you and says why', async () => {
+  const h = harness();
+  let fail = true;
+  h.runner.onNeedDecided(async (n, d) => {
+    if (fail && n.kind === 'dispatch' && d === 'start') throw new HttpError(409, 'Researcher is paused. Resume it on the Agents page to give it new work.');
+  });
+  const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'It has been waiting a week.', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+  await assert.rejects(h.runner.decide(need.id, 'start', 'Keep it short.'), /Researcher is paused/);
+  const back = h.runner.needs().find((n) => n.id === need.id)!;
+  assert.equal(back.status, 'pending');
+  assert.equal(back.decidedAt, undefined);
+  assert.equal(back.note, undefined, 'the note goes with the next Start');
+  fail = false;
+  const decided = await h.runner.decide(need.id, 'start');
+  assert.equal(decided.status, 'allowed', 'Start works once the agent can start');
+  // Only a Start on a proposal: a failing handler for any other decision leaves the decision as it was.
+  fail = true;
+  const other = h.runner.raiseNeed({ kind: 'statuses', title: 'Status updates', risk: 'low', reason: 'x', statuses: [] });
+  h.runner.onNeedDecided(async (n) => {
+    if (n.id === other.id) throw new Error('Notion is down');
+  });
+  assert.equal((await h.runner.decide(other.id, 'apply')).status, 'allowed');
 });
 
 test('recover(): runs left running become interrupted, their approvals and diffs expire, PIDs are cleared', async () => {

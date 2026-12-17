@@ -2808,13 +2808,30 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
   async function decideOther(need: NeedItem, decision: Decision, note?: string): Promise<NeedItem> {
     const status: NeedStatus = decision === 'dismiss' ? 'dismissed' : decision === 'deny' || decision === 'discard' ? 'denied' : 'allowed';
+    const before = { note: need.note, decidedAt: need.decidedAt };
     markNeed(need, status, note);
+    // Start on a Chief of Staff (or Service Desk) proposal that started nothing: the agent is gone or paused, or
+    // there is no work folder. That is not recorded as allowed; the item goes back to Needs you and the person is told why.
+    const startsProposal = need.kind === 'dispatch' && decision === 'start' && !need.jobId;
+    let notStarted: { err: unknown } | undefined;
     for (const fn of needHandlers) {
       try {
         await fn({ ...need }, decision);
       } catch (err) {
         log.warn(`A handler for a decided ${need.kind} item failed`, errText(err));
+        if (startsProposal && !notStarted) notStarted = { err };
       }
+    }
+    if (notStarted && need.status === status) {
+      need.status = 'pending';
+      if (before.note === undefined) delete need.note;
+      else need.note = before.note;
+      if (before.decidedAt === undefined) delete need.decidedAt;
+      else need.decidedAt = before.decidedAt;
+      emitNeed(need);
+      saveNeeds();
+      const err = notStarted.err;
+      throw err instanceof HttpError ? err : new HttpError(409, `Nothing was started: ${truncate(redact(errText(err)), 300)}`);
     }
     return { ...need };
   }

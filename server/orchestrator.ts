@@ -1428,10 +1428,7 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
     const p = need.proposal;
     if (!p) return;
     const agent = deps.registry.get(p.agentId);
-    if (!agent) {
-      toast('error', 'That agent no longer exists, so nothing was started.');
-      return;
-    }
+    if (!agent) throw new HttpError(409, 'That agent no longer exists, so nothing was started.');
     const taskId = p.taskId ?? need.taskId;
     const task = taskId ? deps.tasks.get(taskId) : undefined;
     const note = need.note?.trim();
@@ -1462,11 +1459,12 @@ export function createOrchestratorWith(deps: OrchestratorDeps, opts: Orchestrato
   }
 
   deps.runner.onNeedDecided(async (need, decision) => {
+    // A dispatch job's item belongs to the dispatcher (server/dispatch.ts), which queues the job itself.
+    if (need.jobId) return;
+    // Start that starts nothing throws: the runner puts the item back in Needs you and tells the person why.
+    if (need.kind === 'dispatch' && decision === 'start') return startProposal(need);
     try {
-      // A dispatch job's item belongs to the dispatcher (server/dispatch.ts), which queues the job itself.
-      if (need.jobId) return;
-      if (need.kind === 'dispatch' && decision === 'start') await startProposal(need);
-      else if (need.kind === 'statuses' && decision === 'apply') await applyStatusBatch(need);
+      if (need.kind === 'statuses' && decision === 'apply') await applyStatusBatch(need);
     } catch (err) {
       log.error('Acting on a decision failed', err);
       toast('error', `That did not go through. ${errorText(err)}`);
