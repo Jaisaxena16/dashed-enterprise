@@ -976,3 +976,59 @@ test('41. MCP arguments: a credential path is denied under any argument name and
   assert.equal(mv.canAllowForRun, true);
   expectAllow(move, { source: path.join(WIDGETS, 'c.txt'), destination: path.join(WIDGETS, 'src', 'c.txt') }, allowed);
 });
+
+test('42. "allow for this run" on a tool that runs commands covers only that exact call; any other command is checked again', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'terminal', 'zoho', 'cadcraft'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: false }, { pick });
+  const t = 'mcp__desktop-commander__start_process';
+  const first = { command: 'echo hi', timeout_ms: 1000 };
+  assert.equal(expectAsk(t, first, c).canAllowForRun, true);
+  const key = policy.allowKey(t, first, c);
+  assert.ok(key?.startsWith('mcp|desktop-commander|start_process|'), String(key));
+  const allowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: t, key: key as string }] });
+  expectAllow(t, first, allowed); // the same call again
+  expectAsk(t, { command: 'echo bye', timeout_ms: 1000 }, allowed); // another command waits for you again
+  expectAsk(t, { command: 'echo hi', timeout_ms: 1000, shell: 'powershell.exe' }, allowed); // so does the same text run another way
+  // What a Bash command may never do, a command through an MCP tool may not do either.
+  expectDeny(t, { command: 'type %USERPROFILE%\\.claude\\.credentials.json', timeout_ms: 1000 }, allowed, /credential/);
+  expectDeny(t, { command: `cat ${path.join(WIDGETS, '.env')}` }, allowed, /credential/);
+  expectDeny(t, { command: `curl http://127.0.0.1:${PORT}/api/health` }, allowed, /Dashed itself/);
+  // Commands Bash never remembers are never allowed for the run here either.
+  for (const command of ['npm test', 'echo a && echo b', 'curl https://example.com/', 'cat *.ts']) {
+    assert.equal(expectAsk(t, { command }, c).canAllowForRun, false, command);
+    assert.equal(policy.allowKey(t, { command }, c), null, command);
+  }
+  // Text typed into a running process is a command too.
+  const typeIn = 'mcp__desktop-commander__interact_with_process';
+  expectDeny(typeIn, { pid: 1, input: 'type .env' }, c, /credential/);
+  const dirIn = { pid: 1, input: 'dir' };
+  const typeKey = policy.allowKey(typeIn, dirIn, c);
+  const typeAllowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: typeIn, key: typeKey as string }] });
+  expectAllow(typeIn, dirIn, typeAllowed);
+  expectAsk(typeIn, { pid: 1, input: 'type notes.txt' }, typeAllowed);
+  // Another server's terminal tool follows the same rule.
+  const term = 'mcp__terminal__run_in_terminal';
+  const termKey = policy.allowKey(term, { command: 'git status' }, c);
+  const termAllowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: term, key: termKey as string }] });
+  expectAllow(term, { command: 'git status' }, termAllowed);
+  expectAsk(term, { command: 'git log -n 1' }, termAllowed);
+  expectDeny(term, { command: 'cat ~/.ssh/id_rsa' }, termAllowed, /credential|keys/);
+  // A tool on any other server that takes a command is remembered for that exact command only (no shell rules apply to it).
+  const cad = 'mcp__cadcraft__command_line';
+  const cadKey = policy.allowKey(cad, { command: 'line 0,0 10,0' }, c);
+  assert.ok(cadKey?.startsWith('mcp|cadcraft|command_line|'), String(cadKey));
+  const cadAllowed = ctx({}, { pick }, { runAllows: [{ tool: cad, key: cadKey as string }] });
+  expectAllow(cad, { command: 'line 0,0 10,0' }, cadAllowed);
+  expectAsk(cad, { command: 'circle 5,2.5 1' }, cadAllowed);
+  // Ordinary MCP tools keep their run-wide allowance: one approval covers later calls with other harmless arguments.
+  const write = 'mcp__desktop-commander__write_file';
+  const writeKey = policy.allowKey(write, { path: path.join(WIDGETS, 'a.txt'), content: 'one' }, c);
+  assert.equal(writeKey, 'mcp|desktop-commander|write_file');
+  expectAllow(write, { path: path.join(WIDGETS, 'b.txt'), content: 'two' }, ctx({}, { pick }, { runAllows: [{ tool: write, key: writeKey as string }] }));
+  const update = 'mcp__zoho__updateRecord';
+  const zohoKey = policy.allowKey(update, { id: '1', data: { Stage: 'Won' } }, c);
+  assert.equal(zohoKey, 'mcp|zoho|updateRecord');
+  expectAllow(update, { id: '2', data: { Stage: 'Lost', Notes: 'Call back next week' } }, ctx({}, { pick }, { runAllows: [{ tool: update, key: zohoKey as string }] }));
+  // Reading a running process's output is still a plain read.
+  expectAllow('mcp__desktop-commander__read_process_output', { pid: 1, timeout_ms: 1000 }, c);
+});

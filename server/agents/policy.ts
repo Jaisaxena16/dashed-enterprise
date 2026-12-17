@@ -7,6 +7,7 @@
 // only an agent with web access may open public pages. Built-in tools Dashed does not know are denied; an MCP tool it
 // cannot place as a read asks. A send, post or share on a messaging server always asks, one action at a time.
 // check() never throws: any failure is a deny.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1189,6 +1190,56 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
 /** Converters read whatever file or address they are given, so an approval is never reused. */
 const isConverterServer = (server: string): boolean => /markitdown/i.test(server);
 
+/** Argument names whose value is a command for the tool to run. */
+const MCP_COMMAND_KEYS = new Set(['command', 'commands', 'cmd', 'cmdline', 'command_line', 'commandline', 'shell_command', 'script']);
+/** Words in a server or tool name that mark a tool running commands on this computer (start_process, run_in_terminal). */
+const MCP_SHELL_WORDS = new Set(['process', 'processes', 'subprocess', 'terminal', 'terminals', 'shell', 'pty', 'repl', 'console']);
+
+interface McpCommands {
+  /** The server or tool runs commands on this computer, so its commands get the same checks as a Bash command. */
+  shell: boolean;
+  /** The command texts in the arguments (for a shell tool, also the text typed into a running process). */
+  texts: string[];
+}
+
+function mcpCommands(server: string, tool: string, input: Input): McpCommands {
+  const shell = [...toolWords(server), ...toolWords(tool)].some((w) => MCP_SHELL_WORDS.has(w));
+  const texts: string[] = [];
+  for (const [k, v] of Object.entries(input)) {
+    const key = k.toLowerCase();
+    if (!MCP_COMMAND_KEYS.has(key) && !(shell && key === 'input')) continue;
+    if (typeof v === 'string') {
+      if (v.trim()) texts.push(v);
+    } else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) {
+      // A list of commands, or one command as a list of words: each piece and the whole line.
+      texts.push(...v.filter((x) => x.trim()), v.join(' '));
+    } else if (v !== undefined && v !== null) {
+      texts.push(JSON.stringify(v) ?? '');
+    }
+  }
+  return { shell, texts: texts.filter((t) => t.trim()) };
+}
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (isRecord(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/**
+ * The "allow for this run" key for an MCP call, or null when it is never remembered. Most tools are remembered by name, so
+ * one approval covers later calls whose arguments pass the same checks. A tool that runs a command is remembered for this
+ * exact call only, like a Bash command, and never for a command Bash would never remember.
+ */
+function mcpRunKey(server: string, tool: string, input: Input, ctx: ToolContext): string | null {
+  const args = inspectMcpArgs(input, ctx);
+  if (args.deny || args.outside || args.hasUrl) return null;
+  const cmds = mcpCommands(server, tool, input);
+  if (!cmds.texts.length) return `mcp|${server}|${tool}`;
+  if (cmds.shell && cmds.texts.some((t) => shellKey(t, analyseShell(t, ctx)) === null)) return null;
+  return `mcp|${server}|${tool}|${createHash('sha256').update(stableJson(input)).digest('hex').slice(0, 32)}`;
+}
+
 /**
  * Name segments of servers (or tools) that carry messages to other people: mail, chat, SMS, calendars and support desks.
  * Names are cut into words (help-desk, google-calendar, conversationsAddMessage) and each word is compared whole, so
@@ -1235,6 +1286,15 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
   if (args.deny) return deny(args.deny);
   const ws = toolWords(tool);
   if (ws.some((w) => MCP_DENY_VERBS.has(w))) return deny('Agents never send, post, publish, delete, execute, trigger, merge, push or pay through MCP tools.');
+  const cmds = mcpCommands(server, tool, input);
+  if (cmds.shell) {
+    // A command run through an MCP tool may never do what a Bash command may never do.
+    for (const text of cmds.texts) {
+      if (hasHiddenUnicode(text)) return deny('This command contains hidden Unicode characters that can disguise what it does.');
+      const info = analyseShell(text, ctx);
+      if (info.deny) return deny(info.deny);
+    }
+  }
   if (isBrowserScriptTool(server, tool)) {
     return ask({
       risk: 'medium',
@@ -1260,7 +1320,8 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     });
   }
   const converter = isConverterServer(server);
-  const readOnly = !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
+  // A tool given a command to run is never a plain read, whatever its name.
+  const readOnly = !cmds.texts.length && !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
   if (readOnly && !converter && !args.outside && !args.hasUrl) return allow('Read-only MCP tool.');
   if (readOnly) {
     return ask({
@@ -1277,7 +1338,7 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     title: `${ctx.agent.name} wants to use ${tool} on ${server}`,
     action: `${server}: ${tool} ${JSON.stringify(input)}`,
     reason: args.outside ? `This tool can change things in ${server}, and it names a file outside the folders this agent works in.` : `This tool can change things in ${server}.`,
-    canAllowForRun: !converter && !args.outside && !args.hasUrl,
+    canAllowForRun: !converter && mcpRunKey(server, tool, input, ctx) !== null,
     canGrant: false,
   });
 }
@@ -1331,9 +1392,7 @@ function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null
     if (isMessagingSend(parts.server, parts.tool)) return null; // never remembered, not even for this run
     // A browser script from an agent without web access is checked by you every time.
     if (!ctx.agent.allowWeb && (isBrowserScriptTool(parts.server, parts.tool) || (/playwright/i.test(parts.server) && parts.tool === 'browser_evaluate'))) return null;
-    const args = inspectMcpArgs(input, ctx);
-    if (args.deny || args.outside || args.hasUrl) return null;
-    return `mcp|${parts.server}|${parts.tool}`;
+    return mcpRunKey(parts.server, parts.tool, input, ctx);
   }
   return null;
 }
