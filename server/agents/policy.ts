@@ -1702,6 +1702,10 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
   const ws = toolWords(tool);
   if (ws.some((w) => MCP_DENY_VERBS.has(w))) return deny('Agents never send, post, publish, delete, execute, trigger, merge, push or pay through MCP tools.');
   const cmds = mcpCommands(server, tool, input);
+  // A tool given a command to run is never a plain read, whatever its name.
+  const readOnly = !cmds.texts.length && !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
+  // An agent whose shell is off gets no shell through MCP either, as an agent without web access gets no web.
+  if (cmds.shell && !ctx.agent.allowShell && !readOnly) return deny(`This agent has no shell, so it may not run commands through ${server}.`);
   if (cmds.shell) {
     // A command run through an MCP tool may never do what a Bash command may never do.
     for (const text of cmds.texts) {
@@ -1735,8 +1739,6 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     });
   }
   const converter = isConverterServer(server);
-  // A tool given a command to run is never a plain read, whatever its name.
-  const readOnly = !cmds.texts.length && !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
   if (readOnly && !converter && !args.outside && !args.hasUrl) return allow('Read-only MCP tool.');
   if (readOnly) {
     return ask({

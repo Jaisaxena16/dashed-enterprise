@@ -974,13 +974,13 @@ test('41. MCP arguments: a credential path is denied under any argument name and
 
 test('42. "allow for this run" on a tool that runs commands covers only that exact call; any other command is checked again', () => {
   const pick = { skills: [], mcpServers: ['desktop-commander', 'terminal', 'crmtool', 'cadcraft'], reasons: {}, method: 'core' as const };
-  const c = ctx({ allowShell: false }, { pick });
+  const c = ctx({ allowShell: true }, { pick });
   const t = 'mcp__desktop-commander__start_process';
   const first = { command: 'echo hi', timeout_ms: 1000 };
   assert.equal(expectAsk(t, first, c).canAllowForRun, true);
   const key = policy.allowKey(t, first, c);
   assert.ok(key?.startsWith('mcp|desktop-commander|start_process|'), String(key));
-  const allowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: t, key: key as string }] });
+  const allowed = ctx({ allowShell: true }, { pick }, { runAllows: [{ tool: t, key: key as string }] });
   expectAllow(t, first, allowed); // the same call again
   expectAsk(t, { command: 'echo bye', timeout_ms: 1000 }, allowed); // another command waits for you again
   expectAsk(t, { command: 'echo hi', timeout_ms: 1000, shell: 'powershell.exe' }, allowed); // so does the same text run another way
@@ -998,13 +998,13 @@ test('42. "allow for this run" on a tool that runs commands covers only that exa
   expectDeny(typeIn, { pid: 1, input: 'type .env' }, c, /credential/);
   const dirIn = { pid: 1, input: 'dir' };
   const typeKey = policy.allowKey(typeIn, dirIn, c);
-  const typeAllowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: typeIn, key: typeKey as string }] });
+  const typeAllowed = ctx({ allowShell: true }, { pick }, { runAllows: [{ tool: typeIn, key: typeKey as string }] });
   expectAllow(typeIn, dirIn, typeAllowed);
   expectAsk(typeIn, { pid: 1, input: 'type notes.txt' }, typeAllowed);
   // Another server's terminal tool follows the same rule.
   const term = 'mcp__terminal__run_in_terminal';
   const termKey = policy.allowKey(term, { command: 'git status' }, c);
-  const termAllowed = ctx({ allowShell: false }, { pick }, { runAllows: [{ tool: term, key: termKey as string }] });
+  const termAllowed = ctx({ allowShell: true }, { pick }, { runAllows: [{ tool: term, key: termKey as string }] });
   expectAllow(term, { command: 'git status' }, termAllowed);
   expectAsk(term, { command: 'git log -n 1' }, termAllowed);
   expectDeny(term, { command: 'cat ~/.ssh/id_rsa' }, termAllowed, /credential|keys/);
@@ -1216,5 +1216,18 @@ test('51. a file search through an MCP tool that could reach credential files wa
     assert.equal(expectAsk(t, input, allowed).canAllowForRun, false, JSON.stringify(input));
     assert.equal(policy.allowKey(t, input, c), null, JSON.stringify(input));
   }
+});
+
+test('52. an agent whose shell is off is refused MCP tools that run commands, as a no-web agent is refused the web', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'terminal', 'cadcraft'], reasons: {}, method: 'core' as const };
+  const noShell = ctx({ allowShell: false }, { pick });
+  expectDeny('mcp__desktop-commander__start_process', { command: 'echo hi', timeout_ms: 1000 }, noShell, /shell/);
+  expectDeny('mcp__desktop-commander__interact_with_process', { pid: 1, input: 'dir' }, noShell, /shell/);
+  expectDeny('mcp__terminal__run_in_terminal', { command: 'git status' }, noShell, /shell/);
+  // Reading what a process printed changes nothing, and other servers' command tools are not shells.
+  expectAllow('mcp__desktop-commander__read_process_output', { pid: 1, timeout_ms: 1000 }, noShell);
+  expectAsk('mcp__cadcraft__command_line', { command: 'line 0,0 10,0' }, noShell);
+  // With the shell on they ask as before.
+  expectAsk('mcp__desktop-commander__start_process', { command: 'echo hi', timeout_ms: 1000 }, ctx({ allowShell: true }, { pick }));
 });
 
