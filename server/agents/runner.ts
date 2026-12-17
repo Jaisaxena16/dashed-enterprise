@@ -962,10 +962,12 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     return need;
   }
 
-  function markNeed(need: NeedItem, status: NeedStatus, note?: string): void {
+  /** `announce` false: changed here only, emitted and saved later by the caller (a Start that must start first). */
+  function markNeed(need: NeedItem, status: NeedStatus, note?: string, announce = true): void {
     need.status = status;
     need.decidedAt = nowIso();
     if (note) need.note = truncate(redact(note), 500);
+    if (!announce) return;
     emitNeed(need);
     saveNeeds();
   }
@@ -2845,13 +2847,41 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
   async function decideOther(need: NeedItem, decision: Decision, note?: string): Promise<NeedItem> {
     const status: NeedStatus = decision === 'dismiss' ? 'dismissed' : decision === 'deny' || decision === 'discard' ? 'denied' : 'allowed';
-    markNeed(need, status, note);
+    const before = { note: need.note, decidedAt: need.decidedAt };
+    // Start on a Chief of Staff (or Service Desk) proposal that started nothing: the agent is gone or paused, or
+    // there is no work folder. That is not recorded as allowed; the item goes back to Needs you and the person is told why.
+    // So Start is announced (and reaches the audit trail as an approval) only once the run has started.
+    const startsProposal = need.kind === 'dispatch' && decision === 'start' && !need.jobId;
+    markNeed(need, status, note, !startsProposal);
+    let notStarted: { err: unknown } | undefined;
     for (const fn of needHandlers) {
       try {
         await fn({ ...need }, decision);
       } catch (err) {
         log.warn(`A handler for a decided ${need.kind} item failed`, errText(err));
+        if (startsProposal && !notStarted) notStarted = { err };
       }
+    }
+    if (notStarted && need.status === status) {
+      need.status = 'pending';
+      if (before.note === undefined) delete need.note;
+      else need.note = before.note;
+      if (before.decidedAt === undefined) delete need.decidedAt;
+      else need.decidedAt = before.decidedAt;
+      emitNeed(need);
+      saveNeeds();
+      const err = notStarted.err;
+      const out = err instanceof HttpError ? err : new HttpError(409, `Nothing was started: ${truncate(redact(errText(err)), 300)}`);
+      try {
+        deps.onProposalNotStarted?.({ ...need }, out.message);
+      } catch (e) {
+        log.warn('Could not record a Start that started nothing', errText(e));
+      }
+      throw out;
+    }
+    if (startsProposal && !notStarted) {
+      emitNeed(need);
+      saveNeeds();
     }
     return { ...need };
   }
@@ -3152,8 +3182,9 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     async decide(needId: string, decision: Decision, note?: string): Promise<NeedItem> {
       const need = needs.get(needId);
       if (!need) throw new HttpError(404, 'No such item');
-      if (need.status !== 'pending') return { ...need };
+      // Checked first: while a Start waits for its run the item already reads allowed, but nothing else may decide it.
       if (deciding.has(needId)) throw new HttpError(409, 'Dashed is already working on this item.');
+      if (need.status !== 'pending') return { ...need };
       if (typeof note !== 'string') note = undefined;
       deciding.add(needId);
       try {

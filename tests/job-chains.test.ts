@@ -55,7 +55,8 @@ const tick = async (n = 6) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
 
-function harness(dir?: string) {
+/** `startGate`: runner.start keeps the run queued until it opens, as the real one does while the router picks. */
+function harness(dir?: string, startGate?: Promise<void>) {
   const where = dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-chains-'));
   if (!dir) dirs.push(where);
   const store = new JsonStore(where);
@@ -93,7 +94,7 @@ function harness(dir?: string) {
         title: input.title ?? '',
         prompt: input.prompt,
         origin: input.origin,
-        status: 'working',
+        status: startGate ? 'queued' : 'working',
         folder: fx('work'),
         outputDir: fx('out'),
         createdAt: new Date().toISOString(),
@@ -103,6 +104,10 @@ function harness(dir?: string) {
         files: [],
       };
       runs.set(run.id, run);
+      if (startGate) {
+        await startGate;
+        run.status = 'working';
+      }
       return { ...run };
     },
     async stop(runId: string) {
@@ -308,6 +313,26 @@ describe('chains from Home: stopping', () => {
     assert.equal(h.started.length, 1);
   });
 
+  test('cancel while step 1 is still starting: the run it gets is stopped at once, and nothing after it starts', async () => {
+    let open!: () => void;
+    const h = harness(undefined, new Promise<void>((r) => (open = r)));
+    const c = created(h, { steps: THREE });
+    await tick();
+    assert.equal(h.stepJob(c, 0).state, 'running');
+    assert.equal(h.stepJob(c, 0).runId, undefined, 'still inside runner.start');
+    assert.ok((await h.d.cancelChain(c.id)).ok);
+    open();
+    await tick();
+    assert.deepEqual(h.stopped, ['run-1'], 'the run that came back is stopped');
+    assert.equal(h.runs.get('run-1')!.status, 'stopped');
+    assert.deepEqual(
+      [0, 1, 2].map((i) => h.stepJob(c, i).state),
+      ['cancelled', 'cancelled', 'cancelled'],
+    );
+    assert.equal(h.chain(c.id).status, 'cancelled');
+    assert.equal(h.started.length, 1);
+  });
+
   test('cancelling a draft deletes it', async () => {
     const h = harness();
     const c = created(h, { steps: THREE, draft: true });
@@ -374,5 +399,72 @@ describe('chains from Home: appending and restart', () => {
     assert.equal(h2.started.length, 1);
     assert.equal(h2.started[0].agentId, 'reviewer');
     h2.d.stop();
+  });
+
+  /** Runs `count` one-off jobs (not in a chain) to done, so the store has that many newer finished jobs. */
+  async function finishOthers(h: ReturnType<typeof harness>, count: number): Promise<void> {
+    for (let i = 0; i < count; i++) {
+      const r = h.d.submit({ ownerAsked: true, jobs: [{ key: `other-${i}`, agentId: 'tester', prompt: 'Something else' }] });
+      await tick(3);
+      const job = h.d.list().find((x) => x.id === r.jobs[0].id);
+      assert.ok(job?.runId, `job ${i} started`);
+      h.finish(job.runId, 'done', 'ok');
+    }
+    await tick();
+  }
+
+  test('a finished chain still reads done after a restart, once 300 newer finished jobs have come and gone', async () => {
+    const h = harness();
+    const c = created(h, { steps: THREE.slice(0, 1) });
+    await tick();
+    h.finish('run-1', 'done', 'ok');
+    await tick();
+    assert.equal(h.chain(c.id).status, 'done');
+    await finishOthers(h, 301);
+    h.d.stop();
+    await h.store.flush();
+    const h2 = harness(h.dir);
+    h2.d.start();
+    await tick();
+    const again = h2.d.chains().find((x) => x.id === c.id);
+    assert.ok(again);
+    assert.equal(again.status, 'done');
+    assert.equal(again.why, undefined);
+    assert.equal(h2.d.list().length, 301, 'the newest 300 other finished jobs are kept, plus the chain step');
+    h2.d.stop();
+  });
+
+  test('a paused chain keeps its finished step: 300 newer finished jobs neither hold the next step nor lose its hand-off', async () => {
+    const h = harness();
+    const c = created(h, { steps: THREE.slice(0, 2) });
+    await tick();
+    assert.ok(h.d.pauseChain(c.id, true).ok);
+    h.finish('run-1', 'done', 'Step one result');
+    await tick();
+    await finishOthers(h, 301);
+    assert.equal(h.stepJob(c, 1).state, 'waiting', 'still waiting for you to carry on');
+    assert.ok(h.d.pauseChain(c.id, false).ok);
+    await tick();
+    assert.equal(h.stepJob(c, 1).state, 'running');
+    const last = h.started[h.started.length - 1];
+    assert.equal(last.agentId, 'reviewer');
+    assert.match(last.prompt, /Step one result/);
+  });
+
+  test('a chain that ended done before its steps were kept stays done after a restart (older data)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-chains-'));
+    dirs.push(dir);
+    const seed = new JsonStore(dir);
+    const at = '2026-11-20T00:00:00.000Z';
+    await seed.write(CHAIN_STORE, [
+      { id: 'chain-old', name: 'Old', steps: [{ agentId: 'researcher', prompt: 'Look', title: 'Look' }], handoff: true, status: 'done', jobIds: ['job-gone'], current: 0, createdAt: at, startedAt: at, endedAt: at },
+    ]);
+    await seed.flush();
+    const h = harness(dir);
+    h.d.start();
+    await tick();
+    assert.equal(h.chain('chain-old').status, 'done');
+    assert.equal(h.chain('chain-old').why, undefined);
+    h.d.stop();
   });
 });

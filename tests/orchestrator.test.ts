@@ -748,6 +748,19 @@ describe('keep-working sessions', () => {
     assert.equal(h.runner.started[0].keepWorking, false);
   });
 
+  test('Start on a proposal that starts nothing fails the decision, so the runner can keep the item in Needs you', async () => {
+    const h = harness({ settings: { autopilot: false } });
+    const gone = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests Ghost', risk: 'low', reason: 'x', agentId: CHIEF_ID, proposal: { agentId: 'ghost', prompt: 'Look', title: 'Look' } });
+    await assert.rejects(h.runner.decide(gone.id, 'start'), /That agent no longer exists, so nothing was started/);
+    h.runner.start = async () => {
+      throw new HttpError(409, 'Researcher is paused. Resume it on the Agents page to give it new work.');
+    };
+    const paused = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests Researcher', risk: 'low', reason: 'x', agentId: CHIEF_ID, proposal: { agentId: 'researcher', prompt: 'Look', title: 'Look' } });
+    await assert.rejects(h.runner.decide(paused.id, 'start'), /Researcher is paused/);
+    assert.equal(h.runner.started.length, 0);
+    assert.ok(!toasts(h).some((t) => /did not go through|no longer exists/.test(t)), 'one message, from the decision itself');
+  });
+
   test('Autopilot treats an idle or parked session of that agent on that task as in hand', async () => {
     for (const status of ['idle', 'parked'] as const) {
       const h = harness();

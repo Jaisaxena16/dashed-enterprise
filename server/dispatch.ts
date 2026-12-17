@@ -75,8 +75,10 @@ export function createDispatcher(deps: DispatcherDeps, opts: DispatcherOptions =
   function save(): void {
     const all = [...jobs.values()].sort((a, b) => a.seq - b.seq);
     const open = all.filter((j) => OPEN_JOB_STATES.includes(j.state));
-    const finished = all.filter((j) => !OPEN_JOB_STATES.includes(j.state)).slice(-MAX_FINISHED_KEPT);
-    const keep = new Set([...open, ...finished].map((j) => j.id));
+    // A kept chain keeps its steps' jobs: its status, the wait on the step before and the hand-off are read from them.
+    const ofChain = all.filter((j) => j.chainId && chains.has(j.chainId));
+    const finished = all.filter((j) => !OPEN_JOB_STATES.includes(j.state) && !(j.chainId && chains.has(j.chainId))).slice(-MAX_FINISHED_KEPT);
+    const keep = new Set([...open, ...finished, ...ofChain].map((j) => j.id));
     for (const id of [...jobs.keys()]) if (!keep.has(id)) jobs.delete(id);
     store.write(DISPATCH_STORE, [...jobs.values()].sort((a, b) => a.seq - b.seq)).catch((err) => log.warn('Could not save the dispatch jobs', err));
   }
@@ -112,6 +114,8 @@ export function createDispatcher(deps: DispatcherDeps, opts: DispatcherOptions =
       if (list.length && list.every((j) => j?.state === 'done')) return { status: 'done', current: list.length - 1 };
       const last = Math.max(0, list.length - 1 - [...list].reverse().findIndex((j) => j && j.state !== 'cancelled'));
       if (c.cancelled) return { status: 'cancelled', current: Math.min(last, list.length - 1), why: 'You cancelled it.' };
+      // A chain that ended done before its steps' jobs were kept (older data): the jobs that are left are all done.
+      if (c.status === 'done' && list.every((j) => !j || j.state === 'done')) return { status: 'done', current: list.length - 1 };
       const bad = list.findIndex((j) => !j || j.state === 'failed');
       return { status: 'stopped', current: Math.max(0, bad), why: bad >= 0 ? `Step ${bad + 1} did not finish${list[bad]?.why ? `: ${list[bad]!.why!.replace(/[.\s]+$/, '')}` : ''}.` : 'A step was dismissed.' };
     }
@@ -526,6 +530,15 @@ export function createDispatcher(deps: DispatcherDeps, opts: DispatcherOptions =
       job.runId = run.id;
       emit(job);
       save();
+      if (job.state !== 'running') {
+        // Cancelled while it was starting (the chain's Cancel came while the router picked): stop the run it just got.
+        try {
+          await runner.stop(run.id, job.why || 'You cancelled the chain.');
+        } catch (err) {
+          log.warn('Could not stop the cancelled chain step', err);
+        }
+        return;
+      }
       // The relay: the baton leaves the Chief (or the chain's step before) and lands on the agent.
       const from = chain && job.chainStep ? jobs.get(chain.jobIds[job.chainStep - 1] ?? '')?.agentId : undefined;
       bus.emit({ t: 'handover', from: from ?? CHIEF_ID, to: agent.id, runId: run.id });

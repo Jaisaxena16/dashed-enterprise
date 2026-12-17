@@ -201,6 +201,35 @@ describe('pick', () => {
     assert.equal(s.calls.length, 4);
   });
 
+  test('a cached pick is not reused once a skill or an MCP server it may hold has gone', async () => {
+    let skills = SKILLS;
+    let servers = SERVERS;
+    const cat = catalogue(SKILLS, SERVERS, { skills: () => skills, skill: (id) => skills.find((x) => x.id === id), mcpServers: () => servers });
+    // The stub picks e2e-testing and playwright whenever they are on offer.
+    const s = structuredStub((req) => ({
+      skills: req.prompt.includes('- e2e-testing:') ? ['e2e-testing'] : [],
+      mcpServers: req.prompt.includes('- playwright:') ? ['playwright'] : [],
+      reasons: {},
+    }));
+    const r = router(s.fn, cat);
+    const first = await r.pick(agent(), TASK);
+    assert.ok(first.skills.includes('e2e-testing'));
+    assert.ok(first.mcpServers.includes('playwright'));
+    // One skill removed and another added: the same number of skills.
+    skills = [...SKILLS.filter((x) => x.id !== 'e2e-testing'), skill('cypress-testing', 'testing', 'Cypress tests for a browser flow.')];
+    const second = await r.pick(agent(), TASK);
+    assert.equal(s.calls.length, 2, 'a new catalogue is a new pick');
+    assert.ok(!second.skills.includes('e2e-testing'));
+    // The browser server signed out (still listed, no longer usable).
+    servers = SERVERS.map((m) => (m.name === 'playwright' ? { ...m, usable: false } : m));
+    const third = await r.pick(agent(), TASK);
+    assert.equal(s.calls.length, 3);
+    assert.ok(!third.mcpServers.includes('playwright'));
+    // Nothing changed: the cache answers.
+    await r.pick(agent(), TASK);
+    assert.equal(s.calls.length, 3);
+  });
+
   test('never throws, even when the catalogue does', async () => {
     const broken = catalogue(SKILLS, SERVERS, {
       skills: () => {
