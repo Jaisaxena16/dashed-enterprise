@@ -102,6 +102,8 @@ export function readEnvFile(opts: FillOptions = {}): Record<string, string> {
 /** Fills the names that process.env is missing. Returns the names it filled. */
 export function fillUserEnv(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, opts: FillOptions = {}): string[] {
   const filled: string[] = [];
+  // A fake-runner Dashed is a test server: it must never connect to a real Notion workspace.
+  if (env.DASHED_FAKE_RUNNER === '1') return filled;
   if (platform !== 'win32') {
     const missing = ENV_FILE_NAMES.filter((name) => !(env[name] ?? '').trim());
     if (!missing.length) return filled;
