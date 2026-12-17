@@ -298,7 +298,7 @@ function toFraction(v: number, format?: string): number {
 }
 
 /** A Notion page as a Task, reading the properties the mapping names. Pages with an empty title are skipped. */
-export function mapPage(raw: unknown, props: NotionProps, schema?: Schema): { task: Task; notesEditable: boolean } | undefined {
+export function mapPage(raw: unknown, props: NotionProps, schema?: Schema): { task: Task; locked: readonly NotionField[] } | undefined {
   const page = obj(raw);
   if (str(page.object) && str(page.object) !== 'page') return undefined;
   if (page.in_trash === true || page.archived === true) return undefined;
@@ -342,10 +342,39 @@ export function mapPage(raw: unknown, props: NotionProps, schema?: Schema): { ta
     url: notionUrl(page.url),
     lastEdited: str(page.last_edited_time) || undefined,
   });
-  // Notes that Dashed shows redacted or shortened must not be written back over the original.
-  const notesEditable = notesRaw.length <= MAX_NOTES && redact(notesRaw) === notesRaw;
-  return { task, notesEditable };
+  // Text that Dashed shows redacted, shortened or without its links, mentions or formatting must not be written back over the original.
+  const shownAsIs = (p: Json | undefined, max: number): boolean => {
+    const t = textOf(p).replace(/\r\n/g, '\n').trim();
+    return t.length <= max && redact(t) === t && isPlainRichText(p);
+  };
+  const locked = (['title', 'description', 'notes', 'outstanding'] as const).filter(
+    (f) => !shownAsIs(f === 'title' ? titleRaw : get(f), LIMITS[f]),
+  );
+  return { task, locked };
 }
+
+const PLAIN_ANNOTATIONS: Record<string, unknown> = { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' };
+
+/** True when the property's rich text is plain text only: no links, mentions, equations or formatting that plain text would lose. */
+function isPlainRichText(p: Json | undefined): boolean {
+  if (!p) return true;
+  const type = str(p.type);
+  if (type !== 'title' && type !== 'rich_text') return true;
+  return arr(type === 'title' ? p.title : p.rich_text).every((raw) => {
+    const t = obj(raw);
+    if (str(t.type) !== 'text') return false;
+    if (t.href || obj(t.text).link) return false;
+    return Object.entries(obj(t.annotations)).every(([k, v]) => !(k in PLAIN_ANNOTATIONS) || v === PLAIN_ANNOTATIONS[k]);
+  });
+}
+
+/** Why a text field that Dashed shows changed is not written back, in the person's words. */
+const LOCKED_TEXT: Record<'title' | 'description' | 'notes' | 'outstanding', string> = {
+  title: 'This task name holds contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite it. Rename the task in Notion instead.',
+  description: 'This description holds contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite it. Edit the description in Notion instead.',
+  notes: 'These notes hold contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite them. Edit the notes in Notion instead.',
+  outstanding: 'This list of outstanding work holds contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite it. Edit it in Notion instead.',
+};
 
 /** Rich text in pieces of at most 2000 characters, never splitting a surrogate pair. */
 export function richText(text: string): Json[] {
@@ -838,7 +867,8 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
 
   const data = loadLocal(deps.store.read<unknown>(LOCAL_STORE, undefined), lists());
   let notionTasks: Task[] = [];
-  let notesEditable = new Map<string, boolean>();
+  /** Per Notion task, the text fields Dashed shows changed (redacted, shortened, formatting lost), so they are never written back. */
+  let lockedText = new Map<string, readonly NotionField[]>();
   let schema: Schema | undefined;
   let state: NotionState = { state: 'checking' };
   let integrationName: string | undefined;
@@ -992,7 +1022,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
   function replaceNotionTask(raw: unknown, fallback: Task): Task {
     const mapped = mapPage(raw, cfg()?.props ?? {}, schema);
     const task = mapped?.task ?? fallback;
-    if (mapped) notesEditable.set(task.id, mapped.notesEditable);
+    if (mapped) lockedText.set(task.id, mapped.locked);
     const i = notionTasks.findIndex((t) => t.id === task.id);
     if (i === -1) notionTasks = [task, ...notionTasks];
     else notionTasks = [...notionTasks.slice(0, i), task, ...notionTasks.slice(i + 1)];
@@ -1174,7 +1204,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
   function dropNotion(): void {
     schema = undefined;
     notionTasks = [];
-    notesEditable = new Map();
+    lockedText = new Map();
     loadedFor = '';
   }
 
@@ -1210,17 +1240,17 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       loadedFor = c.dataSourceId;
       if (editSeq === startSeq) {
         const tasks: Task[] = [];
-        const editable = new Map<string, boolean>();
+        const locked = new Map<string, readonly NotionField[]>();
         const seen = new Set<string>();
         for (const page of pages) {
           const m = mapPage(page, c.props, nextSchema);
           if (!m || seen.has(m.task.id)) continue;
           seen.add(m.task.id);
           tasks.push(m.task);
-          editable.set(m.task.id, m.notesEditable);
+          locked.set(m.task.id, m.locked);
         }
         notionTasks = tasks;
-        notesEditable = editable;
+        lockedText = locked;
       } else {
         // The person changed something while this read was in flight: keep those edits and read again shortly.
         if (followUp) clearTimeout(followUp);
@@ -1522,12 +1552,9 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       const { toNotion, local } = splitChange(forNotion(change, resolveRefs(change)));
       const wantsNotion = toNotion.length > 0;
       if (wantsNotion && !connected()) throw notConnected(state.detail);
-      if (change.notes !== undefined && toNotion.some((w) => w.field === 'notes') && notesEditable.get(task.id) === false) {
-        throw new HttpError(
-          409,
-          'These notes hold contact details or more text than Dashed shows, so Dashed will not overwrite them. Edit the notes in Notion instead.',
-        );
-      }
+      const lockedNow = lockedText.get(task.id) ?? [];
+      const blocked = toNotion.find((w) => lockedNow.includes(w.field));
+      if (blocked) throw new HttpError(409, LOCKED_TEXT[blocked.field as keyof typeof LOCKED_TEXT]);
 
       const properties: Json = {};
       for (const w of toNotion) properties[w.prop.id] = w.value;
@@ -1579,7 +1606,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         throw writeProblem(err);
       }
       notionTasks = notionTasks.filter((t) => t.id !== task.id);
-      notesEditable.delete(task.id);
+      lockedText.delete(task.id);
       editSeq += 1; // a refresh already under way must not bring it back
       delete data.fields[task.id];
       await persist(before);

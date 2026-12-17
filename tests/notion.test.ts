@@ -717,6 +717,35 @@ describe('writing to Notion', () => {
     assert.equal(calls.length, n);
   });
 
+  test('a text field Dashed shows changed is never written back over the original in Notion', async () => {
+    const P3 = '33333333-3333-4333-8333-333333333333';
+    const P4 = '44444444-4444-4444-8444-444444444444';
+    const p3 = page(P3, { title: ['Call back'], status: 'Testing', description: 'Ring the client on 0412 345 678 or email jo.client@example.com about the loan file.' });
+    // A long outstanding list, a linked title and bold notes: plain text would shorten or strip them.
+    (p3.properties as Json).Outstanding = { id: 'or%3A1', type: 'rich_text', rich_text: rt('x'.repeat(4100)) };
+    const p4 = page(P4, { title: ['Plain task'], status: 'Testing', description: 'Nothing private here.' });
+    const props4 = p4.properties as Record<string, Json>;
+    props4['Task name'] = { id: 'title', type: 'title', title: [{ type: 'text', text: { content: 'Linked task', link: { url: 'https://example.com' } }, plain_text: 'Linked task', href: 'https://example.com' }] };
+    props4.Notes = { id: 'no%3A1', type: 'rich_text', rich_text: [{ type: 'text', text: { content: 'Bold notes' }, plain_text: 'Bold notes', annotations: { bold: true, italic: false, strikethrough: false, underline: false, code: false, color: 'default' } }] };
+    serve({ pages: [[p3, p4]], override: (method, p) => (method === 'PATCH' ? json(p.endsWith(P3) ? p3 : p4) : undefined) });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    const shown = tasks.get(P3)!;
+    assert.notEqual(shown.description, undefined);
+    const n = calls.length;
+    await assert.rejects(tasks.update(P3, { description: `${shown.description} Urgent.` }), conflict, 'a redacted description must not overwrite the real one');
+    await assert.rejects(tasks.update(P3, { outstanding: 'Shorter now' }), conflict, 'a shortened field must not overwrite the full text');
+    await assert.rejects(tasks.update(P4, { title: 'Renamed' }), conflict, 'a linked title loses its link');
+    await assert.rejects(tasks.update(P4, { notes: 'Bold notes, edited' }), conflict, 'formatted notes lose their formatting');
+    assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0);
+    assert.equal(calls.length, n);
+    // A field that is shown as it is in Notion can still be changed, and a status change on the same task still goes.
+    await tasks.update(P4, { description: 'Nothing private here, still.' });
+    await tasks.update(P3, { status: 'Completed' });
+    const sent = calls.filter((c) => c.method === 'PATCH').map((c) => Object.keys(c.body?.properties as Json));
+    assert.deepEqual(sent, [['de%3A1'], ['st%3A1']]);
+  });
+
   test('create posts a page to the data source with selects by option id and keeps agent and folder locally', async () => {
     let created: Json | undefined;
     serve({

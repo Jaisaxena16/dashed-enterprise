@@ -18,6 +18,7 @@
 - A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
+- Editing a Notion task's name, description, notes or outstanding work never writes the text Dashed shows over the original when Dashed shows it changed: with contact details hidden, shortened, or without its links, mentions or formatting. Dashed says so and asks you to edit that field in Notion. Other fields on the task still save.
 
 ## 1.2.0 - 2026-12-15
 
