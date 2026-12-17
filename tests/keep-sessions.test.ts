@@ -1404,3 +1404,34 @@ test('K5: a message sent while a turn works is kept when the folder leaves Setti
   const next = await waitFor(() => h.calls[1], 'the next turn');
   assert.match(next.prompt, /IMPORTANT MESSAGE for the next turn[\s\S]*second/);
 });
+
+test('K6: recover() starts no session until every leftover process is checked, so a resumed session never keeps its old process', async () => {
+  const folder = project();
+  const storeDir = path.join(DATA_DIR, 'keep-recover-race');
+  const seed = new JsonStore(storeDir);
+  const base = { agentId: 'researcher', origin: 'manual' as const, folder: canonical(folder), outputDir: path.join(TMP, 'out'), createdAt: now(), pick: { skills: [], mcpServers: [], reasons: {}, method: 'core' as const }, skillsUsed: [], stepCount: 0, files: [], keepWorking: true };
+  await seed.write('runs', [
+    { ...base, id: 'run-old-oneoff', title: 'Old', prompt: 'o', status: 'done', keepWorking: undefined },
+    { ...base, id: 'run-x', title: 'Working', prompt: 'w', status: 'working', sessionId: 'sess-x', segments: 1 },
+  ]);
+  // Dashed crashed with processes recorded for two runs. Checking each one takes time (tasklist and PowerShell on Windows),
+  // longer in total than the 60 ms restart delay of this harness.
+  const t = Date.now() - 60_000;
+  await seed.write('pids', { 'run-old-oneoff': [999991, 999993, 999995], 'run-x': [999992] });
+  await seed.write('pid-starts', { '999991': t, '999993': t, '999995': t, '999992': t });
+  await seed.flush();
+  const pidsFile = path.join(storeDir, 'pids.json');
+  let leftoverAtStart: unknown = 'not started';
+  const h = harness({
+    storeDir,
+    script: () => {
+      leftoverAtStart = (JSON.parse(fs.readFileSync(pidsFile, 'utf8')) as Record<string, number[]>)['run-x'];
+      return { report: { status: 'done', message: 'Recovered.' } };
+    },
+  });
+  await h.runner.recover();
+  assert.equal((JSON.parse(fs.readFileSync(pidsFile, 'utf8')) as Record<string, number[]>)['run-x'], undefined, "run-x's leftover PID was checked and forgotten");
+  await waitFor(() => h.calls[0], 'the resumed turn');
+  assert.equal(leftoverAtStart, undefined, 'the session resumed only after its leftover process was settled');
+  await waitFor(statusOf(h, 'run-x', 'idle'), 'run-x idle');
+});

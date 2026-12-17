@@ -3295,70 +3295,72 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     async recover(): Promise<void> {
       const t = nowIso();
       const interrupted = new Set<string>();
+      // No turn starts until recovery is over: a parked session that resumed during the leftover-process checks below
+      // would be skipped by them, and its own leftover Claude Code process would keep running next to it.
       holdPump = true;
       try {
         for (const run of runs.values()) {
           if (!run.keepWorking || !OPEN_RUN_STATUSES.includes(run.status) || active.has(run.id) || queued.has(run.id)) continue;
           recoverKeep(run);
         }
+        for (const run of runs.values()) {
+          if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
+          const saved = heldSaved[run.id];
+          const gone = !!saved && run.status === 'queued' && !registry.get(run.agentId);
+          if (saved && run.status === 'queued' && !gone) {
+            // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
+            queued.set(run.id, { input: saved.input, internal: saved.internal });
+            held.set(run.id, run.currentStep?.replace(/^Held: /, '') ?? 'a limit applies');
+            if (!queue.includes(run.id)) queue.push(run.id);
+            continue;
+          }
+          run.status = 'interrupted';
+          run.error = gone ? 'This agent no longer exists, so the held run was dropped.' : 'Dashed restarted while this was running';
+          run.endedAt = run.endedAt ?? t;
+          run.currentStep = undefined;
+          interrupted.add(run.id);
+          const i = queue.indexOf(run.id);
+          if (i >= 0) queue.splice(i, 1);
+          queued.delete(run.id);
+          if (gone) {
+            // The Held item in Needs you is settled with a note, and the audit trail says what was dropped, before the run's own event goes out.
+            try {
+              deps.onDropHeld?.({ ...run });
+            } catch (err) {
+              log.warn('Could not record a dropped held run', errText(err));
+            }
+          }
+          emitRun(run);
+          // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
+          notifyFinished(run);
+        }
+        for (const need of needs.values()) {
+          if (need.status !== 'pending') continue;
+          const orphanTool = need.kind === 'tool' && !waiters.has(need.id);
+          const ofInterrupted = !!need.runId && interrupted.has(need.runId) && (need.kind === 'tool' || need.kind === 'diff');
+          if (orphanTool || ofInterrupted) markNeed(need, 'expired', 'Dashed restarted before this was answered.');
+        }
+        const activePids = new Set([...active.values()].flatMap((a) => [...a.pids]));
+        for (const [runId, list] of Object.entries(pidStore)) {
+          if (active.has(runId)) continue;
+          for (const pid of list) {
+            if (activePids.has(pid)) continue;
+            if (await isOurLeftoverProcess(pid)) {
+              log.warn(`Stopping a Claude Code process left over from run ${runId} (PID ${pid})`);
+              await killTree(pid);
+            }
+          }
+          delete pidStore[runId];
+        }
+        // Everything recorded is now settled; only processes of runs that are active right now stay.
+        pidStarts = Object.fromEntries(Object.entries(pidStarts).filter(([pid]) => activePids.has(Number(pid))));
+        await savePids();
+        await writeRuns();
+        await writeNeeds();
+        await writeKeep();
       } finally {
         holdPump = false;
       }
-      for (const run of runs.values()) {
-        if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
-        const saved = heldSaved[run.id];
-        const gone = !!saved && run.status === 'queued' && !registry.get(run.agentId);
-        if (saved && run.status === 'queued' && !gone) {
-          // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
-          queued.set(run.id, { input: saved.input, internal: saved.internal });
-          held.set(run.id, run.currentStep?.replace(/^Held: /, '') ?? 'a limit applies');
-          if (!queue.includes(run.id)) queue.push(run.id);
-          continue;
-        }
-        run.status = 'interrupted';
-        run.error = gone ? 'This agent no longer exists, so the held run was dropped.' : 'Dashed restarted while this was running';
-        run.endedAt = run.endedAt ?? t;
-        run.currentStep = undefined;
-        interrupted.add(run.id);
-        const i = queue.indexOf(run.id);
-        if (i >= 0) queue.splice(i, 1);
-        queued.delete(run.id);
-        if (gone) {
-          // The Held item in Needs you is settled with a note, and the audit trail says what was dropped, before the run's own event goes out.
-          try {
-            deps.onDropHeld?.({ ...run });
-          } catch (err) {
-            log.warn('Could not record a dropped held run', errText(err));
-          }
-        }
-        emitRun(run);
-        // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
-        notifyFinished(run);
-      }
-      for (const need of needs.values()) {
-        if (need.status !== 'pending') continue;
-        const orphanTool = need.kind === 'tool' && !waiters.has(need.id);
-        const ofInterrupted = !!need.runId && interrupted.has(need.runId) && (need.kind === 'tool' || need.kind === 'diff');
-        if (orphanTool || ofInterrupted) markNeed(need, 'expired', 'Dashed restarted before this was answered.');
-      }
-      const activePids = new Set([...active.values()].flatMap((a) => [...a.pids]));
-      for (const [runId, list] of Object.entries(pidStore)) {
-        if (active.has(runId)) continue;
-        for (const pid of list) {
-          if (activePids.has(pid)) continue;
-          if (await isOurLeftoverProcess(pid)) {
-            log.warn(`Stopping a Claude Code process left over from run ${runId} (PID ${pid})`);
-            await killTree(pid);
-          }
-        }
-        delete pidStore[runId];
-      }
-      // Everything recorded is now settled; only processes of runs that are active right now stay.
-      pidStarts = Object.fromEntries(Object.entries(pidStarts).filter(([pid]) => activePids.has(Number(pid))));
-      await savePids();
-      await writeRuns();
-      await writeNeeds();
-      await writeKeep();
       pump();
     },
 
