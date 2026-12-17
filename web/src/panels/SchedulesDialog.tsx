@@ -224,7 +224,7 @@ export function SchedulesDialog({ open, onClose }: { open: boolean; onClose: () 
                             {!s.builtin && agent ? <span className="vw-muted"> {'·'} {agent.name}</span> : null}
                           </p>
                           <p className="sch-row__meta vw-muted">
-                            {!s.enabled ? 'Switched off' : paused ? 'Paused while Autopilot is off' : `Next: ${whenWords(s.nextRun, now)}`}
+                            {!s.enabled ? (s.builtin ? 'Off: no work days are chosen' : 'Switched off') : paused ? 'Paused while Autopilot is off' : `Next: ${whenWords(s.nextRun, now)}`}
                           </p>
                           {s.lastStatus ? (
                             <p className="sch-row__last">

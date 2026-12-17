@@ -257,6 +257,8 @@ const ordinal = (n: number): string => {
 export function cadenceWords(c: Cadence): string {
   switch (c.kind) {
     case 'daily':
+      // Only the built-in briefing can have no days (none chosen in Settings): checkCadence never lets a schedule be saved so.
+      if (!c.days.length) return 'No work days chosen';
       return `${dayList(c.days)} at ${shortTime(c.time)}`;
     case 'weekly':
       return `Every ${WEEKDAY_NAMES[c.day - 1]} at ${shortTime(c.time)}`;

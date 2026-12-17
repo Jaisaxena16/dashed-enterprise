@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ServerEvent } from '../shared/api.ts';
-import type { Cadence } from '../shared/cadence.ts';
+import { cadenceWords, type Cadence } from '../shared/cadence.ts';
+import { comingLines } from '../web/src/panels/scheduleForm.ts';
 import type { AgentDef, Run, Settings, Task } from '../shared/types.ts';
 import { DEFAULT_SETTINGS } from '../shared/types.ts';
 import { Bus } from '../server/events.ts';
@@ -523,6 +524,16 @@ describe('review round 2: clock, lock, restart and Sunday', () => {
     const h = harness({ settings: { autopilot: false } });
     assert.equal(h.svc.list()[0].nextRun, undefined);
     assert.ok(harness().svc.list()[0].nextRun);
+  });
+
+  test('with no work days the briefing says it is off, shows the saved time, and is not coming up', () => {
+    const h = harness({ settings: { workDays: [], triageTime: '07:15' } });
+    const b = h.svc.list()[0];
+    assert.equal(b.nextRun, undefined, 'no next run');
+    assert.equal(b.enabled, false, 'shown as off');
+    assert.deepEqual(b.cadence, { kind: 'daily', time: '07:15', days: [] }, 'what is saved, not weekdays at 08:30');
+    assert.equal(cadenceWords(b.cadence), 'No work days chosen');
+    assert.deepEqual(comingLines([b], at(7)), []);
   });
 
   test('a long gap says how many runs were skipped', () => {

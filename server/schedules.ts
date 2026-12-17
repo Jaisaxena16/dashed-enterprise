@@ -18,7 +18,7 @@ import { currentActor } from './audit.ts';
 import type { BaseDeps, Registry, Runner, Tasks } from './contracts.ts';
 import { HttpError } from './http.ts';
 import { heldAdvice, type StartCheck } from '../shared/limits.ts';
-import { checkCadence, cadenceWords, latestSlot, nextSlot, slotsBetween, systemZone, type Cadence } from '../shared/cadence.ts';
+import { checkCadence, cadenceWords, latestSlot, nextSlot, parseTime, slotsBetween, systemZone, type Cadence } from '../shared/cadence.ts';
 import type { ScheduleInput } from '../shared/api.ts';
 import { AUTOPILOT_PAUSED, findOptionByRef, hasDoneRole } from '../shared/tasks.ts';
 import type { RunOrigin, Schedule, ScheduleStatus, ScheduleView, Settings } from '../shared/types.ts';
@@ -276,17 +276,21 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
 
   function briefingView(): ScheduleView {
     const st = deps.settings();
-    const c = checkCadence({ kind: 'daily', time: st.triageTime, days: [...new Set(st.workDays.map((d) => (Number(d) === 0 ? 7 : Number(d))))].sort((a, b) => a - b) });
-    const cadence: Cadence = c.ok ? c.value : { kind: 'daily', time: '08:30', days: [1, 2, 3, 4, 5] };
+    const days = [...new Set((st.workDays ?? []).map((d) => (Number(d) === 0 ? 7 : Number(d))))].sort((a, b) => a - b);
+    const c = checkCadence({ kind: 'daily', time: st.triageTime, days });
+    // No work days chosen: the briefing never runs (scheduleDecision says "not a work day" every day), so it shows as off,
+    // with the saved time and no days, rather than a weekday fallback with a next run that never comes.
+    const noDays = !days.some((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    const cadence: Cadence = c.ok ? c.value : noDays ? { kind: 'daily', time: parseTime(st.triageTime) === undefined ? '08:30' : st.triageTime, days: [] } : { kind: 'daily', time: '08:30', days: [1, 2, 3, 4, 5] };
     const last = deps.briefingAt();
-    const next = nextSlot(cadence, clock(), tz);
+    const next = noDays ? null : nextSlot(cadence, clock(), tz);
     return {
       id: BRIEFING_ID,
       name: 'Morning briefing',
       agentId: 'chief-of-staff',
       target: { kind: 'prompt', prompt: 'Review every open task and write the day\'s briefing.' },
       cadence,
-      enabled: true,
+      enabled: !noDays,
       createdAt: '2026-01-01T00:00:00.000Z',
       since: st.autopilotOnAt ?? '2026-01-01T00:00:00.000Z',
       ...(last ? { lastRun: last, lastStatus: 'done' as const } : {}),
