@@ -210,7 +210,7 @@ interface Harness {
 const runners: Runner[] = [];
 let storeCount = 0;
 
-function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string } } }): Harness {
+function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string } }; errorRetryMs?: number[] }): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const events: ServerEvent[] = [];
@@ -283,7 +283,7 @@ function harness(opts: { script: (call: Call, index: number) => Spec; agents?: A
     ...(opts.gate ?? {}),
     claudeJson: () => ({ projects: { [ROOT]: { hasTrustDialogAccepted: true } } }), // the test folders count as trusted
     claudeDir: path.join(TMP, 'no-user-claude'),
-    timing: { restartDelayMs: 60, unknownLimitMs: 150, staggerMs: 40, errorRetryMs: [40, 40, 40], minLimitMs: 100, limitBackoffMs: 600 },
+    timing: { restartDelayMs: 60, unknownLimitMs: 150, staggerMs: 40, errorRetryMs: opts.errorRetryMs ?? [40, 40, 40], minLimitMs: 100, limitBackoffMs: 600 },
   });
   runner.onFinished((r) => finished.push(r));
   runners.push(runner);
@@ -1310,4 +1310,30 @@ test('limits: Start anyway covers the one turn it was given for, and the session
   assert.equal(h.calls.length, 1, 'only the turn that was started anyway ran');
   assert.match(held.currentStep ?? '', /daily limit/);
   await h.runner.stop(run.id);
+});
+
+// ---------------------------------------------------------------- round 2 review (runner)
+
+test('K1: a message to a session parked before Claude Code started keeps the earlier unsent message; both go, oldest first', async () => {
+  const folder = project();
+  const h = harness({
+    errorRetryMs: [3000, 3000, 3000], // the parked session must still be parked when the second message arrives
+    script: (_call, i) => {
+      if (i === 0) return { session: 'sess-k1', report: { status: 'done', message: 'First goal done.' } };
+      if (i === 1 || i === 2) return { throwBeforeInit: 'spawn claude ENOENT' }; // the owner turn never reaches Claude Code
+      return { report: { status: 'done', message: 'Done again.' } };
+    },
+  });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Goal one', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after turn 1');
+  await h.runner.send(run.id, 'FIRST MESSAGE please do A');
+  await waitFor(statusOf(h, run.id, 'parked'), 'parked after the crash');
+  await h.runner.send(run.id, 'SECOND MESSAGE also do B');
+  const next = await waitFor(() => h.calls[3], 'the next owner turn');
+  assert.match(next.prompt, /FIRST MESSAGE[\s\S]*SECOND MESSAGE/, 'both messages, oldest first');
+  await waitFor(statusOf(h, run.id, 'idle'), 'idle after the owner turn');
+  assert.deepEqual(
+    (await userSteps(h, run.id)).map((s) => s.label),
+    ['You: FIRST MESSAGE please do A', 'You: SECOND MESSAGE also do B'],
+  );
 });

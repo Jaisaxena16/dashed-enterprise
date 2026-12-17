@@ -18,6 +18,7 @@
 - A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
+- A message you send to a session parked before Claude Code started no longer replaces your earlier message: both are sent, oldest first.
 
 ## 1.2.0 - 2026-12-15
 

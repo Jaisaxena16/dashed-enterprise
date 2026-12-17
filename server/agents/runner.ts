@@ -2756,7 +2756,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     if (run.status === 'idle' || run.status === 'parked') {
       // Start its next turn now (it may wait in the queue for a free slot, still the same session).
       k.inbox.push(text);
-      const messages = k.inbox.splice(0);
+      // A parked session may still hold earlier messages of yours that never reached Claude Code: they go first.
+      const messages = [...(k.next?.kind === 'owner' ? (k.next.messages ?? []) : []), ...k.inbox.splice(0)];
       run.pendingMessages = 0;
       run.autoContinues = 0;
       enqueueTurn(run, { kind: 'owner', messages });
