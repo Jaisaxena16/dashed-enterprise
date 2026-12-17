@@ -915,3 +915,31 @@ test('29b. Use all my MCP servers: an unpicked server is allowed by the same ver
   const unset = ctx({}, { pick });
   expectDeny('mcp__gmail__search_threads', {}, unset, /not given to this run/);
 });
+
+test('43. bracket wildcards and split quotes cannot hide a credential name from a command or a search', () => {
+  const c = ctx({ allowShell: true });
+  // Quotes the shell joins back together: the name is .env, so the command is denied like "cat .env".
+  for (const command of ['cat ./.en""v', "cat .en''v", 'cat ".en"v', `type "${path.join(WIDGETS, '.e')}"nv`, 'Get-Content .en""v']) {
+    expectDeny('Bash', { command }, c, /credential/);
+  }
+  // A bracket class is a wildcard: high risk, never allowed for the run or always, and denied where it could reach credentials.
+  for (const command of ['cat .en[v]', `type ${path.join(WIDGETS, '.en[v]')}`, `type "${path.join(WIDGETS, '.en[v]')}"`]) {
+    const v = expectAsk('Bash', { command }, c);
+    assert.equal(v.risk, 'high', command);
+    assert.equal(v.canAllowForRun, false, command);
+    assert.equal(v.canGrant, false, command);
+    assert.equal(policy.allowKey('Bash', { command }, c), null, command);
+    assert.equal(grantFor('Bash', { command }, c), null, command);
+  }
+  for (const command of ['cat ~/.ss[h]/config', 'type ~/.cl[a]ude/settings.json', 'Get-Content .np[m]rc', 'cat ~/.ssh/id_rs[a]']) expectDeny('Bash', { command }, c);
+  // Ordinary commands keep their plain ask: brackets in a message or in a PowerShell type name are not wildcards.
+  for (const command of ['cat README.md', 'git commit -m "[fix] widget layout"', "[IO.File]::ReadAllText('notes.txt')"]) {
+    assert.equal(expectAsk('Bash', { command }, c).risk, 'medium', command);
+  }
+  assert.equal(expectAsk('Bash', { command: 'cat README.md' }, c).canAllowForRun, true);
+  assert.equal(expectAsk('Bash', { command: 'git commit -m "[fix] widget layout"' }, c).canAllowForRun, true);
+  // A search whose glob is a bracket class for a credential name waits like any search that could reach one.
+  const g = expectAsk('Grep', { pattern: 'FAKE', path: WIDGETS, glob: '.en[v]' }, ctx());
+  assert.equal(g.canAllowForRun, false);
+  expectAllow('Grep', { pattern: 'x', path: WIDGETS, glob: '*.[jt]s' }, ctx());
+});

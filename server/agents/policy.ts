@@ -328,7 +328,7 @@ function credentialNamesUnder(dir: string): string[] {
   return names;
 }
 
-/** A simple glob (*, **, ?, {a,b}) as a case-insensitive regular expression for one file name. */
+/** A simple glob (*, **, ?, [abc], [!abc], {a,b}) as a case-insensitive regular expression for one file name. */
 function globToRegExp(glob: string): RegExp {
   let re = '';
   let braces = 0;
@@ -338,7 +338,13 @@ function globToRegExp(glob: string): RegExp {
       if (glob[i + 1] === '*') i++;
       re += '.*';
     } else if (c === '?') re += '.';
-    else if (c === '{') {
+    else if (c === '[' && glob.indexOf(']', i + 1) > i + 1) {
+      const close = glob.indexOf(']', i + 1);
+      const body = glob.slice(i + 1, close);
+      const negated = body.startsWith('!') || body.startsWith('^');
+      re += `[${negated ? '^' : ''}${(negated ? body.slice(1) : body).replace(/[\\\]^]/g, '\\$&')}]`;
+      i = close;
+    } else if (c === '{') {
       braces++;
       re += '(?:';
     } else if (c === '}' && braces > 0) {
@@ -482,13 +488,15 @@ const CREDENTIAL_FRAGMENT = /\.claude\.json|credentials|\.env|token|\.pem|\.key|
 const SENSITIVE_TOP_NAMES = ['.claude', '.claude.json', '.ssh', '.aws', '.azure', '.gnupg', '.docker', '.kube', '.npmrc', '.git-credentials'];
 
 function isDynamicToken(t: string): boolean {
-  return /[*?$]/.test(t) || /%[^%\s]+%/.test(t);
+  if (/[*?$]/.test(t) || /%[^%\s]+%/.test(t)) return true;
+  // A bracket class in a file or folder name (.en[v]) is a wildcard too. A PowerShell type name ([IO.File]::) is not.
+  return t.split(/[\\/]/).some((seg) => !/\s/.test(seg) && /\[[^\]]+\]/.test(seg) && !/\]::/.test(seg));
 }
 
 /** Why a wildcard or variable token must never run, or null. Judged by its fixed start and its name fragments. */
 function dynamicTokenDeny(expanded: string, ctx: ToolContext): string | null {
   if (CREDENTIAL_FRAGMENT.test(expanded)) return 'This command uses a wildcard or variable that could reach a credential file, so it is never allowed.';
-  const cut = expanded.search(/[*?$%]/);
+  const cut = expanded.search(/[*?$%[]/);
   const prefix = cut >= 0 ? expanded.slice(0, cut) : expanded;
   if (!prefix) return null;
   const sepAt = Math.max(prefix.lastIndexOf('/'), prefix.lastIndexOf('\\'));
@@ -518,13 +526,46 @@ function words(segment: string): string[] {
   return out;
 }
 
-/** Tokens for path and credential checks: words split further on = , and redirects. */
-function pathTokens(command: string): string[] {
+/** Words as the shell joins them: quoted pieces next to other text make one word, so ".en"v and .en""v are .env. */
+function joinedWords(segment: string): string[] {
   const out: string[] = [];
-  for (const w of words(command.replace(/[|&;<>()`{}]/g, ' '))) {
-    for (const part of w.split(/[=,]/)) if (part.trim()) out.push(part.trim());
+  let cur = '';
+  let started = false;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (/\s/.test(ch)) {
+      if (started) out.push(cur);
+      cur = '';
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === '"') {
+      let j = i + 1;
+      for (; j < segment.length && segment[j] !== '"'; j++) {
+        if (segment[j] === '\\' && j + 1 < segment.length) cur += segment[j++];
+        cur += segment[j];
+      }
+      i = j;
+    } else if (ch === "'") {
+      const j = segment.indexOf("'", i + 1);
+      const end = j < 0 ? segment.length : j;
+      cur += segment.slice(i + 1, end);
+      i = end;
+    } else cur += ch;
   }
+  if (started) out.push(cur);
   return out;
+}
+
+/** Tokens for path and credential checks: words (as written and as the shell joins them) split further on = , and redirects. */
+function pathTokens(command: string): string[] {
+  const out = new Set<string>();
+  const cleaned = command.replace(/[|&;<>()`{}]/g, ' ');
+  for (const w of [...words(cleaned), ...joinedWords(cleaned)]) {
+    for (const part of w.split(/[=,]/)) if (part.trim()) out.add(part.trim());
+  }
+  return [...out];
 }
 
 function commandWord(w: string): string {
