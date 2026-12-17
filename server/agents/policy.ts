@@ -601,6 +601,23 @@ function isRootOrHome(abs: string): boolean {
   return sameOrInside(HOME, abs); // the user folder itself or one of its parents
 }
 
+/** A network tool given this computer and one of Dashed's ports as separate words (nc 127.0.0.1 4650, -Port 4650). */
+function reachesDashedPort(args: string[]): boolean {
+  const local = args.some((a) => {
+    const host = a.replace(/^-{1,2}[a-z]+[=:]/i, '');
+    if (!/[a-z.:]/i.test(host)) return false; // a bare number is a count or a port, not a host
+    try {
+      const h = new URL(`http://${host}`).hostname;
+      return isLoopbackHost(h) || h === '0.0.0.0' || h === '[::]';
+    } catch {
+      return false;
+    }
+  });
+  if (!local) return false;
+  const ports = blockedPorts();
+  return args.some((a) => ports.has(a.replace(/^-{1,2}p(ort)?[=:]/i, '')));
+}
+
 /** Analyse a shell command: hard denies and the categories that set risk and rememberability. */
 export function analyseShell(command: string, ctx: ToolContext, depth = 0): ShellInfo {
   const info: ShellInfo = { network: false, push: false, install: false, remove: false, dynamic: false, compound: /[;&|`\n<>]|\$\(/.test(command) };
@@ -694,7 +711,10 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
     }
 
     // Network and installs.
-    if (NET_WORDS.has(word)) info.network = true;
+    if (NET_WORDS.has(word)) {
+      if (reachesDashedPort(args)) return set('Agents may never reach Dashed itself.');
+      info.network = true;
+    }
     if (['npm', 'pnpm', 'yarn', 'bun'].includes(word)) {
       const sub = largs[0] ?? '';
       if (['i', 'install', 'add', 'ci', 'update', 'up', 'upgrade', 'dlx', 'x', 'exec', 'create', 'init'].includes(sub) || (word === 'yarn' && !sub)) info.install = true;

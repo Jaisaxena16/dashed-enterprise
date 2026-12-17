@@ -1032,3 +1032,16 @@ test('42. "allow for this run" on a tool that runs commands covers only that exa
   // Reading a running process's output is still a plain read.
   expectAllow('mcp__desktop-commander__read_process_output', { pid: 1, timeout_ms: 1000 }, c);
 });
+
+test('44. a network tool given this computer and a Dashed port as separate words is denied; other ports still ask', () => {
+  const c = ctx({ allowShell: true });
+  const p = String(PORT);
+  const desk = String(requestDeskPortFor(PORT));
+  for (const command of [`nc 127.0.0.1 ${p}`, `ncat localhost ${desk}`, `Test-NetConnection 127.0.0.1 -Port ${p}`, `tnc localhost -Port:${PORT + 2}`, `nc 127.1 ${p}`, `nc [::1] ${p}`, `telnet localhost. ${p}`]) {
+    expectDeny('Bash', { command }, c, /Dashed itself/);
+  }
+  // A local dev server on another port, or Dashed's port number on another computer, is the ordinary high-risk ask.
+  for (const command of ['nc 127.0.0.1 5173', 'Test-NetConnection localhost -Port 3000', `nc example.com ${p}`, 'ping -n 4 127.0.0.1']) {
+    assert.equal(expectAsk('Bash', { command }, c).risk, 'high', command);
+  }
+});
