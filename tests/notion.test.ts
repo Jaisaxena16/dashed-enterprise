@@ -814,6 +814,57 @@ describe('writing to Notion', () => {
     assert.deepEqual(sent, [['de%3A1'], ['st%3A1']]);
   });
 
+  for (const type of ['rich_text', 'multi_select'] as const) {
+    test(`E1: assignees in a ${type} column that Dashed shows changed are never written back; other fields still save`, async () => {
+      const P6 = '66666666-6666-4666-8666-666666666666';
+      const P7 = '77777777-7777-4777-8777-777777777777';
+      const P8 = '88888888-8888-4888-8888-888888888888';
+      const names = (list: string[]) =>
+        type === 'rich_text' ? { id: 'as%3A1', type, rich_text: rt(list.join(', ')) } : { id: 'as%3A1', type, multi_select: list.map((name, i) => ({ id: `as-${i}`, name })) };
+      const withNames = (id: string, title: string, list: string[]) => {
+        const p = page(id, { title: [title], status: 'Testing' });
+        (p.properties as Json).Assignee = names(list);
+        return p;
+      };
+      const pages = [
+        withNames(P3, 'Hidden contact', ['Jo Smith jo.smith@example.com', 'Sam']), // shown with the email hidden
+        withNames(P4, 'Long list', Array.from({ length: 11 }, (_, i) => `Person ${i}`)), // shown cut to 10
+        withNames(P6, 'Long name', ['Sam', 'x'.repeat(61)]), // a name shown shortened
+        withNames(P7, 'Plain', ['Alex', 'Sam']),
+      ];
+      if (type === 'rich_text') {
+        // Linked or formatted text would lose its links or formatting.
+        const p = withNames(P8, 'Linked', ['Alex']);
+        (p.properties as Json).Assignee = { id: 'as%3A1', type, rich_text: [{ type: 'text', text: { content: 'Alex', link: { url: 'https://example.com' } }, plain_text: 'Alex', href: 'https://example.com' }] };
+        pages.push(p);
+      }
+      const options = opts(['Alex', 'Sam', 'Robin'], 'as');
+      const textSchema = { ...SCHEMA, properties: { ...SCHEMA.properties, Assignee: { id: 'as%3A1', name: 'Assignee', type, [type]: type === 'rich_text' ? {} : { options } } } };
+      serve({
+        pages: [pages],
+        override: (method, p) =>
+          method === 'GET' && p === `/v1/data_sources/${DS}` ? json(textSchema) : method === 'PATCH' ? json(pages.find((x) => p.endsWith(String(x.id)))) : undefined,
+      });
+      const tasks = makeLinked();
+      settings = { ...settings, notion: { ...settings.notion!, props: { ...settings.notion!.props, assignees: 'Assignee' } } };
+      await tasks.refresh();
+      for (const id of [P3, P4, P6, ...(type === 'rich_text' ? [P8] : [])]) {
+        const shown = tasks.get(id)!.assignees ?? [];
+        await assert.rejects(tasks.update(id, { assignees: [...shown.slice(0, 9), 'Robin'] }), conflict, `${id}: changed names must not overwrite the originals`);
+      }
+      assert.equal(calls.filter((c) => c.method === 'PATCH').length, 0, 'nothing was written');
+      // Other fields on a locked task still save, and plain names can still be changed.
+      await tasks.update(P3, { status: 'Completed' });
+      await tasks.update(P7, { assignees: ['Alex', 'Sam', 'Robin'] });
+      const patches = calls.filter((c) => c.method === 'PATCH');
+      assert.deepEqual(
+        patches.map((c) => Object.keys(c.body?.properties as Json)),
+        [['st%3A1'], ['as%3A1']],
+      );
+      assert.ok(!JSON.stringify(patches).includes('[email]'), 'no placeholder reaches Notion');
+    });
+  }
+
   test('create posts a page to the data source with selects by option id and keeps agent and folder locally', async () => {
     let created: Json | undefined;
     serve({

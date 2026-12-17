@@ -347,9 +347,15 @@ export function mapPage(raw: unknown, props: NotionProps, schema?: Schema): { ta
     const t = textOf(p).replace(/\r\n/g, '\n').trim();
     return t.length <= max && redact(t) === t && isPlainRichText(p);
   };
-  const locked = (['title', 'description', 'notes', 'outstanding'] as const).filter(
+  const locked: NotionField[] = (['title', 'description', 'notes', 'outstanding'] as const).filter(
     (f) => !shownAsIs(f === 'title' ? titleRaw : get(f), LIMITS[f]),
   );
+  // The same for names in a text or multi-select column: never write back names shown hidden, shortened or cut.
+  if (a?.type === 'rich_text' || a?.type === 'multi_select') {
+    const raw = names.map((n) => n.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const asIs = isPlainRichText(a) && new Set(raw).size <= LIMITS.assignees && raw.every((n) => n.length <= LIMITS.assigneeName && redact(n) === n);
+    if (!asIs) locked.push('assignees');
+  }
   return { task, locked };
 }
 
@@ -369,7 +375,9 @@ function isPlainRichText(p: Json | undefined): boolean {
 }
 
 /** Why a text field that Dashed shows changed is not written back, in the person's words. */
-const LOCKED_TEXT: Record<'title' | 'description' | 'notes' | 'outstanding', string> = {
+const LOCKED_TEXT: Record<'title' | 'description' | 'notes' | 'outstanding' | 'assignees', string> = {
+  assignees:
+    'These assignees hold contact details, links, formatting, more than 10 names or a name longer than Dashed shows, so Dashed will not overwrite them. Change the assignees in Notion instead.',
   title: 'This task name holds contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite it. Rename the task in Notion instead.',
   description: 'This description holds contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite it. Edit the description in Notion instead.',
   notes: 'These notes hold contact details, links, mentions, formatting or more text than Dashed shows, so Dashed will not overwrite them. Edit the notes in Notion instead.',
