@@ -21,6 +21,7 @@ import type { CanUseTool, HookCallback, McpServerConfig, Options, PermissionResu
 import type { AgentDef, ClaudeLimitWindow, Decision, IntegrationStatus, NeedItem, NeedStatus, ParkReason, RoutePick, Run, RunAttachment, RunOrigin, RunStatus, RunStep, RunTokens, StepKind } from '../../shared/types.ts';
 import { OPEN_RUN_STATUSES, SLOT_RUN_STATUSES, UNTRUSTED_ORIGINS } from '../../shared/types.ts';
 import { checkSnooze } from '../../shared/snooze.ts';
+import { scriptedRunner } from '../test-mode.ts';
 import { AUTOMATED_ORIGINS } from '../../shared/limits.ts';
 import type { CreateRunner, KeepTiming, PolicyVerdict, QueryFn, RunAllow, Runner, RunnerDeps, SessionReport, StartRunInput, StructuredRequest, ToolContext } from '../contracts.ts';
 import { INPUTS_DIR, attachmentBlock, uniqueName } from '../attachments.ts';
@@ -637,8 +638,9 @@ export function onlyDashed(servers: Record<string, McpServerConfig>): Record<str
 
 export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   const { store, bus, log, settings, registry, policy, catalogue, router, dashedTools, tasks, uploads } = deps;
-  const FAKE = process.env.DASHED_FAKE_RUNNER === '1' || !!deps.query;
-  const queryFn: QueryFn = deps.query ?? (process.env.DASHED_FAKE_RUNNER === '1' ? fakeQuery : (p) => query(p));
+  const SCRIPTED = scriptedRunner();
+  const FAKE = SCRIPTED || !!deps.query;
+  const queryFn: QueryFn = deps.query ?? (SCRIPTED ? fakeQuery : (p) => query(p));
   const readClaudeJson: () => unknown =
     deps.claudeJson ??
     (() => {
@@ -712,7 +714,7 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
   /** Keep-working sessions: inbox, the next turn, crash and loop-guard counters (persisted). */
   const keep = new Map<string, KeepState>();
   for (const [id, k] of Object.entries(store.read<Record<string, KeepState>>('keep-sessions', {}))) {
-    if (k && typeof k === 'object') keep.set(id, { inbox: Array.isArray(k.inbox) ? k.inbox.filter((m) => typeof m === 'string') : [], errors: Number(k.errors) || 0, idleTurns: Number(k.idleTurns) || 0, ...(typeof k.costMark === 'number' ? { costMark: k.costMark } : {}), ...(typeof k.limitParks === 'number' ? { limitParks: k.limitParks } : {}), ...(k.next ? { next: k.next } : {}), ...(k.first ? { first: k.first } : {}), ...(k.extraContext ? { extraContext: k.extraContext } : {}) });
+    if (k && typeof k === 'object') keep.set(id, { inbox: Array.isArray(k.inbox) ? k.inbox.filter((m) => typeof m === 'string') : [], errors: Number(k.errors) || 0, idleTurns: Number(k.idleTurns) || 0, ...(typeof k.costMark === 'number' ? { costMark: k.costMark } : {}), ...(typeof k.limitParks === 'number' ? { limitParks: k.limitParks } : {}), ...(typeof k.ownerSpoke === 'boolean' ? { ownerSpoke: k.ownerSpoke } : {}), ...(k.next ? { next: k.next } : {}), ...(k.first ? { first: k.first } : {}), ...(k.extraContext ? { extraContext: k.extraContext } : {}) });
   }
   /** Timers that resume parked sessions. */
   const parkTimers = new Map<string, NodeJS.Timeout>();
@@ -960,10 +962,12 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     return need;
   }
 
-  function markNeed(need: NeedItem, status: NeedStatus, note?: string): void {
+  /** `announce` false: changed here only, emitted and saved later by the caller (a Start that must start first). */
+  function markNeed(need: NeedItem, status: NeedStatus, note?: string, announce = true): void {
     need.status = status;
     need.decidedAt = nowIso();
     if (note) need.note = truncate(redact(note), 500);
+    if (!announce) return;
     emitNeed(need);
     saveNeeds();
   }
@@ -1999,7 +2003,15 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         a.pendingUserSteps = undefined;
         // "Allow for this run" lasts one turn: an automatic turn never inherits what you allowed earlier.
         a.runAllows = [];
-        if (run.keepWorking && !folderAllowed(run)) return goIdle(run, a, FOLDER_GONE);
+        if (run.keepWorking && !folderAllowed(run)) {
+          // Your messages taken for this turn never reached Claude Code: they go back to the inbox, not lost.
+          const k = keepOf(run.id);
+          if (plan?.kind === 'owner' && plan.messages?.length) {
+            k.inbox.unshift(...plan.messages);
+            run.pendingMessages = k.inbox.length;
+          }
+          return goIdle(run, a, FOLDER_GONE);
+        }
       }
 
       // Whose words this turn rests on. The first turn: the owner's typed request only (never a drag
@@ -2392,7 +2404,10 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
     // 2. Your messages take priority.
     if (k.inbox.length) {
-      const messages = k.inbox.splice(0);
+      // A turn Claude Code never started (paused before it began) still holds your earlier messages in k.next: they go first.
+      const unsent = !a.sawInit && k.next?.kind === 'owner' ? (k.next.messages ?? []) : [];
+      if (unsent.length) k.next = undefined; // now carried by the turn returned here, never sent twice
+      const messages = [...unsent, ...k.inbox.splice(0)];
       run.pendingMessages = 0;
       saveKeep();
       return { kind: 'owner', messages };
@@ -2756,7 +2771,8 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     if (run.status === 'idle' || run.status === 'parked') {
       // Start its next turn now (it may wait in the queue for a free slot, still the same session).
       k.inbox.push(text);
-      const messages = k.inbox.splice(0);
+      // A parked session may still hold earlier messages of yours that never reached Claude Code: they go first.
+      const messages = [...(k.next?.kind === 'owner' ? (k.next.messages ?? []) : []), ...k.inbox.splice(0)];
       run.pendingMessages = 0;
       run.autoContinues = 0;
       enqueueTurn(run, { kind: 'owner', messages });
@@ -2764,6 +2780,29 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     }
     // Working, waiting for an approval, or queued: it reads your message at the start of its next turn.
     k.inbox.push(text);
+    const q = run.status === 'queued' ? queued.get(run.id) : undefined;
+    if (q?.internal.segment?.kind === 'auto') {
+      // The queued turn was one Dashed started by itself (a limit may hold it): it becomes your turn, and yours are never held.
+      const plan: SegmentPlan = { kind: 'owner', messages: k.inbox.splice(0) };
+      q.internal.segment = plan;
+      k.next = plan;
+      run.pendingMessages = 0;
+      run.autoContinues = 0;
+      run.currentStep = 'Waiting for a free slot';
+      if (held.delete(run.id)) {
+        // No longer held by the limit, only waiting for a slot: its Held item is let go now.
+        void writeHeld();
+        try {
+          deps.onRelease?.({ ...run });
+        } catch (err) {
+          log.warn('Could not record a released run', errText(err));
+        }
+      }
+      saveKeep();
+      touch(run, true);
+      pump();
+      return { ...run };
+    }
     run.pendingMessages = k.inbox.length;
     if (a?.paused) a.resumeAfterPause = true; // you paused it, then wrote: carry on with your message
     saveKeep();
@@ -2808,13 +2847,41 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
 
   async function decideOther(need: NeedItem, decision: Decision, note?: string): Promise<NeedItem> {
     const status: NeedStatus = decision === 'dismiss' ? 'dismissed' : decision === 'deny' || decision === 'discard' ? 'denied' : 'allowed';
-    markNeed(need, status, note);
+    const before = { note: need.note, decidedAt: need.decidedAt };
+    // Start on a Chief of Staff (or Service Desk) proposal that started nothing: the agent is gone or paused, or
+    // there is no work folder. That is not recorded as allowed; the item goes back to Needs you and the person is told why.
+    // So Start is announced (and reaches the audit trail as an approval) only once the run has started.
+    const startsProposal = need.kind === 'dispatch' && decision === 'start' && !need.jobId;
+    markNeed(need, status, note, !startsProposal);
+    let notStarted: { err: unknown } | undefined;
     for (const fn of needHandlers) {
       try {
         await fn({ ...need }, decision);
       } catch (err) {
         log.warn(`A handler for a decided ${need.kind} item failed`, errText(err));
+        if (startsProposal && !notStarted) notStarted = { err };
       }
+    }
+    if (notStarted && need.status === status) {
+      need.status = 'pending';
+      if (before.note === undefined) delete need.note;
+      else need.note = before.note;
+      if (before.decidedAt === undefined) delete need.decidedAt;
+      else need.decidedAt = before.decidedAt;
+      emitNeed(need);
+      saveNeeds();
+      const err = notStarted.err;
+      const out = err instanceof HttpError ? err : new HttpError(409, `Nothing was started: ${truncate(redact(errText(err)), 300)}`);
+      try {
+        deps.onProposalNotStarted?.({ ...need }, out.message);
+      } catch (e) {
+        log.warn('Could not record a Start that started nothing', errText(e));
+      }
+      throw out;
+    }
+    if (startsProposal && !notStarted) {
+      emitNeed(need);
+      saveNeeds();
     }
     return { ...need };
   }
@@ -3115,8 +3182,9 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     async decide(needId: string, decision: Decision, note?: string): Promise<NeedItem> {
       const need = needs.get(needId);
       if (!need) throw new HttpError(404, 'No such item');
-      if (need.status !== 'pending') return { ...need };
+      // Checked first: while a Start waits for its run the item already reads allowed, but nothing else may decide it.
       if (deciding.has(needId)) throw new HttpError(409, 'Dashed is already working on this item.');
+      if (need.status !== 'pending') return { ...need };
       if (typeof note !== 'string') note = undefined;
       deciding.add(needId);
       try {
@@ -3273,70 +3341,72 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     async recover(): Promise<void> {
       const t = nowIso();
       const interrupted = new Set<string>();
+      // No turn starts until recovery is over: a parked session that resumed during the leftover-process checks below
+      // would be skipped by them, and its own leftover Claude Code process would keep running next to it.
       holdPump = true;
       try {
         for (const run of runs.values()) {
           if (!run.keepWorking || !OPEN_RUN_STATUSES.includes(run.status) || active.has(run.id) || queued.has(run.id)) continue;
           recoverKeep(run);
         }
+        for (const run of runs.values()) {
+          if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
+          const saved = heldSaved[run.id];
+          const gone = !!saved && run.status === 'queued' && !registry.get(run.agentId);
+          if (saved && run.status === 'queued' && !gone) {
+            // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
+            queued.set(run.id, { input: saved.input, internal: saved.internal });
+            held.set(run.id, run.currentStep?.replace(/^Held: /, '') ?? 'a limit applies');
+            if (!queue.includes(run.id)) queue.push(run.id);
+            continue;
+          }
+          run.status = 'interrupted';
+          run.error = gone ? 'This agent no longer exists, so the held run was dropped.' : 'Dashed restarted while this was running';
+          run.endedAt = run.endedAt ?? t;
+          run.currentStep = undefined;
+          interrupted.add(run.id);
+          const i = queue.indexOf(run.id);
+          if (i >= 0) queue.splice(i, 1);
+          queued.delete(run.id);
+          if (gone) {
+            // The Held item in Needs you is settled with a note, and the audit trail says what was dropped, before the run's own event goes out.
+            try {
+              deps.onDropHeld?.({ ...run });
+            } catch (err) {
+              log.warn('Could not record a dropped held run', errText(err));
+            }
+          }
+          emitRun(run);
+          // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
+          notifyFinished(run);
+        }
+        for (const need of needs.values()) {
+          if (need.status !== 'pending') continue;
+          const orphanTool = need.kind === 'tool' && !waiters.has(need.id);
+          const ofInterrupted = !!need.runId && interrupted.has(need.runId) && (need.kind === 'tool' || need.kind === 'diff');
+          if (orphanTool || ofInterrupted) markNeed(need, 'expired', 'Dashed restarted before this was answered.');
+        }
+        const activePids = new Set([...active.values()].flatMap((a) => [...a.pids]));
+        for (const [runId, list] of Object.entries(pidStore)) {
+          if (active.has(runId)) continue;
+          for (const pid of list) {
+            if (activePids.has(pid)) continue;
+            if (await isOurLeftoverProcess(pid)) {
+              log.warn(`Stopping a Claude Code process left over from run ${runId} (PID ${pid})`);
+              await killTree(pid);
+            }
+          }
+          delete pidStore[runId];
+        }
+        // Everything recorded is now settled; only processes of runs that are active right now stay.
+        pidStarts = Object.fromEntries(Object.entries(pidStarts).filter(([pid]) => activePids.has(Number(pid))));
+        await savePids();
+        await writeRuns();
+        await writeNeeds();
+        await writeKeep();
       } finally {
         holdPump = false;
       }
-      for (const run of runs.values()) {
-        if (run.keepWorking || !ACTIVE_STATUSES.includes(run.status) || active.has(run.id)) continue;
-        const saved = heldSaved[run.id];
-        const gone = !!saved && run.status === 'queued' && !registry.get(run.agentId);
-        if (saved && run.status === 'queued' && !gone) {
-          // A limit was holding this run when Dashed stopped: it waits again, and the Held item (still in Needs you) is reused.
-          queued.set(run.id, { input: saved.input, internal: saved.internal });
-          held.set(run.id, run.currentStep?.replace(/^Held: /, '') ?? 'a limit applies');
-          if (!queue.includes(run.id)) queue.push(run.id);
-          continue;
-        }
-        run.status = 'interrupted';
-        run.error = gone ? 'This agent no longer exists, so the held run was dropped.' : 'Dashed restarted while this was running';
-        run.endedAt = run.endedAt ?? t;
-        run.currentStep = undefined;
-        interrupted.add(run.id);
-        const i = queue.indexOf(run.id);
-        if (i >= 0) queue.splice(i, 1);
-        queued.delete(run.id);
-        if (gone) {
-          // The Held item in Needs you is settled with a note, and the audit trail says what was dropped, before the run's own event goes out.
-          try {
-            deps.onDropHeld?.({ ...run });
-          } catch (err) {
-            log.warn('Could not record a dropped held run', errText(err));
-          }
-        }
-        emitRun(run);
-        // Whoever was waiting for this run (a task result, a schedule) hears that it ended, so nothing stays on "started".
-        notifyFinished(run);
-      }
-      for (const need of needs.values()) {
-        if (need.status !== 'pending') continue;
-        const orphanTool = need.kind === 'tool' && !waiters.has(need.id);
-        const ofInterrupted = !!need.runId && interrupted.has(need.runId) && (need.kind === 'tool' || need.kind === 'diff');
-        if (orphanTool || ofInterrupted) markNeed(need, 'expired', 'Dashed restarted before this was answered.');
-      }
-      const activePids = new Set([...active.values()].flatMap((a) => [...a.pids]));
-      for (const [runId, list] of Object.entries(pidStore)) {
-        if (active.has(runId)) continue;
-        for (const pid of list) {
-          if (activePids.has(pid)) continue;
-          if (await isOurLeftoverProcess(pid)) {
-            log.warn(`Stopping a Claude Code process left over from run ${runId} (PID ${pid})`);
-            await killTree(pid);
-          }
-        }
-        delete pidStore[runId];
-      }
-      // Everything recorded is now settled; only processes of runs that are active right now stay.
-      pidStarts = Object.fromEntries(Object.entries(pidStarts).filter(([pid]) => activePids.has(Number(pid))));
-      await savePids();
-      await writeRuns();
-      await writeNeeds();
-      await writeKeep();
       pump();
     },
 

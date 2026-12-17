@@ -14,6 +14,7 @@ import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, APP_DATA_BASE, canonical } from '../
 import { splitPluginDirs } from '../platform.ts';
 import { atomicWrite } from '../store.ts';
 import { redact } from '../redact.ts';
+import { scriptedRunner } from '../test-mode.ts';
 import { claudeEnv } from '../agents/sdk-env.ts';
 
 // ---------------------------------------------------------------- constants
@@ -1269,7 +1270,7 @@ class Catalogue implements SkillCatalogue {
     const p = this.opts.probe;
     if (p === false) return null;
     if (typeof p === 'function') return p;
-    if (envGet(this.env, 'DASHED_FAKE_RUNNER') === '1' || envGet(this.env, 'DASHED_NO_SKILL_PROBE') === '1') return null;
+    if (scriptedRunner() || envGet(this.env, 'DASHED_FAKE_RUNNER') === '1' || envGet(this.env, 'DASHED_NO_SKILL_PROBE') === '1') return null;
     return () => sdkProbe(this.log, this.paths.dataDir);
   }
 

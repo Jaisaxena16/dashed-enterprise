@@ -21,7 +21,7 @@
     "uninstall": "node scripts/dashed.mjs uninstall",
     "serve": "tsx server/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --import ./tests/helpers/isolation.mjs --test tests/*.test.ts",
     "leak-check": "node scripts/leak-check.mjs",
     "spike": "tsx scripts/spike.ts"
   },

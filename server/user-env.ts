@@ -104,6 +104,8 @@ export function fillUserEnv(env: NodeJS.ProcessEnv = process.env, platform: stri
   const filled: string[] = [];
   // A fake-runner Dashed is a test server: it must never connect to a real Notion workspace.
   if (env.DASHED_FAKE_RUNNER === '1') return filled;
+  // Any process under npm test (tests/helpers/isolation.mjs sets this) never fills them either.
+  if (env.DASHED_TEST_ISOLATION === '1') return filled;
   if (platform !== 'win32') {
     const missing = ENV_FILE_NAMES.filter((name) => !(env[name] ?? '').trim());
     if (!missing.length) return filled;

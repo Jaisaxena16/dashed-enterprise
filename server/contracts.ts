@@ -189,7 +189,10 @@ export interface Runner {
   needs(): NeedItem[];
   /** Add a NeedItem raised by another module (dispatch proposals, session waits, status batches). */
   raiseNeed(need: Omit<NeedItem, 'id' | 'createdAt' | 'status'>): NeedItem;
-  /** Register what happens when a non-tool need is decided (dispatch, statuses, session). */
+  /**
+   * Register what happens when a non-tool need is decided (dispatch, statuses, session). A handler that throws on
+   * Start of a proposal (a dispatch item with no job) means nothing started: the item stays pending and decide() throws.
+   */
   onNeedDecided(fn: (need: NeedItem, decision: Decision) => void | Promise<void>): void;
   steps(runId: string): Promise<RunStep[]>;
   diff(runId: string): Promise<string>;
@@ -258,6 +261,8 @@ export interface RunnerDeps extends BaseDeps {
   onRelease?: (run: Run) => void;
   /** A held run was dropped at start because its agent no longer exists. Called before the run's own event. */
   onDropHeld?: (run: Run) => void;
+  /** Start was pressed on a proposal but nothing started; the item is back in Needs you. `reason` is what the person is told. */
+  onProposalNotStarted?: (need: NeedItem, reason: string) => void;
   /** Project memory (server/projects.ts): the notes a run gets, and whether remember_for_project is offered. Late-bound like the tools. */
   projects?: () => (Pick<Projects, 'notesFor' | 'count'> & Partial<Pick<Projects, 'matchesFor'>>) | undefined;
 }
@@ -444,6 +449,8 @@ export type CreateSessions = (
     raiseNeed: Runner['raiseNeed'];
     /** Dismiss a session's own pending need when the owner answers in that session. */
     decideNeed?: (needId: string, decision: Decision) => Promise<unknown>;
+    /** The saved needs: after a restart, a session's pending need is found here again. */
+    needs?: Runner['needs'];
     hookToken: string;
   },
 ) => Sessions;

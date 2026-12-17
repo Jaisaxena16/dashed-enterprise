@@ -34,7 +34,7 @@ import { readRunFile, revealRunFile } from './run-files.ts';
 import { JsonStore } from './store.ts';
 import { AUDIT_MAX_LIMIT, auditToCsv, auditToJsonl, createAudit, currentActor, runAs, settingsDiff } from './audit.ts';
 import { createSettingsSaver } from './settings-saver.ts';
-import { auditAgents, auditBus, auditTasks, createBackupService } from './audit-wire.ts';
+import { auditAgents, auditBus, auditNotStarted, auditTasks, createBackupService } from './audit-wire.ts';
 import { createNotices } from './notices.ts';
 import { rootsFromInput } from './settings-input.ts';
 import { VERSION } from './version.ts';
@@ -60,6 +60,7 @@ import { createAlerts } from './alerts.ts';
 import { createReports } from './reports.ts';
 import { checkLimits, nextDayStart, nextMonthStart, startKind } from '../shared/limits.ts';
 import { fillUserEnv } from './user-env.ts';
+import { scriptedRunner } from './test-mode.ts';
 import { SERVICE_DESK_ID, createServiceDesk } from './service-desk.ts';
 import { createPairing } from './pairing.ts';
 import { cleanAttachmentIds } from './attachments.ts';
@@ -165,6 +166,7 @@ sessions = createSessions({
   ...base,
   raiseNeed: (n) => runner.raiseNeed(n),
   decideNeed: (id, decision) => runner.decide(id, decision),
+  needs: () => runner.needs(),
   hookToken,
 });
 // The Chief of Staff's dispatcher.
@@ -193,6 +195,8 @@ runner = createRunner({
   onHold: (run, check) => limits.onHold(run, check),
   onRelease: (run) => limits.onRelease(run),
   onDropHeld: (run) => limits.onDrop(run),
+  // Start on a proposal that started nothing: the trail says so, and never records it as an approval.
+  onProposalNotStarted: (need, reason) => auditNotStarted(audit, need, reason),
 });
 limits = createLimits({ ...base, runner, registry, audit, startHeldSchedule: (id) => schedules.startHeld(id) });
 auditBus(bus, audit, { runs: runner.list(), needs: runner.needs() });
@@ -955,7 +959,7 @@ for (const c of orchestrator.chainRuns()) if (c.status === 'stopped' && c.taskId
   sessions.start();
   orchestrator.start();
   // Not with the scripted runner (demo and tests): it has no Claude Code to ask.
-  if (process.env.DASHED_FAKE_RUNNER !== '1') usage.start();
+  if (!scriptedRunner()) usage.start();
   if (!NO_OPEN) openBrowser(sessionKeys.launchUrl());
 });
 

@@ -94,6 +94,20 @@ export function auditAgents<T extends Registry>(registry: T, audit: Audit): T {
 }
 
 const CLOSED_RUN = new Set(['done', 'failed', 'stopped', 'interrupted']);
+
+/**
+ * Start was pressed on a proposal, but nothing started (server/agents/runner.ts puts the item back in Needs you). The trail
+ * says so, with the reason, and never records it as an approval: the weekly report counts only "allowed".
+ */
+export function auditNotStarted(audit: Audit, need: Pick<NeedItem, 'id' | 'title' | 'kind' | 'agentId' | 'runId'>, reason: string): void {
+  audit.record(
+    'approval.decided',
+    currentActor('you'),
+    `Start pressed, but nothing started: ${need.title}. ${reason}`,
+    { need: need.id, ...(need.runId ? { run: need.runId } : {}), ...(need.agentId ? { agent: need.agentId } : {}) },
+    { decision: 'not started', kind: need.kind },
+  );
+}
 const OWNER_ORIGINS = new Set(['manual', 'drag', 'session', 'command']);
 
 /**
