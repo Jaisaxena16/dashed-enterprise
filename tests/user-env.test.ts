@@ -18,6 +18,22 @@ test('fillUserEnv on Windows never overwrites a set value', () => {
   assert.equal(env.NOTION_TOKEN, 'kept');
 });
 
+test('a test server (fake runner) never takes keys from the registry or the env file', () => {
+  // Test servers delete NOTION_TOKEN on purpose; filling it back would connect a throwaway server to a real Notion
+  // workspace. Only names are compared, so a failure never prints a secret.
+  // An owner-only env file that does hold a token, so the Mac and Linux path would fill it without the guard.
+  const envFile: EnvFileFs = {
+    lstatSync: () => ({ mode: 0o100600, uid: 501, isFile: () => true, isSymbolicLink: () => false }),
+    readFileSync: () => 'NOTION_TOKEN=from-the-file\n',
+  };
+  for (const platform of ['win32', 'linux']) {
+    const env: NodeJS.ProcessEnv = { DASHED_FAKE_RUNNER: '1' };
+    const opts = { dataDir: path.join(os.tmpdir(), 'dashed-fake'), fs: envFile, uid: 501 };
+    assert.deepEqual(fillUserEnv(env, platform, opts), [], platform);
+    assert.deepEqual(Object.keys(env), ['DASHED_FAKE_RUNNER'], platform);
+  }
+});
+
 test('parseEnvFile: KEY=VALUE lines, comments, export, quotes', () => {
   const text = '# a comment\n\nNOTION_TOKEN=abc\nexport ANTHROPIC_API_KEY="sk-1"\nOTHER=\'x y\'\nbad line\n  SPACED = value  \r\n';
   assert.deepEqual(parseEnvFile(text), { NOTION_TOKEN: 'abc', ANTHROPIC_API_KEY: 'sk-1', OTHER: 'x y', SPACED: 'value' });
