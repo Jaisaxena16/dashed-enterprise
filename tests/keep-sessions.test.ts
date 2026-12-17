@@ -205,6 +205,7 @@ interface Harness {
   calls: Call[];
   storeDir: string;
   bus: InstanceType<typeof Bus>;
+  store: InstanceType<typeof JsonStore>;
 }
 
 const runners: Runner[] = [];
@@ -287,7 +288,7 @@ function harness(opts: { script: (call: Call, index: number) => Spec; agents?: A
   });
   runner.onFinished((r) => finished.push(r));
   runners.push(runner);
-  return { runner, events, finished, errors, settings, calls, storeDir, bus };
+  return { runner, events, finished, errors, settings, calls, storeDir, bus, store };
 }
 
 async function waitFor<T>(fn: () => T | undefined | false, what: string, ms = 8000): Promise<T> {
@@ -315,6 +316,17 @@ function gate(): { promise: Promise<void>; open: () => void } {
   let open: () => void = () => {};
   const promise = new Promise<void>((r) => (open = r));
   return { promise, open };
+}
+
+/** A busy machine: every write waits in the store's own queue first, so store.flush() still covers it. */
+function slowDisk(store: InstanceType<typeof JsonStore>, ms = 80): void {
+  const s = store as unknown as { enqueue: (key: string, job: () => Promise<void>) => Promise<void> };
+  const enqueue = s.enqueue.bind(store);
+  s.enqueue = (key, job) =>
+    enqueue(key, async () => {
+      await new Promise((r) => setTimeout(r, ms));
+      await job();
+    });
 }
 
 after(async () => {
@@ -701,9 +713,10 @@ test('shutdown parks a working session, and recover() resumes it after the resta
   await second.runner.stop(run.id);
 });
 
-test('recover(): working keep runs park and resume, idle stays idle, parked keeps its time, queued keep runs are queued again', async () => {
+// On a slow disk, recovery's own saves outlast the restart delay: the parked session falls due during recovery and starts when it ends.
+const recoverKeepRuns = async (slow: boolean) => {
   const folder = project();
-  const storeDir = path.join(DATA_DIR, 'keep-recover');
+  const storeDir = path.join(DATA_DIR, slow ? 'keep-recover-slow' : 'keep-recover');
   const seed = new JsonStore(storeDir);
   const base = {
     agentId: 'researcher',
@@ -734,12 +747,15 @@ test('recover(): working keep runs park and resume, idle stays idle, parked keep
 
   // Four open sessions of one agent: allow them all (the cap is tested above).
   const h = harness({ storeDir, settings: { perAgentSessions: 5 }, script: () => ({ report: { status: 'done', message: 'Recovered.' } }) });
+  if (slow) slowDisk(h.store);
   await h.runner.recover();
-  // The resume is queued at once, so on a fast machine the run may already be working again or done; the resume itself is
-  // proven by the waits below. While it is still parked, the reason must be the restart.
+  // The restart park falls due after restartDelayMs. When recovery takes longer (a busy machine, a slow disk), the session was
+  // queued during recovery and recover() started it as it finished: it may already be starting, working or done. The resume
+  // itself is proven by the waits below. While it is still parked, the reason must be the restart.
   const w = h.runner.get('run-k-working');
-  assert.ok(['parked', 'working', 'idle'].includes(String(w?.status)), `unexpected status ${w?.status}`);
+  assert.ok(['parked', 'starting', 'working', 'idle'].includes(String(w?.status)), `unexpected status ${w?.status}`);
   if (w?.status === 'parked') assert.equal(w.parkReason, 'restart');
+  if (slow) assert.notEqual(w?.status, 'parked', 'on a slow disk the park falls due during recovery');
   assert.equal(h.runner.get('run-k-idle')?.status, 'idle');
   assert.equal(h.runner.get('run-k-parked')?.parkedUntil, later);
   const status = (id: string) => h.runner.needs().find((n) => n.id === id)?.status;
@@ -750,12 +766,17 @@ test('recover(): working keep runs park and resume, idle stays idle, parked keep
   await waitFor(() => h.runner.get('run-k-queued')?.goalDoneAt, 'the queued session to start');
   const resumed = h.calls.find((c) => c.resume === 'sess-w');
   assert.equal(resumed?.prompt, KEEP_RESTART_PROMPT);
+  assert.equal(h.calls.filter((c) => c.resume === 'sess-w').length, 1, 'the session resumes once');
   assert.ok(h.calls.some((c) => c.prompt === 'Queued first turn' && c.resume === undefined));
   assert.equal(h.runner.get('run-k-parked')?.status, 'parked', 'a usage-limit park keeps its own time');
   assert.equal(h.runner.get('run-k-idle')?.status, 'idle');
   assert.ok(!h.calls.some((c) => c.resume === 'sess-p' || c.resume === 'sess-i'));
   for (const id of ['run-k-working', 'run-k-idle', 'run-k-parked', 'run-k-queued']) await h.runner.stop(id);
-});
+};
+
+test('recover(): working keep runs park and resume, idle stays idle, parked keeps its time, queued keep runs are queued again', () => recoverKeepRuns(false));
+
+test('recover() on a slow disk: a restart park that falls due during recovery starts once recovery is over', () => recoverKeepRuns(true));
 
 // ---------------------------------------------------------------- runs that do not keep working
 
