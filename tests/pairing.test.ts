@@ -200,25 +200,48 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function serve() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-pair-'));
-  const port = await freePort();
-  const session = createSessionKeys(dir, port);
+async function serve(pick: () => Promise<number> = freePort) {
   const log = quietLog();
-  const pairing = createPairing({ log, timer: false });
   let rotated = 0;
   const router = new Router().add('GET /api/ping', () => ({ pong: true })).add('POST /api/ping', () => ({ pong: true }));
-  const server = createApp({
-    port,
-    router,
-    session,
-    hookToken: 'h'.repeat(64),
-    pairing,
-    onSessionRotated: () => void rotated++,
-    onEvents: (_req, res) => res.end(),
-    log,
-  });
-  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r));
+  const build = (port: number) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-pair-'));
+    const session = createSessionKeys(dir, port);
+    const pairing = createPairing({ log, timer: false });
+    const server = createApp({
+      port,
+      router,
+      session,
+      hookToken: 'h'.repeat(64),
+      pairing,
+      onSessionRotated: () => void rotated++,
+      onEvents: (_req, res) => res.end(),
+      log,
+    });
+    return { dir, port, session, pairing, server };
+  };
+  // The port is free when picked, but on a busy machine something else can take it before the bind: then pick again.
+  // The session keys and the app are built for one port, so a failed try is thrown away whole.
+  let made: ReturnType<typeof build>;
+  for (let tries = 1; ; tries++) {
+    made = build(await pick());
+    const { server, port } = made;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, '127.0.0.1', () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      break;
+    } catch (err) {
+      made.pairing.stop();
+      fs.rmSync(made.dir, { recursive: true, force: true });
+      if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE' || tries >= 5) throw err;
+    }
+  }
+  const { dir, port, session, pairing, server } = made;
   const origin = `http://127.0.0.1:${port}`;
   const call = (method: string, p: string, opts: { body?: unknown; cookie?: string; origin?: string | null; header?: boolean; host?: string } = {}): Promise<Reply> =>
     new Promise((resolve, reject) => {
@@ -258,6 +281,31 @@ async function serve() {
   };
   return { call, close, session, dir, port, log, cookieValue, rotated: () => rotated };
 }
+
+test('the test server still starts when the port it picked as free is taken before it binds', async () => {
+  // A busy machine: another test (or program) takes the picked port between the pick and the bind.
+  const blocker = http.createServer();
+  await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', r));
+  const taken = (blocker.address() as AddressInfo).port;
+  const picks: number[] = [];
+  const pick = async () => {
+    const port = picks.length === 0 ? taken : await freePort();
+    picks.push(port);
+    return port;
+  };
+  try {
+    const s = await serve(pick);
+    try {
+      assert.equal(picks.length, 2, 'the taken port was picked again');
+      assert.notEqual(s.port, taken);
+      assert.equal((await s.call('GET', '/api/ping', { cookie: s.session.current() })).status, 200, 'it answers on the port it bound');
+    } finally {
+      await s.close();
+    }
+  } finally {
+    await new Promise<void>((r) => blocker.close(() => r()));
+  }
+});
 
 test('over HTTP: ask, see it listed, approve with the typed code, claim once, and the cookie opens the API', async () => {
   const s = await serve();
