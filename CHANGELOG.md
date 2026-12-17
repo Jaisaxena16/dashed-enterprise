@@ -18,6 +18,7 @@
 - A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you. If that is the request list, the Service Desk keeps its waiting items until then.
 - Recovery notices name every kind of data in plain words.
 - A squeezed chip in the top bar shows its full words in its tooltip.
+- Cancelling a chain in the first seconds of a step, while that step is still starting, now stops that step's agent too. Before, the chain read cancelled while the agent kept working.
 
 ## 1.2.0 - 2026-12-15
 

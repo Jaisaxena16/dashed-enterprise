@@ -55,7 +55,8 @@ const tick = async (n = 6) => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
 
-function harness(dir?: string) {
+/** `startGate`: runner.start keeps the run queued until it opens, as the real one does while the router picks. */
+function harness(dir?: string, startGate?: Promise<void>) {
   const where = dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-chains-'));
   if (!dir) dirs.push(where);
   const store = new JsonStore(where);
@@ -93,7 +94,7 @@ function harness(dir?: string) {
         title: input.title ?? '',
         prompt: input.prompt,
         origin: input.origin,
-        status: 'working',
+        status: startGate ? 'queued' : 'working',
         folder: fx('work'),
         outputDir: fx('out'),
         createdAt: new Date().toISOString(),
@@ -103,6 +104,10 @@ function harness(dir?: string) {
         files: [],
       };
       runs.set(run.id, run);
+      if (startGate) {
+        await startGate;
+        run.status = 'working';
+      }
       return { ...run };
     },
     async stop(runId: string) {
@@ -300,6 +305,26 @@ describe('chains from Home: stopping', () => {
     assert.ok(r.ok);
     await tick();
     assert.deepEqual(h.stopped, ['run-1']);
+    assert.deepEqual(
+      [0, 1, 2].map((i) => h.stepJob(c, i).state),
+      ['cancelled', 'cancelled', 'cancelled'],
+    );
+    assert.equal(h.chain(c.id).status, 'cancelled');
+    assert.equal(h.started.length, 1);
+  });
+
+  test('cancel while step 1 is still starting: the run it gets is stopped at once, and nothing after it starts', async () => {
+    let open!: () => void;
+    const h = harness(undefined, new Promise<void>((r) => (open = r)));
+    const c = created(h, { steps: THREE });
+    await tick();
+    assert.equal(h.stepJob(c, 0).state, 'running');
+    assert.equal(h.stepJob(c, 0).runId, undefined, 'still inside runner.start');
+    assert.ok((await h.d.cancelChain(c.id)).ok);
+    open();
+    await tick();
+    assert.deepEqual(h.stopped, ['run-1'], 'the run that came back is stopped');
+    assert.equal(h.runs.get('run-1')!.status, 'stopped');
     assert.deepEqual(
       [0, 1, 2].map((i) => h.stepJob(c, i).state),
       ['cancelled', 'cancelled', 'cancelled'],

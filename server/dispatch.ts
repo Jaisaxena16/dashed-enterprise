@@ -526,6 +526,15 @@ export function createDispatcher(deps: DispatcherDeps, opts: DispatcherOptions =
       job.runId = run.id;
       emit(job);
       save();
+      if (job.state !== 'running') {
+        // Cancelled while it was starting (the chain's Cancel came while the router picked): stop the run it just got.
+        try {
+          await runner.stop(run.id, job.why || 'You cancelled the chain.');
+        } catch (err) {
+          log.warn('Could not stop the cancelled chain step', err);
+        }
+        return;
+      }
       // The relay: the baton leaves the Chief (or the chain's step before) and lands on the agent.
       const from = chain && job.chainStep ? jobs.get(chain.jobIds[job.chainStep - 1] ?? '')?.agentId : undefined;
       bus.emit({ t: 'handover', from: from ?? CHIEF_ID, to: agent.id, runId: run.id });
