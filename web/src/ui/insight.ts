@@ -397,6 +397,19 @@ export function requestChangeUndo(from: string, to: string): UndoVerdict {
   return { ok: true };
 }
 
+/**
+ * What a refused task change puts back: the old values of the fields the change showed, but only while the task still
+ * shows all of them. When a later change has moved any of them on, nothing is put back, so the later change is kept
+ * whole (a status and its role are never split).
+ */
+export function taskRollback<T extends object>(cur: T, shown: Partial<T>, before: Partial<T>): Partial<T> {
+  const keys = Object.keys(shown) as (keyof T)[];
+  if (!keys.every((k) => JSON.stringify(cur[k]) === JSON.stringify(shown[k]))) return {};
+  const out: Partial<T> = {};
+  for (const k of keys) out[k] = before[k];
+  return out;
+}
+
 /** A task move is undone only while the task still has the status the move gave it, and the old status is a real one. */
 export function taskMoveUndo(args: { from: string; to: string; current: string | undefined; known: readonly string[] }): UndoVerdict {
   if (args.from === args.to) return { ok: false, reason: 'Nothing changed.' };

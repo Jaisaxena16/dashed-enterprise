@@ -53,7 +53,7 @@ import { ROLE_COLOR, announce, statusOf, useAnnouncement, useNotionLinked, useTa
 import { api, path } from '../api.ts';
 import { TASK_DRAG_TYPE, errorText, hasTaskDrag, isLive, setTaskDrag, startRun, taskPrompt, useMediaQuery } from '../hooks.ts';
 import { PHONE_QUERY } from '../phone/nav.ts';
-import { useDashed, type ToastAction } from '../store.ts';
+import { forgetTask, useDashed, type ToastAction } from '../store.ts';
 import { useFxAnchor } from '../fx/anchors.ts';
 import { GLIDE, MATERIALISE } from '../fx/motion.ts';
 import { motionReduced } from '../fx/prefs.ts';
@@ -61,7 +61,7 @@ import { AgentAvatar, Button, Empty, IconButton, SPRING, SPRING_SOFT, Segmented,
 import { BulkBar, SelectBox } from '../ui/insightKit.tsx';
 import { useRovingCards } from '../ui/roving.ts';
 import { setDragPin, useWindowedList } from '../ui/useWindow.ts';
-import { taskAssignUndo, taskMoveUndo, tasksNeedingYou } from '../ui/insight.ts';
+import { taskAssignUndo, taskMoveUndo, taskRollback, tasksNeedingYou } from '../ui/insight.ts';
 import { useTaskSelection } from './taskSelect.ts';
 import { Badge, LeadStat, PageHero } from './vwKit.tsx';
 import { ResultMark } from './ResultBlock.tsx';
@@ -223,7 +223,7 @@ async function patchTask(task: Task, body: UpdateTaskRequest, optimistic: Partia
   } catch (err) {
     const st = useDashed.getState();
     const cur = st.tasks.find((t) => t.id === task.id);
-    if (cur && showNow) st.apply({ t: 'task', task: { ...cur, ...(before as Partial<Task>) } });
+    if (cur && showNow) st.apply({ t: 'task', task: { ...cur, ...taskRollback(cur, now as Partial<Task>, before as Partial<Task>) } });
     st.toast('error', `That change was not saved. ${errorText(err)}`);
     announce(`That change was not saved. ${errorText(err)}`);
     return false;
@@ -307,6 +307,7 @@ async function postUpdate(task: Task): Promise<void> {
 async function removeTask(task: Task, quiet = false): Promise<boolean> {
   try {
     await api.del(path(ROUTES.tasksRemove, { id: task.id }));
+    forgetTask(task.id);
     const st = useDashed.getState();
     st.apply({ t: 'tasks', tasks: st.tasks.filter((t) => t.id !== task.id) });
     if (!quiet) {

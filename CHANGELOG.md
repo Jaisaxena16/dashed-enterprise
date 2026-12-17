@@ -20,6 +20,8 @@
 - A squeezed chip in the top bar shows its full words in its tooltip.
 - Editing a Notion task's name, description, notes or outstanding work never writes the text Dashed shows over the original when Dashed shows it changed: with contact details hidden, shortened, or without its links, mentions or formatting. Dashed says so and asks you to edit that field in Notion. Other fields on the task still save.
 - Adding a task with "start now" when its agent cannot start (paused, removed, or the folder is outside your project folders) says the task was added and why the agent did not start. Saving again no longer adds the task twice.
+- A deleted task no longer comes back on the Tasks board from a late update. If you restore it in Notion, it shows again on the next refresh.
+- When a task change is refused, the card goes back only if nothing changed it since, so a later change that saved is kept.
 
 ## 1.2.0 - 2026-12-15
 

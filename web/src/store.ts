@@ -143,6 +143,19 @@ export function upsertChainRun(list: ChainRun[], incoming: ChainRun): ChainRun[]
 
 let toastSeq = 0;
 
+/** Tasks deleted here. A late 'task' event (or an update's echo) for one is ignored until a full list has it again. */
+const goneTasks = new Set<string>();
+
+/** Marks a task as deleted, so nothing but a full task list can put it back on the board. */
+export function forgetTask(id: string): void {
+  goneTasks.add(id);
+}
+
+/** A full list is the truth: a deleted task in it was restored (in Notion, say), so it takes events again. */
+function seeTasks(tasks: readonly { id: string }[]): void {
+  if (goneTasks.size) for (const t of tasks) goneTasks.delete(t.id);
+}
+
 /** Steps for runs that are no longer in the (capped) run list are dropped, so a long day does not hold them all. Returns the same object when nothing goes. */
 export function pruneSteps(steps: Record<string, RunStep[]>, runs: readonly { id: string }[]): Record<string, RunStep[]> {
   const keep = new Set(runs.map((r) => r.id));
@@ -189,6 +202,7 @@ export const useDashed = create<DashedState>((set, get) => ({
     switch (e.t) {
       case 'snapshot': {
         const s = e.snapshot;
+        seeTasks(s.tasks ?? []);
         set({
           snapshotSeq: get().snapshotSeq + 1,
           ready: true,
@@ -269,9 +283,11 @@ export const useDashed = create<DashedState>((set, get) => ({
         set({ needs: upsert(get().needs, e.need) });
         return;
       case 'tasks':
+        seeTasks(e.tasks);
         set({ tasks: e.tasks });
         return;
       case 'task':
+        if (goneTasks.has(e.task.id)) return;
         set({ tasks: upsert(get().tasks, e.task, false) });
         return;
       case 'brief':

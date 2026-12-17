@@ -385,3 +385,16 @@ test('tasksNeedingYou counts what Needs you lists: a pending Review item, not a 
   assert.equal(tasksNeedingYou(tasks, needs), 2);
   assert.equal(tasksNeedingYou(tasks, []), 1);
 });
+
+test('a failed task change rolls back only the fields no later change has moved on', async () => {
+  const { taskRollback } = (await import('../web/src/ui/insight.ts')) as unknown as {
+    taskRollback: (cur: Record<string, unknown>, shown: Record<string, unknown>, before: Record<string, unknown>) => Record<string, unknown>;
+  };
+  // Move A set status Testing (it failed); move B set Done and succeeded before A's error came back.
+  assert.deepEqual(taskRollback({ id: 't', status: 'Done' }, { status: 'Testing' }, { status: 'Not Started' }), {});
+  // Nothing else touched it: the old value comes back.
+  assert.deepEqual(taskRollback({ id: 't', status: 'Testing' }, { status: 'Testing' }, { status: 'Not Started' }), { status: 'Not Started' });
+  // A change shown as several fields (a status and its role) goes back whole or not at all, never split.
+  assert.deepEqual(taskRollback({ id: 't', status: 'Done', role: 'active' }, { status: 'Testing', role: 'active' }, { status: 'Not Started', role: 'todo' }), {});
+  assert.deepEqual(taskRollback({ id: 't', status: 'Testing', role: 'active' }, { status: 'Testing', role: 'active' }, { status: 'Not Started', role: 'todo' }), { status: 'Not Started', role: 'todo' });
+});
