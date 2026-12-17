@@ -23,6 +23,8 @@
 - A deleted task no longer comes back on the Tasks board from a late update. If you restore it in Notion, it shows again on the next refresh.
 - When a task change is refused, the card goes back only if nothing changed it since, so a later change that saved is kept.
 - Setting a task's progress to 1% on a Notion number column with no format no longer reads back as 100%.
+- A Notion task trashed while one of your changes to it was on its way stays off the board.
+- A Notion source with more than 5000 rows says so in the Notion panel in Settings, instead of silently showing only the first 5000.
 
 ## 1.2.0 - 2026-12-15
 

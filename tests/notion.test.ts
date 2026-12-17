@@ -588,6 +588,18 @@ describe('connecting Notion', () => {
 });
 
 describe('reading Notion', () => {
+  test('a source larger than Dashed reads says so in the status instead of silently stopping', async () => {
+    const pages = Array.from({ length: 51 }, (_, i) => [page(`${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`, { title: [`Task ${i}`], status: 'Testing' })]);
+    serve({ pages });
+    const tasks = makeLinked();
+    await tasks.refresh();
+    assert.equal(tasks.status().state, 'ok');
+    assert.match(tasks.status().detail ?? '', /only the first 5000/i);
+    serve({ pages: [PAGES_A] });
+    await tasks.refresh();
+    assert.equal(tasks.status().detail, undefined, 'the note goes once the source fits');
+  });
+
   test('a source not shared with the integration reads as not_shared with the one-step fix', async () => {
     serve({ shared: false });
     const tasks = makeLinked();
@@ -703,6 +715,39 @@ describe('writing to Notion', () => {
     assert.equal(calls.filter((c) => c.method === 'DELETE').length, 0);
     assert.equal(tasks.get(P1), undefined);
     await assert.rejects(tasks.remove('no-such-task'), (err) => err instanceof HttpError && err.status === 404);
+  });
+
+  test('a task that left the source while an update was queued does not come back', async () => {
+    let reads = 0;
+    let release: (() => void) | undefined;
+    serve({
+      pages: [PAGES_A],
+      override: (method, p) => {
+        if (method === 'PATCH' && p === `/v1/pages/${P1}`) return json({ ...page(P1, { title: ['Website refresh'], status: 'Testing' }), in_trash: true });
+        return undefined;
+      },
+    });
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (init.method === 'POST' && url.pathname.endsWith('/query') && ++reads === 2) {
+        // The second read finds P1 gone (someone trashed it in Notion); it answers only once the update is queued.
+        await new Promise<void>((r) => (release = r));
+        return json({ object: 'list', results: [PAGES_A[1]], has_more: false, next_cursor: null });
+      }
+      return original(input, init);
+    }) as typeof fetch;
+    const tasks = makeLinked();
+    await tasks.refresh();
+    const reading = tasks.refresh();
+    while (!release) await new Promise((r) => setTimeout(r, 1));
+    const updating = tasks.update(P1, { status: 'Testing' }); // queued behind the read
+    const before = events.length;
+    release();
+    await reading;
+    await updating;
+    assert.equal(tasks.get(P1), undefined, 'the task stays gone');
+    assert.ok(!events.slice(before).some((e) => e.t === 'task' && e.task.id === P1), 'no task event brings it back on the board');
   });
 
   test('a progress number with no format reads back as the value Dashed wrote, 1% included', async () => {

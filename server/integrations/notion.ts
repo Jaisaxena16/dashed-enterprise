@@ -874,6 +874,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
   let integrationName: string | undefined;
   let lastKey = '';
   let lastProblem = '';
+  let truncatedWarned = false;
   let editSeq = 0;
   let inflight: Promise<void> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -1019,11 +1020,13 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     return out;
   }
 
-  function replaceNotionTask(raw: unknown, fallback: Task): Task {
+  /** Puts Notion's reply in the list. Only a create adds a task; one that left the list meanwhile (trashed) stays out. */
+  function replaceNotionTask(raw: unknown, fallback: Task, add = false): Task {
     const mapped = mapPage(raw, cfg()?.props ?? {}, schema);
     const task = mapped?.task ?? fallback;
-    if (mapped) lockedText.set(task.id, mapped.locked);
     const i = notionTasks.findIndex((t) => t.id === task.id);
+    if (i === -1 && !add) return task;
+    if (mapped) lockedText.set(task.id, mapped.locked);
     if (i === -1) notionTasks = [task, ...notionTasks];
     else notionTasks = [...notionTasks.slice(0, i), task, ...notionTasks.slice(i + 1)];
     editSeq += 1;
@@ -1174,7 +1177,8 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
     tidyFields(id);
   }
 
-  async function queryAll(dataSourceId: string): Promise<unknown[]> {
+  /** Every page of the source, up to MAX_QUERY_PAGES reads; `more` is true when Notion had more than that. */
+  async function queryAll(dataSourceId: string): Promise<{ pages: unknown[]; more: boolean }> {
     const out: unknown[] = [];
     let cursor: string | undefined;
     for (let i = 0; i < MAX_QUERY_PAGES; i++) {
@@ -1185,7 +1189,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       cursor = res.has_more === true ? str(res.next_cursor) || undefined : undefined;
       if (!cursor) break;
     }
-    return out;
+    return { pages: out, more: !!cursor };
   }
 
   function setState(next: NotionState): void {
@@ -1237,7 +1241,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
       if (!titleProp(nextSchema) || !nextSchema.has(c.props.title ?? '')) {
         throw new ShapeError(`The source "${c.title}" in Notion no longer has the title property Dashed reads, so Dashed has stopped reading it. Choose it again in Settings.`);
       }
-      const pages = await queryAll(c.dataSourceId);
+      const { pages, more } = await queryAll(c.dataSourceId);
       schema = nextSchema;
       loadedFor = c.dataSourceId;
       if (editSeq === startSeq) {
@@ -1259,7 +1263,10 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
         followUp = setTimeout(() => void tasks.refresh(), FOLLOW_UP_MS);
         followUp.unref?.();
       }
-      setState({ state: 'ok', integrationName, sourceTitle: c.title, checkedAt });
+      const cap = MAX_QUERY_PAGES * 100;
+      setState({ state: 'ok', integrationName, sourceTitle: c.title, checkedAt, ...(more ? { detail: `${c.title} has more than ${cap} rows. Dashed shows only the first ${cap}.` } : {}) });
+      if (more && !truncatedWarned) deps.log.warn(`Notion tasks: ${c.title} has more than ${cap} rows, so Dashed shows only the first ${cap}.`);
+      truncatedWarned = more;
     } catch (err) {
       const p = readProblem(err, c.title, integrationName);
       if (p.clear) dropNotion();
@@ -1513,7 +1520,7 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
           due: f.due ?? undefined,
           url: notionUrl(page.url),
           lastEdited: iso(),
-        }));
+        }), true);
         setValue(task.id, localValuesFrom(local, idsFull));
       } else {
         const id = `local-${data.nextLocal}`;
@@ -1585,6 +1592,8 @@ export function createTasksWith(deps: BaseDeps, opts: TasksOptions = {}): TasksF
           if (change[k] !== undefined) fallback[k] = change[k] ? cleanBlock(change[k] as string, k === 'notes' ? MAX_NOTES : LIMITS.description) : undefined;
         }
         current = replaceNotionTask(page, compact(fallback));
+        // The task left the source while this was on its way: answer, but do not put it back on the board.
+        if (!notionTasks.some((t) => t.id === current.id)) return merged(current);
       }
       return publishTask(current);
     },
