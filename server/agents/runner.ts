@@ -1999,7 +1999,15 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
         a.pendingUserSteps = undefined;
         // "Allow for this run" lasts one turn: an automatic turn never inherits what you allowed earlier.
         a.runAllows = [];
-        if (run.keepWorking && !folderAllowed(run)) return goIdle(run, a, FOLDER_GONE);
+        if (run.keepWorking && !folderAllowed(run)) {
+          // Your messages taken for this turn never reached Claude Code: they go back to the inbox, not lost.
+          const k = keepOf(run.id);
+          if (plan?.kind === 'owner' && plan.messages?.length) {
+            k.inbox.unshift(...plan.messages);
+            run.pendingMessages = k.inbox.length;
+          }
+          return goIdle(run, a, FOLDER_GONE);
+        }
       }
 
       // Whose words this turn rests on. The first turn: the owner's typed request only (never a drag

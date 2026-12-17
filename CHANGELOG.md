@@ -21,6 +21,7 @@
 - A message you send to a session parked before Claude Code started no longer replaces your earlier message: both are sent, oldest first.
 - A message you send to a session whose automatic next turn is held by a spending limit starts your turn at once. Only turns Dashed starts by itself are held.
 - After a restart, a session you wrote to still treats your message as the latest words, so the jobs it hands over start as you asked instead of becoming proposals.
+- A message you send while a session works is kept if its folder is removed from Settings before the next turn. It is sent with your next message.
 
 ## 1.2.0 - 2026-12-15
 

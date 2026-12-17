@@ -1384,3 +1384,23 @@ test('K4: after a restart a session the owner wrote to still rests on their word
   await waitFor(() => seen.length >= 3, 'the restart turn');
   assert.deepEqual(seen, [false, true, true], 'drag: no; their message: yes; the restart turn still rests on their message');
 });
+
+test('K5: a message sent while a turn works is kept when the folder leaves Settings before the next turn', async () => {
+  const folder = project();
+  const other = project('elsewhere');
+  const g = gate();
+  const h = harness({ script: (_call, i) => (i === 0 ? { session: 'sess-k5', gate: g.promise } : { report: { status: 'done', message: 'ok' } }) });
+  const run = await h.runner.start({ agentId: 'researcher', prompt: 'Folder job', origin: 'manual', folder });
+  await waitFor(statusOf(h, run.id, 'working'), 'working');
+  await h.runner.send(run.id, 'IMPORTANT MESSAGE for the next turn');
+  assert.equal(h.runner.get(run.id)?.pendingMessages, 1);
+  h.settings.roots = [canonical(other)];
+  g.open();
+  const idle = await waitFor(statusOf(h, run.id, 'idle'), 'idle');
+  assert.match(idle.currentStep ?? '', /folder is no longer allowed/);
+  assert.equal(idle.pendingMessages, 1, 'the message waits in the inbox');
+  h.settings.roots = [canonical(ROOT)];
+  await h.runner.send(run.id, 'second');
+  const next = await waitFor(() => h.calls[1], 'the next turn');
+  assert.match(next.prompt, /IMPORTANT MESSAGE for the next turn[\s\S]*second/);
+});
