@@ -1480,7 +1480,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
         // A path through a folder with a space ("sub dir/../.env"): its last word is checked when it has a folder in it.
         const last = s.split(/\s+/).pop() ?? '';
         if (/[\\/]/.test(last) && mayNameCredential(last)) loose.push(last);
-      } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && isCredentialName(s)) loose.push(s); // a bare name: credentials.json
+      } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/[*?[\]{}]/.test(s) && isCredentialName(s)) loose.push(s); // a bare name (credentials.json), not a pattern (*.env)
       // JSON inside a string is read like the arguments around it (within the same limits).
       if (/^[[{]/.test(s)) {
         let inner: unknown;
@@ -1564,6 +1564,43 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   return res;
 }
 
+/**
+ * Credential names a file pattern is tested against: a pattern that can match one aims at credential files. Names with
+ * an everyday extension (credentials.json, Subscriptions.md) are left to the scan of the folder, so *.json and *.md
+ * searches are not held back where no such file exists.
+ */
+const CREDENTIAL_SAMPLES = [
+  '.env', '.env.local', 'prod.env', '.envrc', '.npmrc', '.netrc', '_netrc', '.pypirc', '.git-credentials', '.credentials.json', '.mcp.json',
+  '.claude.json', 'prod.tfvars', 'server.pem', 'server.key', 'cert.pfx', 'cert.p12', 'id_rsa', 'id_ed25519', 'session.token', 'hook.token',
+];
+
+/**
+ * A file search through an MCP tool (desktop-commander start_search) that could reach a credential file, like a Grep
+ * that waits: hidden files included, a file pattern that can match a credential name, or a folder holding credential
+ * files that the pattern does not rule out. Such a search is never allowed for the run.
+ */
+function searchMayReachCredentials(tool: string, input: Input, ctx: ToolContext): boolean {
+  if (!toolWords(tool).includes('search')) return false;
+  if (input.includeHidden === true || input.include_hidden === true) return true;
+  const pattern = str(input.filePattern ?? input.file_pattern ?? input.glob).trim();
+  // A pattern that matches everything (*, *.*) is no pattern: the folder scan below decides.
+  const globs = pattern.split(/[|,;]/).map((p) => p.trim().replace(/\\/g, '/').split('/').pop() ?? '').filter((g) => g && !/^\*(\.\*)?$/.test(g));
+  let tests: RegExp[] = [];
+  if (globs.length) {
+    try {
+      tests = globs.map((g) => globToRegExp(g));
+    } catch {
+      return true;
+    }
+    // As in a shell glob, a wildcard does not match the leading dot of a hidden name.
+    if (CREDENTIAL_SAMPLES.some((n) => globs.some((g, i) => (!n.startsWith('.') || g.startsWith('.')) && tests[i].test(n)))) return true;
+  }
+  const where = str(input.path) || cwdOf(ctx);
+  if (isNetworkPath(where)) return true;
+  const names = credentialNamesUnder(resolveAgentPath(where, ctx));
+  return names.some((n) => !tests.length || tests.some((re) => re.test(n)));
+}
+
 /** Converters read whatever file or address they are given, so an approval is never reused. */
 const isConverterServer = (server: string): boolean => /markitdown/i.test(server);
 
@@ -1611,6 +1648,7 @@ function stableJson(v: unknown): string {
 function mcpRunKey(server: string, tool: string, input: Input, ctx: ToolContext): string | null {
   const args = inspectMcpArgs(input, ctx);
   if (args.deny || args.outside || args.hasUrl) return null;
+  if (searchMayReachCredentials(tool, input, ctx)) return null;
   const cmds = mcpCommands(server, tool, input);
   if (!cmds.texts.length) return `mcp|${server}|${tool}`;
   if (cmds.shell && cmds.texts.some((t) => shellKey(t, analyseShell(t, ctx)) === null)) return null;

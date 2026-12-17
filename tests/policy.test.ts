@@ -1192,3 +1192,29 @@ test('50. Playwright: a route upstream is a web address, and file arguments get 
   }
 });
 
+test('51. a file search through an MCP tool that could reach credential files waits for you every time, like Grep', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  const t = 'mcp__desktop-commander__start_search';
+  const harmless = { path: WIDGETS, pattern: 'TODO', searchType: 'content', filePattern: '*.ts' };
+  const key = policy.allowKey(t, harmless, c);
+  assert.equal(key, 'mcp|desktop-commander|start_search');
+  const allowed = ctx({}, { pick }, { runAllows: [{ tool: t, key: key as string }] });
+  expectAllow(t, harmless, allowed);
+  expectAllow(t, { path: WIDGETS, pattern: 'x', filePattern: '*.md|*.ts' }, allowed);
+  const keys = path.join(ROOT, 'with-keys');
+  fs.mkdirSync(keys, { recursive: true });
+  fs.writeFileSync(path.join(keys, 'service.env'), 'FAKE=1\n');
+  for (const input of [
+    { ...harmless, filePattern: '*.env' },
+    { ...harmless, filePattern: '.e*' },
+    { ...harmless, filePattern: '*.ts|*.env' },
+    { ...harmless, includeHidden: true },
+    { path: WIDGETS, pattern: 'FAKE', searchType: 'content' },
+    { path: keys, pattern: 'FAKE', searchType: 'content', filePattern: '*' },
+  ]) {
+    assert.equal(expectAsk(t, input, allowed).canAllowForRun, false, JSON.stringify(input));
+    assert.equal(policy.allowKey(t, input, c), null, JSON.stringify(input));
+  }
+});
+
