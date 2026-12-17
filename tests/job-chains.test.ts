@@ -442,7 +442,7 @@ describe('chains from Home: appending and restart', () => {
     h.finish('run-1', 'done', 'Step one result');
     await tick();
     await finishOthers(h, 301);
-    assert.equal(h.stepJob(c, 1).state, 'waiting', 'still waiting for Jai to carry on');
+    assert.equal(h.stepJob(c, 1).state, 'waiting', 'still waiting for you to carry on');
     assert.ok(h.d.pauseChain(c.id, false).ok);
     await tick();
     assert.equal(h.stepJob(c, 1).state, 'running');
