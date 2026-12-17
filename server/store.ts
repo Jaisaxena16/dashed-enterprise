@@ -47,14 +47,30 @@ export interface StoreNotice {
 /** How each store is named to the owner. */
 const LABELS: Record<string, string> = {
   'tasks-local': 'tasks',
+  results: 'task results',
   settings: 'settings',
   agents: 'agents',
   requests: 'requests',
   runs: 'run history',
+  'held-runs': 'runs waiting to start',
   needs: 'approvals',
   grants: 'folder grants',
   'dispatch-jobs': 'queued jobs',
   'dispatch-chains': 'chains',
+  chainRuns: 'chain history',
+  orchestrator: 'Autopilot progress',
+  brief: 'daily brief',
+  schedules: 'schedules',
+  alerts: 'alert settings',
+  'spend-ledger': 'spending record',
+  reports: 'reports',
+  notices: 'notices',
+  'keep-sessions': 'kept sessions',
+  'worktree-meta': 'agent work folders',
+  pids: 'list of running agents',
+  'pid-starts': 'list of running agents',
+  'claude-usage': 'Claude usage figures',
+  'claude-limits': 'Claude limit figures',
 };
 
 export const labelFor = (name: string): string => LABELS[name] ?? name;
