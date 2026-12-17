@@ -6,6 +6,18 @@
 - New `PRIVACY.md`. Dashed collects nothing; the file lists what stays on your computer and what goes to the services you set up.
 - The request form now tells people that AI agents read their request. Under Settings, Requests you can add your own privacy notice and a link to your privacy policy. The form shows them on its first screen and again just before sending.
 - The README has a short "Use it responsibly" section.
+- The weekly report's cost covers exactly seven days. The Monday a report ends on is counted once, in the next report.
+- A schedule held by a spending limit lets its Held item go when Autopilot is switched off and on again, instead of staying held and saving every minute.
+- With no work days chosen, the morning briefing shows as off with its saved time, not a next run that never comes. Its edit form no longer shows an empty When row.
+- An alert to a name that cannot be looked up is not sent on that try. It is never sent without the address check.
+- The Tasks page's Need you count matches what Needs you lists.
+- Autopilot and schedules leave a task whose result is waiting for your review, so the result is not replaced before you see it. Run now still runs.
+- A status change made by the Chief of Staff's Apply is recorded in the activity log, and the weekly report counts tasks finished that way.
+- Results are no longer lost when a run ends before its task is loaded, for example a Notion task after a restart. A Review item stays while Notion cannot be read, and goes when the task is finished another way.
+- Send back always reaches the agent, clears the Review item and is recorded, even when the task's status cannot be saved. Try again on a failed follow-up carries on the earlier session with the same note. Save as task puts a ready result up for review.
+- A data file that another program keeps locked at start is never replaced. Dashed waits a few seconds, then shows that data read-only until a restart and tells you.
+- Recovery notices name every kind of data in plain words.
+- A squeezed chip in the top bar shows its full words in its tooltip.
 
 ## 1.2.0 - 2026-12-15
 
