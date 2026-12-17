@@ -2781,6 +2781,16 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
       k.next = plan;
       run.pendingMessages = 0;
       run.autoContinues = 0;
+      run.currentStep = 'Waiting for a free slot';
+      if (held.delete(run.id)) {
+        // No longer held by the limit, only waiting for a slot: its Held item is let go now.
+        void writeHeld();
+        try {
+          deps.onRelease?.({ ...run });
+        } catch (err) {
+          log.warn('Could not record a released run', errText(err));
+        }
+      }
       saveKeep();
       touch(run, true);
       pump();

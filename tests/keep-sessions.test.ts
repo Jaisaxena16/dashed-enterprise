@@ -210,7 +210,7 @@ interface Harness {
 const runners: Runner[] = [];
 let storeCount = 0;
 
-function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string } }; errorRetryMs?: number[] }): Harness {
+function harness(opts: { script: (call: Call, index: number) => Spec; agents?: AgentDef[]; settings?: Partial<Settings>; storeDir?: string; gate?: { startGate: () => { ok: true } | { ok: false; kind: 'daily'; reason: string; wait: string; ask: string }; onHold?: (run: Run) => void; onRelease?: (run: Run) => void }; errorRetryMs?: number[] }): Harness {
   const agents = new Map<string, AgentDef>();
   for (const a of opts.agents ?? [agentDef()]) agents.set(a.id, a);
   const events: ServerEvent[] = [];
@@ -1434,4 +1434,36 @@ test('K6: recover() starts no session until every leftover process is checked, s
   await waitFor(() => h.calls[0], 'the resumed turn');
   assert.equal(leftoverAtStart, undefined, 'the session resumed only after its leftover process was settled');
   await waitFor(statusOf(h, 'run-x', 'idle'), 'run-x idle');
+});
+
+test('M1: when your message turns a held automatic turn into yours and no slot is free, it waits for a slot and the Held item is let go', async () => {
+  const folder = project();
+  let blocked = false;
+  const released: string[] = [];
+  const b = gate();
+  const h = harness({
+    settings: { concurrency: 1 },
+    gate: { startGate: () => (blocked ? { ok: false, kind: 'daily', reason: 'the daily limit is reached', wait: 'until midnight', ask: 'Over the daily limit.' } : { ok: true }), onRelease: (r) => void released.push(r.id) },
+    script: (call) => {
+      if (/Goal B/.test(call.prompt)) return { session: 'sess-m1-b', gate: b.promise, report: { status: 'done', message: 'B done' } };
+      if (/M1 please summarise/.test(call.prompt)) return { report: { status: 'done', message: 'Summarised.' } };
+      blocked = true; // the limit is reached during A's first turn
+      return { session: 'sess-m1-a', tools: 1 }; // no report: A would carry on by itself
+    },
+  });
+  const a = await h.runner.start({ agentId: 'researcher', prompt: 'Goal A', origin: 'manual', folder });
+  await waitFor(() => {
+    const r = h.runner.get(a.id);
+    return r?.status === 'queued' && r.currentStep?.startsWith('Held: ') ? r : undefined;
+  }, 'the automatic turn to be held');
+  const other = await h.runner.start({ agentId: 'researcher', prompt: 'Goal B', origin: 'manual', folder, keepWorking: false });
+  await waitFor(statusOf(h, other.id, 'working'), 'the other run working in the only slot');
+  const sent = await h.runner.send(a.id, 'M1 please summarise');
+  assert.equal(sent.status, 'queued');
+  assert.equal(sent.currentStep, 'Waiting for a free slot', 'no longer held by the limit, only waiting for the slot');
+  assert.deepEqual(released, [a.id], 'the Held item is let go at once');
+  b.open();
+  await waitFor(statusOf(h, a.id, 'idle'), 'A idle after your turn');
+  assert.equal(h.calls.filter((c) => /M1 please summarise/.test(c.prompt)).length, 1, 'your turn ran once');
+  assert.deepEqual(released, [a.id], 'let go once');
 });

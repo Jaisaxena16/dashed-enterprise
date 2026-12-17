@@ -24,6 +24,7 @@
 - A message you send while a session works is kept if its folder is removed from Settings before the next turn. It is sent with your next message.
 - After Dashed restarts, no session carries on until every Claude Code process left over from before has been checked, so a session that resumes never runs next to its own old process.
 - A "Claude Code session is waiting for you" item raised before a restart now goes away when you answer in that session, and the next wait in that session does not add a second item.
+- When your message turns a session's held automatic turn into your own turn and every slot is busy, the session says it is waiting for a free slot, and its Held item in Needs you goes at once.
 
 ## 1.2.0 - 2026-12-15
 
