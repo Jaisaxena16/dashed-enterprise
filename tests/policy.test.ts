@@ -1135,3 +1135,17 @@ test('47. MCP arguments are checked in bounded time; past the limits a call wait
   assert.equal(expectAsk(write, { paths: paths.paths.slice(0, 20) }, c).canAllowForRun, true);
 });
 
+test('48. credential names are caught in values with spaces, as bare names and in JSON inside a string', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  const npmrc = path.join(CREDS, '.npmrc');
+  expectDeny('mcp__fs__read_note', { target: 'sub dir/../.env' }, c, /credential/);
+  expectDeny('mcp__desktop-commander__write_pdf', { outputPath: 'sub dir/../.env', content: 'x' }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { name: 'credentials.json' }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ path: npmrc }) }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ deeper: JSON.stringify({ file: '.env' }) }) }, c, /credential/);
+  // Prose that mentions a credential file, and ordinary JSON text, pass as before.
+  expectAllow('mcp__fs__search_notes', { query: 'where do we keep the .env file', note: 'Ignore .env' }, c);
+  expectAllow('mcp__fs__read_note', { payload: '{"title":"Weekly notes","tags":["a","b"]}' }, c);
+});
+

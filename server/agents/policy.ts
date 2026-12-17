@@ -1417,6 +1417,21 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       if (!s) return;
       if (named || looksLikeLocalPath(s)) values.push(s);
       else if (mayNameCredential(s)) loose.push(s);
+      else if (/\s/.test(s)) {
+        // A path through a folder with a space ("sub dir/../.env"): its last word is checked when it has a folder in it.
+        const last = s.split(/\s+/).pop() ?? '';
+        if (/[\\/]/.test(last) && mayNameCredential(last)) loose.push(last);
+      } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && isCredentialName(s)) loose.push(s); // a bare name: credentials.json
+      // JSON inside a string is read like the arguments around it (within the same limits).
+      if (/^[[{]/.test(s)) {
+        let inner: unknown;
+        try {
+          inner = JSON.parse(s);
+        } catch {
+          return;
+        }
+        visit(inner, false, depth + 1);
+      }
     } else if (Array.isArray(v)) {
       for (const x of v) visit(x, named, depth + 1);
     } else if (isRecord(v)) {
