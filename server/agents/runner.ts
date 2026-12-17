@@ -3145,8 +3145,9 @@ export const createRunner: CreateRunner = (deps: RunnerDeps): Runner => {
     async decide(needId: string, decision: Decision, note?: string): Promise<NeedItem> {
       const need = needs.get(needId);
       if (!need) throw new HttpError(404, 'No such item');
-      if (need.status !== 'pending') return { ...need };
+      // Checked first: while a Start waits for its run the item already reads allowed, but nothing else may decide it.
       if (deciding.has(needId)) throw new HttpError(409, 'Dashed is already working on this item.');
+      if (need.status !== 'pending') return { ...need };
       if (typeof note !== 'string') note = undefined;
       deciding.add(needId);
       try {

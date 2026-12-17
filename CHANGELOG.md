@@ -21,6 +21,7 @@
 - Cancelling a chain in the first seconds of a step, while that step is still starting, now stops that step's agent too. Before, the chain read cancelled while the agent kept working.
 - A finished chain still reads Done after a restart, however many other jobs have finished since. Before, an older chain could read "stopped: Step 1 did not finish". A paused chain also keeps the step before its next one, so that step is not held and still gets the result.
 - Start on a Chief of Staff or Service Desk suggestion that cannot start (the agent was deleted or is paused, or there is no work folder) now keeps the suggestion in Needs you and says why. Before, it left Needs you, was recorded as allowed and nothing started. The activity log records it as "Start pressed, but nothing started" with the reason, and only a Start that worked counts as an approval.
+- While a Start on a suggestion is still starting its run, a second Start or a Dismiss pressed on another screen is refused with "Dashed is already working on this item." Before, it was reported as done: a Dismiss was silently ignored and the run started anyway.
 - The Skill Router drops its cached picks when the list of skills and MCP servers is rebuilt (at start and after the startup check of which skills load), so a run is not handed a skill or server that the new list no longer offers. A server that signs out while Dashed runs is still noticed only at the next restart.
 
 ## 1.2.0 - 2026-12-15

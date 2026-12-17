@@ -571,6 +571,27 @@ test('Start on a proposal that starts nothing is not recorded as allowed: the it
   assert.equal((await h.runner.decide(other.id, 'apply')).status, 'allowed');
 });
 
+test('while a Start on a proposal waits for its run, any other press on that item gets 409, and the Start still goes through', async () => {
+  const h = harness();
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  h.runner.onNeedDecided(async (n, d) => {
+    if (n.kind === 'dispatch' && d === 'start') await gate; // stands in for the router wait inside runner.start
+  });
+  const need = h.runner.raiseNeed({ kind: 'dispatch', title: 'Chief of Staff suggests: Researcher on New Data Sources', risk: 'low', reason: 'x', proposal: { agentId: 'researcher', prompt: 'Look', title: 'New Data Sources' } });
+  const first = h.runner.decide(need.id, 'start');
+  await new Promise((r) => setImmediate(r));
+  const statuses = () => h.events.filter((e) => e.t === 'need' && e.need.id === need.id).map((e) => (e as { need: NeedItem }).need.status);
+  assert.deepEqual(statuses(), ['pending'], 'other screens still see it pending during the wait');
+  await assert.rejects(h.runner.decide(need.id, 'start'), (err: unknown) => err instanceof HttpError && err.status === 409 && /already working on this item/.test(err.message));
+  await assert.rejects(h.runner.decide(need.id, 'dismiss', 'Closed on the phone'), (err: unknown) => err instanceof HttpError && err.status === 409, 'a Dismiss during the wait is refused, not silently ignored');
+  open();
+  assert.equal((await first).status, 'allowed');
+  assert.deepEqual(statuses(), ['pending', 'allowed']);
+  // Once settled, deciding again changes nothing, as before.
+  assert.equal((await h.runner.decide(need.id, 'dismiss')).status, 'allowed');
+});
+
 test('the audit trail shows a Start that started nothing as such, never as an approval; a Start that works is one approval', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-audit-start-'));
   try {
