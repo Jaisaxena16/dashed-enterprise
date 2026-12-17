@@ -922,14 +922,9 @@ test('43. bracket wildcards and split quotes cannot hide a credential name from 
   for (const command of ['cat ./.en""v', "cat .en''v", 'cat ".en"v', `type "${path.join(WIDGETS, '.e')}"nv`, 'Get-Content .en""v']) {
     expectDeny('Bash', { command }, c, /credential/);
   }
-  // A bracket class is a wildcard: high risk, never allowed for the run or always, and denied where it could reach credentials.
+  // A bracket class is a wildcard: every name it can match is checked, so one that can name a credential is denied.
   for (const command of ['cat .en[v]', `type ${path.join(WIDGETS, '.en[v]')}`, `type "${path.join(WIDGETS, '.en[v]')}"`]) {
-    const v = expectAsk('Bash', { command }, c);
-    assert.equal(v.risk, 'high', command);
-    assert.equal(v.canAllowForRun, false, command);
-    assert.equal(v.canGrant, false, command);
-    assert.equal(policy.allowKey('Bash', { command }, c), null, command);
-    assert.equal(grantFor('Bash', { command }, c), null, command);
+    expectDeny('Bash', { command }, c, /credential/);
   }
   for (const command of ['cat ~/.ss[h]/config', 'type ~/.cl[a]ude/settings.json', 'Get-Content .np[m]rc', 'cat ~/.ssh/id_rs[a]']) expectDeny('Bash', { command }, c);
   // Ordinary commands keep their plain ask: brackets in a message or in a PowerShell type name are not wildcards.
@@ -1045,3 +1040,59 @@ test('44. a network tool given this computer and a Dashed port as separate words
     assert.equal(expectAsk('Bash', { command }, c).risk, 'high', command);
   }
 });
+
+test('45. a bracket in quoted text (a regex, a jq path) is not a wildcard; an unquoted one is checked for every name it can match', () => {
+  const c = ctx({ allowShell: true });
+  // Everyday commands keep the plain ask they had: medium risk, and "allow for this run" on offer.
+  for (const command of [
+    "jq '.items[0].name' data.json",
+    "grep -E '[0-9]+' notes.txt",
+    "sed -i 's/[a-z]/X/' notes.txt",
+    "tr '[:upper:]' '[:lower:]'",
+    'git add app/[slug]/page.tsx',
+    "jq '.usage.tokens[0]' run.json",
+    "grep -n 'getToken[A-Z]' src.ts",
+    'git commit -m "[fix] widget layout"',
+  ]) {
+    const v = expectAsk('Bash', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+    assert.notEqual(policy.allowKey('Bash', { command }, c), null, command);
+  }
+  // Unquoted classes that can spell a credential name are denied like the name itself.
+  for (const command of ['cat .[e]nv', 'cat ~/.np[m]rc', 'cat .en[uvw]']) expectDeny('Bash', { command }, c, /credential/);
+  // PowerShell treats a quoted -Path as a wildcard too, so a quoted class that can name a credential is denied.
+  expectDeny('PowerShell', { command: `Get-Content "${path.join(WIDGETS, '.en[v]')}"` }, c, /credential/);
+  // An unquoted class Dashed cannot list (negated) is a wildcard: high risk and never remembered.
+  const v = expectAsk('Bash', { command: 'cat notes[!x].txt' }, c);
+  assert.equal(v.risk, 'high');
+  assert.equal(v.canAllowForRun, false);
+  assert.equal(policy.allowKey('Bash', { command: 'cat notes[!x].txt' }, c), null);
+});
+
+test('46. backslash escapes and brace lists cannot hide a credential name; a word Dashed cannot spell out is high risk', () => {
+  const c = ctx({ allowShell: true });
+  const plain = policy.check('Bash', { command: 'cat .env' }, c);
+  assert.equal(plain.decision, 'deny');
+  // Git Bash reads these as .env and ~/.npmrc: the same hard deny as "cat .env".
+  for (const command of ['cat .en\\v', 'cat .{env,}', 'cat .{e,x}nv', 'cat {.,x}env', 'cat .{x,{e,y}}nv', 'cat ".e"\\nv']) {
+    const v = policy.check('Bash', { command }, c);
+    assert.deepEqual(v, plain, command);
+  }
+  for (const command of ['cat ~/.np\\mrc', 'cat ~/.{npmrc,x}', 'cat ~/.s\\sh/config', 'Get-Content .np`mrc']) expectDeny('Bash', { command }, c, /credential|keys/);
+  // A brace sequence is not spelled out here: high risk, never allowed for the run or always.
+  for (const command of ['cat .{e..e}nv', 'cat notes{1..3}.txt']) {
+    const v = expectAsk('Bash', { command }, c);
+    assert.equal(v.risk, 'high', command);
+    assert.equal(v.canAllowForRun, false, command);
+    assert.equal(v.canGrant, false, command);
+    assert.equal(policy.allowKey('Bash', { command }, c), null, command);
+  }
+  // Ordinary commands keep their plain ask: brace lists of safe names, escaped spaces and Windows paths.
+  for (const command of ['ls src/{a,b}.ts', 'cat my\\ notes.txt', `type ${path.join(OUTSIDE, 'notes.txt')}`, 'echo "a\\nb"']) {
+    const v = expectAsk('Bash', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+});
+

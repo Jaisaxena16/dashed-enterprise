@@ -489,9 +489,8 @@ const CREDENTIAL_FRAGMENT = /\.claude\.json|credentials|\.env|token|\.pem|\.key|
 const SENSITIVE_TOP_NAMES = ['.claude', '.claude.json', '.ssh', '.aws', '.azure', '.gnupg', '.docker', '.kube', '.npmrc', '.git-credentials'];
 
 function isDynamicToken(t: string): boolean {
-  if (/[*?$]/.test(t) || /%[^%\s]+%/.test(t)) return true;
-  // A bracket class in a file or folder name (.en[v]) is a wildcard too. A PowerShell type name ([IO.File]::) is not.
-  return t.split(/[\\/]/).some((seg) => !/\s/.test(seg) && /\[[^\]]+\]/.test(seg) && !/\]::/.test(seg));
+  // Bracket classes (.en[v]) are spelled out by shellSpellings, so each name they can match is checked.
+  return /[*?$]/.test(t) || /%[^%\s]+%/.test(t);
 }
 
 /** Why a wildcard or variable token must never run, or null. Judged by its fixed start and its name fragments. */
@@ -559,14 +558,182 @@ function joinedWords(segment: string): string[] {
   return out;
 }
 
-/** Tokens for path and credential checks: words (as written and as the shell joins them) split further on = , and redirects. */
-function pathTokens(command: string): string[] {
+/** One character of a word as the shell reads it; `lit` when it was quoted or escaped, so it is never a wildcard. */
+interface ShellChar {
+  c: string;
+  lit: boolean;
+}
+
+/**
+ * Words the way Git Bash reads them: quotes removed, a backslash outside single quotes (and a PowerShell backtick)
+ * escapes the next character. Quoted and escaped characters are marked literal.
+ */
+function shellWordChars(command: string): ShellChar[][] {
+  const out: ShellChar[][] = [];
+  let cur: ShellChar[] = [];
+  let started = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (/\s/.test(ch) || '|&;<>()'.includes(ch)) {
+      if (started) out.push(cur);
+      cur = [];
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === '\\' || ch === '`') {
+      const next = command[i + 1];
+      if (next === undefined) cur.push({ c: ch, lit: true });
+      else if (next !== '\n') cur.push({ c: next, lit: true });
+      i++;
+    } else if (ch === "'") {
+      const j = command.indexOf("'", i + 1);
+      const end = j < 0 ? command.length : j;
+      for (const c of command.slice(i + 1, end)) cur.push({ c, lit: true });
+      i = end;
+    } else if (ch === '"') {
+      let j = i + 1;
+      for (; j < command.length && command[j] !== '"'; j++) {
+        // Inside double quotes a backslash escapes only $ ` " \ and a newline.
+        if (command[j] === '\\' && '$`"\\\n'.includes(command[j + 1] ?? '')) j++;
+        if (command[j] !== '\n' || command[j - 1] !== '\\') cur.push({ c: command[j], lit: true });
+      }
+      i = j;
+    } else cur.push({ c: ch, lit: false });
+  }
+  if (started) out.push(cur);
+  return out;
+}
+
+/** How many spellings of one word, and of one command, are checked. More than that cannot be seen in advance. */
+const SPELLINGS_PER_WORD = 64;
+const SPELLINGS_PER_COMMAND = 256;
+const BRACE_WORD_MAX = 4096;
+
+/** A word with its brace lists ({a,b}) expanded as bash does, nested ones included. null: a sequence ({1..3}) or too many. */
+function expandBraces(w: ShellChar[], depth = 0): ShellChar[][] | null {
+  if (!w.some((x) => !x.lit && x.c === '{')) return [w];
+  if (depth > 8 || w.length > BRACE_WORD_MAX) return null;
+  for (let i = 0; i < w.length; i++) {
+    if (w[i].lit || w[i].c !== '{' || (i > 0 && !w[i - 1].lit && w[i - 1].c === '$')) continue;
+    let level = 0;
+    let close = -1;
+    const commas: number[] = [];
+    for (let j = i; j < w.length && close < 0; j++) {
+      if (w[j].lit) continue;
+      if (w[j].c === '{') level++;
+      else if (w[j].c === '}' && --level === 0) close = j;
+      else if (w[j].c === ',' && level === 1) commas.push(j);
+    }
+    if (close < 0) continue; // an unmatched brace is plain text
+    if (!commas.length) {
+      const inner = w.slice(i + 1, close).map((x) => x.c).join('');
+      if (/^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(\.\.-?\d+)?$/.test(inner)) return null;
+      continue; // {} and {x} are plain text
+    }
+    const pre = w.slice(0, i);
+    const post = w.slice(close + 1);
+    const bounds = [i, ...commas, close];
+    const out: ShellChar[][] = [];
+    for (let k = 0; k + 1 < bounds.length; k++) {
+      const sub = expandBraces([...pre, ...w.slice(bounds[k] + 1, bounds[k + 1]), ...post], depth + 1);
+      if (!sub) return null;
+      out.push(...sub);
+      if (out.length > SPELLINGS_PER_WORD) return null;
+    }
+    return out;
+  }
+  return [w];
+}
+
+/**
+ * The characters a bracket class at w[at] matches, and where it ends. undefined: no closing bracket, so it is plain
+ * text. null: a class that is not listed here (negated, [:alpha:] and the like, or too wide).
+ */
+function bracketClass(w: ShellChar[], at: number, quotedToo: boolean): { chars: string[]; end: number } | null | undefined {
+  const open = (x: ShellChar | undefined): boolean => !!x && (quotedToo || !x.lit);
+  let j = at + 1;
+  const negated = open(w[j]) && (w[j].c === '!' || w[j].c === '^');
+  if (negated) j++;
+  const start = j;
+  if (w[j]?.c === ']') j++; // a ] straight after the opening bracket is a member
+  while (j < w.length && !(w[j].c === ']' && open(w[j]))) j++;
+  if (j >= w.length) return undefined;
+  const body = w.slice(start, j).map((x) => x.c).join('');
+  if (negated || /\[[:=.]/.test(body)) return null;
+  const chars = new Set<string>();
+  for (let k = 0; k < body.length; k++) {
+    if (body[k + 1] === '-' && k + 2 < body.length) {
+      const a = body.charCodeAt(k);
+      const b = body.charCodeAt(k + 2);
+      if (b < a || b - a >= SPELLINGS_PER_WORD) return null;
+      for (let code = a; code <= b; code++) chars.add(String.fromCharCode(code));
+      k += 2;
+    } else chars.add(body[k]);
+  }
+  return chars.size ? { chars: [...chars], end: j } : null;
+}
+
+/** Every name a word can match through its bracket classes. Only unquoted classes, unless quotedToo. null: too many. */
+function expandBrackets(w: ShellChar[], quotedToo: boolean): string[] | null {
+  if (!w.some((x) => x.c === '[' && (quotedToo || !x.lit))) return [w.map((x) => x.c).join('')];
+  let out = [''];
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i];
+    const cls = x.c === '[' && (quotedToo || !x.lit) ? bracketClass(w, i, quotedToo) : undefined;
+    if (cls === null) return null;
+    if (cls === undefined) {
+      out = out.map((s) => s + x.c);
+      continue;
+    }
+    if (out.length * cls.chars.length > SPELLINGS_PER_WORD) return null;
+    out = out.flatMap((s) => cls.chars.map((c) => s + c));
+    i = cls.end;
+  }
+  return out;
+}
+
+/**
+ * The names a command's words spell once the shell has read them: escapes and quotes removed, brace lists expanded and
+ * unquoted bracket classes listed. Quoted classes are listed too, because PowerShell treats a quoted -Path as a
+ * wildcard, but a quoted class that cannot be listed is plain text (a regex or a jq path). `unsure` is set when a word
+ * cannot be spelled out (a brace sequence, a negated class, too many names): the command is then a wildcard.
+ */
+function shellSpellings(command: string): { names: string[]; unsure: boolean } {
+  const names = new Set<string>();
+  let unsure = false;
+  for (const w of shellWordChars(command)) {
+    const braced = expandBraces(w);
+    if (!braced) {
+      unsure = true;
+      names.add(w.map((x) => x.c).join(''));
+      continue;
+    }
+    for (const b of braced) {
+      const plain = expandBrackets(b, false);
+      if (!plain) {
+        unsure = true;
+        names.add(b.map((x) => x.c).join(''));
+      } else plain.forEach((n) => names.add(n));
+      if (b.some((x) => x.lit && x.c === '[')) expandBrackets(b, true)?.forEach((n) => names.add(n));
+    }
+    if (names.size > SPELLINGS_PER_COMMAND) return { names: [...names], unsure: true };
+  }
+  return { names: [...names], unsure };
+}
+
+/**
+ * Tokens for path and credential checks: words as written, as the shell joins them and as the shell spells them
+ * (shellSpellings), split further on = and ,. `unsure`: a word could not be spelled out.
+ */
+function pathTokens(command: string): { tokens: string[]; unsure: boolean } {
   const out = new Set<string>();
   const cleaned = command.replace(/[|&;<>()`{}]/g, ' ');
-  for (const w of [...words(cleaned), ...joinedWords(cleaned)]) {
+  const spelled = shellSpellings(command);
+  for (const w of [...words(cleaned), ...joinedWords(cleaned), ...spelled.names]) {
     for (const part of w.split(/[=,]/)) if (part.trim()) out.add(part.trim());
   }
-  return [...out];
+  return { tokens: [...out], unsure: spelled.unsure };
 }
 
 function commandWord(w: string): string {
@@ -743,7 +910,10 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
   }
 
   // Every token: credential files and protected areas are never touched by a command.
-  for (const token of pathTokens(command)) {
+  const tokens = pathTokens(command);
+  // A word that cannot be spelled out is a wildcard: high risk and never remembered.
+  if (tokens.unsure) info.dynamic = true;
+  for (const token of tokens.tokens) {
     const expanded = expandVars(token);
     const name = expanded.split(/[\\/]/).pop() ?? '';
     if (isCredentialName(name)) return set(`This command touches ${name}, a credential file. Dashed never lets agents near credential files.`);
