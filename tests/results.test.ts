@@ -21,8 +21,18 @@ const LIST: TaskStatusDef[] = [
   { id: 'done2', label: 'Archived', role: 'done' },
 ];
 
-function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-results-'));
+interface HarnessOpts {
+  statuses?: TaskStatusDef[];
+  /** The data folder, to start a second service on the same saved state (a restart). */
+  dir?: string;
+  /** tasks.update throws (Notion refusing a write, a full disk) for these calls. */
+  failUpdate?: (id: string, req: { status?: string }) => boolean;
+  /** What tasks.status() says about Notion. Leave out for a task list without that method. */
+  notionState?: () => string;
+}
+
+function harness(opts: HarnessOpts = {}) {
+  const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-results-'));
   const store = new JsonStore(dir);
   const bus = new Bus();
   const statuses = opts.statuses ?? LIST;
@@ -35,6 +45,7 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
   const followUps: { runId: string; text: string }[] = [];
   const sent: { runId: string; text: string }[] = [];
   const audits: { kind: string; summary: string; ids?: Record<string, unknown> }[] = [];
+  const updates: { id: string; req: { status?: string } }[] = [];
   let n = 0;
   const roleOf = (label: string) => statuses.find((s) => s.label === label || s.id === label);
   const addTask = (t: Partial<Task> & { id: string; title: string }, status = 'In review'): Task => {
@@ -78,7 +89,8 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
         followUps.push({ runId, text });
         const parent = runs.get(runId);
         if (!parent) throw new HttpError(404, 'No such run');
-        return addRun({ id: `run-fu-${++n}`, status: 'working', taskId: parent.taskId, parentRunId: runId });
+        // Like runner.followUp: the child's own prompt is the note; its context comes from resuming the parent's session.
+        return addRun({ id: `run-fu-${++n}`, status: 'working', prompt: text, title: `Follow-up: ${parent.title}`, taskId: parent.taskId, parentRunId: runId });
       },
       raiseNeed(f) {
         const need = { ...f, id: `need-${++n}`, createdAt: 'x', status: 'pending' } as NeedItem;
@@ -99,6 +111,8 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
       async update(id, req) {
         const t = tasks.get(id);
         if (!t) throw new HttpError(404, 'No such task');
+        updates.push({ id, req: { ...req } });
+        if (opts.failUpdate?.(id, req)) throw new HttpError(503, 'Notion is not connected.');
         if (req.status) {
           const def = roleOf(req.status);
           if (!def) throw new HttpError(400, 'Unknown status');
@@ -114,16 +128,17 @@ function harness(opts: { statuses?: TaskStatusDef[] } = {}) {
         return { ...t };
       },
       async create(req) {
-        const t = addTask({ id: `local-${++n}`, title: req.title, description: req.description }, 'To do');
+        const t = addTask({ id: `local-${++n}`, title: req.title, description: req.description }, req.status ?? 'To do');
         return { ...t };
       },
       // Like the real one, this only records the pairing: the run itself keeps no task id.
       async linkRun() {},
+      ...(opts.notionState ? { status: () => ({ state: opts.notionState!() }) as ReturnType<NonNullable<Parameters<typeof createResults>[0]['tasks']['status']>> } : {}),
     },
     audit: { record: (kind, _actor, summary, ids) => void audits.push({ kind, summary, ids }) },
   });
   const finish = (run: Run) => finished.forEach((f) => f({ ...run }));
-  return { svc, bus, tasks, runs, needs, started, followUps, sent, audits, addTask, addRun, finish, store };
+  return { svc, bus, tasks, runs, needs, started, followUps, sent, audits, updates, addTask, addRun, finish, store, dir };
 }
 
 const pendingReviews = (h: ReturnType<typeof harness>) => h.needs.filter((x) => x.kind === 'review' && x.status === 'pending');
@@ -619,5 +634,211 @@ describe('types', () => {
   test('TaskResult states are the four the page shows', () => {
     const states: TaskResult['state'][] = ['ready', 'accepted', 'sent-back', 'failed'];
     assert.equal(states.length, 4);
+  });
+});
+
+// ---------------------------------------------------------------- results review fixes
+
+describe('Send back when the status move fails', () => {
+  test('a task whose status save fails: the follow-up runs, the item is settled and the send back is audited', async () => {
+    const h = harness({ failUpdate: (_id, req) => req.status === 'doing' });
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    await flush();
+    assert.equal(h.tasks.get('t1')!.status, 'In review');
+    const t = await h.svc.sendBack('t1', 'Shorter.');
+    assert.equal(t.result?.state, 'sent-back');
+    assert.equal(h.followUps.length, 1);
+    assert.equal(pendingReviews(h).length, 0);
+    assert.equal(h.needs[0].status, 'denied');
+    assert.ok(h.audits.some((a) => a.kind === 'result.sent-back'));
+  });
+
+  test('a Notion task while Notion refuses writes: Send back still continues the run, settles the item and is audited', async () => {
+    const h = harness({ failUpdate: (_id, req) => req.status === 'doing' });
+    h.addTask({ id: 'n1', title: 'Pricing page', source: 'notion' }, 'In review');
+    h.finish(h.addRun({ id: 'r1', taskId: 'n1' }));
+    await flush();
+    await h.svc.sendBack('n1', 'Shorter.');
+    assert.equal(h.followUps.length, 1);
+    assert.equal(pendingReviews(h).length, 0);
+    assert.ok(h.audits.some((a) => a.kind === 'result.sent-back'));
+    assert.deepEqual(h.updates.at(-1), { id: 'n1', req: { status: 'doing' } }, 'the status move was still tried');
+  });
+});
+
+describe('a run that ends before its task is loaded', () => {
+  test('the result waits for the task list, then lands', async () => {
+    const h = harness();
+    h.finish(h.addRun({ id: 'r1', taskId: 'n1', status: 'interrupted' }));
+    await flush();
+    h.addTask({ id: 'n1', title: 'Notion task', source: 'notion', result: { state: 'sent-back', runId: 'r0', at: '2026-01-01T00:00:00.000Z', runStatus: 'done', summary: '', files: [], note: 'n' } }, 'Doing');
+    h.bus.emit({ t: 'tasks', tasks: [...h.tasks.values()] });
+    await flush();
+    await flush();
+    const r = h.tasks.get('n1')!.result;
+    assert.equal(r?.state, 'failed');
+    assert.equal(r?.runId, 'r1');
+    assert.match(r?.error ?? '', /restarted/i);
+  });
+
+  test('a done run waiting for its task gives a ready result and a Review item once the task arrives', async () => {
+    const h = harness();
+    h.finish(h.addRun({ id: 'r1', taskId: 'n1', summary: 'The answer.' }));
+    await flush();
+    assert.equal(pendingReviews(h).length, 0);
+    h.addTask({ id: 'n1', title: 'Notion task', source: 'notion' }, 'Doing');
+    h.bus.emit({ t: 'tasks', tasks: [...h.tasks.values()] });
+    await flush();
+    await flush();
+    assert.equal(h.tasks.get('n1')!.result?.state, 'ready');
+    assert.equal(pendingReviews(h).length, 1);
+  });
+
+  test('the waiting run is remembered over a second restart', async () => {
+    const first = harness();
+    first.finish(first.addRun({ id: 'r1', taskId: 'n1', status: 'interrupted' }));
+    const file = path.join(first.dir, 'results.json');
+    for (let i = 0; i < 100 && !(fs.existsSync(file) && /r1/.test(fs.readFileSync(file, 'utf8'))); i++) await new Promise((r) => setTimeout(r, 10));
+    const second = harness({ dir: first.dir });
+    second.addRun({ id: 'r1', taskId: 'n1', status: 'interrupted' });
+    second.addTask({ id: 'n1', title: 'Notion task', source: 'notion' }, 'Doing');
+    second.bus.emit({ t: 'tasks', tasks: [...second.tasks.values()] });
+    await flush();
+    await flush();
+    assert.equal(second.tasks.get('n1')!.result?.state, 'failed');
+  });
+});
+
+describe('the task list while Notion is not readable', () => {
+  test('a list without the Notion tasks does not dismiss their Review items; a confirmed deletion does', async () => {
+    let state = 'ok';
+    const h = harness({ notionState: () => state });
+    h.addTask({ id: 'n1', title: 'Notion task', source: 'notion' }, 'Doing');
+    h.addTask({ id: 'local-9', title: 'Local', source: 'local' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 'n1' }));
+    h.finish(h.addRun({ id: 'r2', taskId: 'local-9' }));
+    await flush();
+    assert.equal(pendingReviews(h).length, 2);
+    // Notion answers 401: its tasks are cleared, the list still holds the local one.
+    state = 'unauthorized';
+    const notion = h.tasks.get('n1')!;
+    h.tasks.delete('n1');
+    h.bus.emit({ t: 'tasks', tasks: [h.tasks.get('local-9')!] });
+    await flush();
+    assert.equal(pendingReviews(h).length, 2, 'Notion being unreadable is not a deletion');
+    // A local task that leaves the list is gone.
+    h.tasks.delete('local-9');
+    const other = { id: 'local-10', title: 'Other', source: 'local', status: 'To do', statusId: 'todo', statusRole: 'todo' } as Task;
+    h.bus.emit({ t: 'tasks', tasks: [other] });
+    await flush();
+    assert.deepEqual(pendingReviews(h).map((x) => x.taskId), ['n1']);
+    // Notion back: the task is there and its item stayed. Then the page is deleted in Notion: the item goes.
+    state = 'ok';
+    h.tasks.set('n1', notion);
+    h.bus.emit({ t: 'tasks', tasks: [notion] });
+    await flush();
+    assert.equal(pendingReviews(h).length, 1);
+    h.tasks.delete('n1');
+    h.bus.emit({ t: 'tasks', tasks: [other] });
+    await flush();
+    assert.equal(pendingReviews(h).length, 0);
+  });
+});
+
+describe('Needs you and ready results agree', () => {
+  test('Save as task raises a Review item for its ready result, and the task is in review', async () => {
+    const h = harness();
+    h.addRun({ id: 'c1', title: 'Check the footer' });
+    const t = await h.svc.saveAsTask('c1');
+    assert.equal(t.result?.state, 'ready');
+    assert.equal(t.status, 'In review');
+    assert.equal(pendingReviews(h).length, 1);
+    assert.equal(pendingReviews(h)[0].taskId, t.id);
+  });
+
+  test('a failed run saved as a task raises no Review item', async () => {
+    const h = harness();
+    h.addRun({ id: 'c1', title: 'Check the footer', status: 'failed', error: 'x' });
+    await h.svc.saveAsTask('c1');
+    assert.equal(pendingReviews(h).length, 0);
+  });
+});
+
+describe('Try again after a sent-back follow-up failed', () => {
+  test('continues the earlier session with the note, instead of a fresh run with only the note', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1', sessionId: 's1' }));
+    await flush();
+    await h.svc.sendBack('t1', 'Make it shorter.');
+    const fu = [...h.runs.values()].find((r) => r.parentRunId === 'r1')!;
+    fu.status = 'failed';
+    h.finish(fu);
+    await flush();
+    assert.equal(h.tasks.get('t1')!.result?.state, 'failed');
+    await h.svc.retry('t1');
+    assert.equal(h.started.length, 0, 'no fresh run from the note alone');
+    assert.deepEqual(h.followUps.at(-1), { runId: 'r1', text: 'Make it shorter.' });
+  });
+
+  test('a follow-up on a saved command-bar run still lands on its task after Try again', async () => {
+    const h = harness();
+    h.addRun({ id: 'c1', title: 'Check the footer' });
+    const t = await h.svc.saveAsTask('c1');
+    await h.svc.sendBack(t.id, 'Check the header too.');
+    const fu = [...h.runs.values()].find((r) => r.parentRunId === 'c1')!;
+    h.finish({ ...fu, status: 'failed', error: 'x' });
+    await flush();
+    await h.svc.retry(t.id);
+    const again = [...h.runs.values()].filter((r) => r.parentRunId === 'c1').at(-1)!;
+    assert.notEqual(again.id, fu.id);
+    h.finish({ ...again, status: 'done', summary: 'Header checked.' });
+    await flush();
+    assert.equal(h.tasks.get(t.id)!.result?.summary, 'Header checked.');
+  });
+
+  test('when the earlier run is gone, Try again says so instead of starting from the note', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    await flush();
+    await h.svc.sendBack('t1', 'Make it shorter.');
+    const fu = [...h.runs.values()].find((r) => r.parentRunId === 'r1')!;
+    Object.assign(fu, { status: 'failed', error: 'x' });
+    h.finish(fu);
+    await flush();
+    h.runs.delete('r1');
+    await assert.rejects(() => h.svc.retry('t1'), (e: HttpError) => e.status === 404);
+    assert.equal(h.started.length, 0);
+  });
+
+  test('a chain step is tried again from its own filled prompt, with the untrusted-data rule kept', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'Pricing page' }, 'Doing');
+    h.addRun({ id: 's1', taskId: 't1', chainRunId: 'c1' });
+    h.addRun({ id: 's2', taskId: 't1', chainRunId: 'c1', parentRunId: 's1', status: 'failed', error: 'x', prompt: 'Review this: <data>report</data>' });
+    await h.svc.attachChain({ taskId: 't1', status: 'failed', runIds: ['s1', 's2'] });
+    await h.svc.retry('t1');
+    assert.equal(h.followUps.length, 0);
+    assert.equal(h.started.length, 1);
+    assert.equal(h.started[0].prompt, 'Review this: <data>report</data>');
+    assert.match(h.started[0].extraContext ?? '', /untrusted/i);
+  });
+});
+
+describe('a status change by a batch or a Notion refresh', () => {
+  test('a task finished through a tasks event loses its Review item and keeps the result', async () => {
+    const h = harness();
+    h.addTask({ id: 't1', title: 'One' }, 'Doing');
+    h.addTask({ id: 't2', title: 'Two' }, 'Doing');
+    h.finish(h.addRun({ id: 'r1', taskId: 't1' }));
+    h.finish(h.addRun({ id: 'r2', taskId: 't2' }));
+    await flush();
+    Object.assign(h.tasks.get('t1')!, { status: 'Finished', statusId: 'done1', statusRole: 'done' });
+    h.bus.emit({ t: 'tasks', tasks: [...h.tasks.values()].map((t) => ({ ...t })) });
+    await flush();
+    assert.deepEqual(pendingReviews(h).map((x) => x.taskId), ['t2']);
+    assert.equal(h.tasks.get('t1')!.result?.state, 'ready');
   });
 });
