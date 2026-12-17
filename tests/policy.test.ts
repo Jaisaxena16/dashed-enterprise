@@ -978,7 +978,7 @@ test('41. MCP arguments: a credential path is denied under any argument name and
 });
 
 test('42. "allow for this run" on a tool that runs commands covers only that exact call; any other command is checked again', () => {
-  const pick = { skills: [], mcpServers: ['desktop-commander', 'terminal', 'zoho', 'cadcraft'], reasons: {}, method: 'core' as const };
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'terminal', 'crmtool', 'cadcraft'], reasons: {}, method: 'core' as const };
   const c = ctx({ allowShell: false }, { pick });
   const t = 'mcp__desktop-commander__start_process';
   const first = { command: 'echo hi', timeout_ms: 1000 };
@@ -1025,10 +1025,10 @@ test('42. "allow for this run" on a tool that runs commands covers only that exa
   const writeKey = policy.allowKey(write, { path: path.join(WIDGETS, 'a.txt'), content: 'one' }, c);
   assert.equal(writeKey, 'mcp|desktop-commander|write_file');
   expectAllow(write, { path: path.join(WIDGETS, 'b.txt'), content: 'two' }, ctx({}, { pick }, { runAllows: [{ tool: write, key: writeKey as string }] }));
-  const update = 'mcp__zoho__updateRecord';
-  const zohoKey = policy.allowKey(update, { id: '1', data: { Stage: 'Won' } }, c);
-  assert.equal(zohoKey, 'mcp|zoho|updateRecord');
-  expectAllow(update, { id: '2', data: { Stage: 'Lost', Notes: 'Call back next week' } }, ctx({}, { pick }, { runAllows: [{ tool: update, key: zohoKey as string }] }));
+  const update = 'mcp__crmtool__updateRecord';
+  const crmKey = policy.allowKey(update, { id: '1', data: { Stage: 'Won' } }, c);
+  assert.equal(crmKey, 'mcp|crmtool|updateRecord');
+  expectAllow(update, { id: '2', data: { Stage: 'Lost', Notes: 'Call back next week' } }, ctx({}, { pick }, { runAllows: [{ tool: update, key: crmKey as string }] }));
   // Reading a running process's output is still a plain read.
   expectAllow('mcp__desktop-commander__read_process_output', { pid: 1, timeout_ms: 1000 }, c);
 });
