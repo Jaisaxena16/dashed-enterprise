@@ -148,11 +148,13 @@ test('GET /api/audit needs the session, and answers JSON, CSV and JSON lines wit
 });
 
 test('restore refuses while Dashed is running, and changes nothing', () => {
-  const before = fs.readdirSync(main.dataDir).sort();
+  // The running server saves through temp files (name.<pid>.<time>.<rand>.tmp) at any moment; those come and go on their own.
+  const files = () => fs.readdirSync(main.dataDir).filter((n) => !n.endsWith('.tmp')).sort();
+  const before = files();
   const r = spawnSync(process.execPath, [CLI, 'restore', path.join(scratch, 'no-such-backup')], { cwd: ROOT, env: main.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(`${r.stdout}${r.stderr}`, /Dashed is running\. Run npm stop first/);
-  assert.deepEqual(fs.readdirSync(main.dataDir).sort(), before);
+  assert.deepEqual(files(), before);
   assert.ok(!fs.readdirSync(path.dirname(main.dataDir)).some((n) => n.includes('before-restore')));
 });
 
