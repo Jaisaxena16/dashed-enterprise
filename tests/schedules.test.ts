@@ -345,6 +345,32 @@ describe('creating and changing schedules', () => {
     assert.equal(calls.filter((c) => c === `released ${s.id}`).length, 2);
   });
 
+  test('a held schedule lets its item go when Autopilot is switched off and on, and stops saving every minute', async () => {
+    const calls: string[] = [];
+    const h = harness({ now: at(8, 0), canStart: () => refusal(), holds: { held: () => void calls.push('held'), released: (id) => void calls.push(`released ${id}`) } });
+    const s = await h.svc.create(input());
+    h.setNow(at(8, 31));
+    await h.svc.tick();
+    assert.equal(h.svc.list()[1].lastStatus, 'held');
+    // Autopilot off and back on at 10:00: the held 08:30 slot is now before the floor
+    h.settings.autopilotOnAt = at(10).toISOString();
+    h.setNow(at(10, 1));
+    await h.svc.tick();
+    assert.ok(calls.includes(`released ${s.id}`), 'the Held item is let go');
+    const v = h.svc.list()[1];
+    assert.notEqual(v.lastStatus, 'held', 'no longer says held');
+    await new Promise((r) => setTimeout(r, 50));
+    const before = h.events.length;
+    h.setNow(at(10, 2));
+    await h.svc.tick();
+    h.setNow(at(10, 3));
+    await h.svc.tick();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(h.events.length, before, 'later ticks save and publish nothing');
+    assert.equal(h.started.length, 0);
+    assert.equal(await h.svc.startHeld(s.id), false, 'nothing is held now');
+  });
+
   test('the hook is asked with the origin and agent', async () => {
     const seen: [string, string][] = [];
     const h = harness({ now: at(8, 0), canStart: (o, a) => (seen.push([o, a]), { ok: true }) });

@@ -517,6 +517,15 @@ export function createSchedules(deps: SchedulesDeps): Schedules {
         if (d.action === 'none') continue;
         if (d.action === 'ignore') {
           s.handledSlot = d.slot.toISOString();
+          if (s.heldSlot) {
+            // Held, then Autopilot was switched off and on again: switching on catches nothing up, so the held run is let go
+            // (and its Held item with it). Without this the slot stays held and is ignored again on every tick.
+            delete s.heldSlot;
+            s.lastStatus = 'skipped';
+            s.lastNote = 'Skipped: Autopilot was switched off and on again while this run was held, so it was let go.';
+            deps.holds?.released(s.id);
+            audit.record('schedule.ran', 'autopilot', `Schedule "${s.name}" was skipped: Autopilot was switched off and on again while it was held.`, { schedule: s.id }, { status: 'skipped', slot: d.slot.toISOString() });
+          }
           changed = true;
           continue;
         }
