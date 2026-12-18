@@ -13,6 +13,12 @@ import type { PolicyVerdict, ToolContext } from '../server/contracts.ts';
 import { isolateAppData } from './helpers/paths.ts';
 // A private data folder BEFORE any server module is imported (paths.ts reads the app data location on load).
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-policy-')));
+
+/** A copy into the temp folder through $env:TEMP. Mac and Linux do not set TEMP, so the test sets it there (to the same folder). */
+const tempCopy = (): string => {
+  process.env.TEMP ??= os.tmpdir();
+  return `Copy-Item a.txt "$env:TEMP${path.sep}a.txt"`;
+};
 const APP_DATA = isolateAppData(TMP);
 fs.mkdirSync(APP_DATA, { recursive: true });
 
@@ -1278,6 +1284,20 @@ test('54. a path through .. or . is checked as the path it reaches, with the sam
   // A file argument from the root is a file even when its first folder does not exist yet; a mail folder is not.
   assert.equal(expectAsk(read, { path: '/zzz-not-here/notes.txt' }, c).canAllowForRun, false);
   expectAllow('mcp__fs__search_messages', { folder: '/zzz/../Inbox', query: 'x' }, c);
+  // On Windows a path from the root takes the drive of the agent's working folder, not the drive the Dashed server
+  // started on (a CI runner works from D: while its temp folder is on C:). Q: stands for that other drive.
+  if (win) {
+    const serverCwd = process.cwd;
+    process.cwd = () => 'Q:\\elsewhere';
+    try {
+      for (const target of [path.join(DATA_DIR, 'runs.json'), path.join(WIDGETS, 'app.ts'), path.join(OUTSIDE, 'notes.txt')]) {
+        assert.deepEqual(verdict(read, { path: rooted(target) }), verdict(read, { path: target }), rooted(target));
+      }
+      expectDeny('mcp__fs__search_notes', { query: rooted(path.join(DATA_DIR, 'runs.json')) }, c, /data folder/);
+    } finally {
+      process.cwd = serverCwd;
+    }
+  }
 });
 
 test('55. PowerShell: a file path built while the command runs, or a bracket class that can match a credential name, is refused', () => {
@@ -1329,6 +1349,37 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ file: '.env' }) }, c, /credential/);
   // A full path to a credential file is refused under any name, free text included.
   expectDeny('mcp__fs__search_notes', { query: path.join(WIDGETS, '.env') }, c, /credential/);
+  // The same from the root of the drive, as Mac and Linux write every full path (/Users/... on Windows, no drive letter).
+  const fromRoot = (p: string) => (process.platform === 'win32' ? p.slice(2).replace(/\\/g, '/') : p);
+  expectDeny('mcp__fs__search_notes', { query: fromRoot(path.join(WIDGETS, '.env')) }, c, /credential/);
+  expectDeny('mcp__fs__search_notes', { query: fromRoot(path.join(DATA_DIR, 'runs.json')) }, c, /data folder/);
+  // Free text that only starts with a slash, where that first folder does not exist, is not a file.
+  expectAllow('mcp__fs__search_notes', { query: '/api/v1/users' }, c);
+  expectAllow('mcp__fs__search_notes', { query: '/Inbox/Receipts' }, c);
+  // A regular expression in free text that starts with a backslash is not a path, whatever file name it mentions.
+  for (const q of ['\\w+\\.npmrc', '\\w+\\.env\\b', '\\s*\\.git-credentials']) expectAllow('mcp__github__search_code', { q }, c);
+  // A Git Bash drive (/c/) is a path under free text even when .. leaves it for a folder that does not exist.
+  for (const query of ['/c/../zzz/.env', '/c/../zzz/x/.npmrc']) expectDeny('mcp__fs__search_notes', { query }, c, /credential/);
+  // On a disk where case counts (Linux), a first folder written in other capitals is a different folder: a missing
+  // /TMP placed first must not hide the real /tmp/.../.env. Simulated here: Linux, and a root that knows only one spelling.
+  const real = fromRoot(path.join(WIDGETS, '.env'));
+  const first = real.split('/').filter(Boolean)[0];
+  const exists = fs.existsSync;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+  fs.existsSync = (p: fs.PathLike) => {
+    const s = String(p);
+    return path.dirname(s) === path.parse(s).root ? path.basename(s) === first : exists(p);
+  };
+  try {
+    expectDeny('mcp__fs__search_notes', { note: `/${first.toUpperCase()}/x`, query: real }, c, /credential/);
+  } finally {
+    fs.existsSync = exists;
+    Object.defineProperty(process, 'platform', platform);
+  }
+  // A full path from the root to a file outside the agent's folders waits for you, as a path with a drive letter does.
+  const outside = expectAsk('mcp__fs__search_notes', { query: fromRoot(path.join(OUTSIDE, 'notes.txt')) }, c);
+  assert.equal(outside.canAllowForRun, false);
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {
@@ -1390,7 +1441,7 @@ test('58. PowerShell: a command that builds text anywhere is high risk and never
   for (const command of ['Get-Content notes.txt | Select-String "foo$"', "Select-String -Path src\\*.ts -Pattern 'TODO\\('", "Select-String 'a(b' notes.txt"]) {
     expectAsk('PowerShell', { command }, c);
   }
-  for (const command of ['Get-Content -Path notes.txt -Encoding utf8', 'Copy-Item a.txt "$env:TEMP\\a.txt"']) {
+  for (const command of ['Get-Content -Path notes.txt -Encoding utf8', tempCopy()]) {
     const v = expectAsk('PowerShell', { command }, c);
     assert.equal(v.risk, 'medium', command);
     assert.equal(v.canAllowForRun, true, command);
@@ -1451,7 +1502,7 @@ test('60. PowerShell: only bare words, parameters and quoted literals keep the n
     'Get-Content notes.txt',
     'Get-ChildItem src',
     "Get-Content -Path 'notes.txt' -TotalCount 5",
-    'Copy-Item a.txt "$env:TEMP\\a.txt"',
+    tempCopy(),
     'git log --format="%h %s"',
     'git commit -m "fix: handle (edge) case"',
     'Get-ChildItem logo@2x.png',

@@ -180,10 +180,21 @@ function cwdOf(ctx: ToolContext): string {
   return ctx.run.worktree || ctx.run.folder;
 }
 
+/**
+ * On Windows a path from the root with no drive (/Users/x, \Users\x) is on the drive of the agent's working folder,
+ * as the agent's own tools read it, not on the drive the Dashed server happened to start on. Git Bash forms (/c/x),
+ * network paths and paths with a drive are left alone.
+ */
+function onAgentDrive(p: string, ctx: ToolContext): string {
+  if (process.platform !== 'win32' || !/^[\\/](?![\\/])/.test(p) || /^\/[a-zA-Z]\//.test(p)) return p;
+  const drive = /^[a-zA-Z]:/.exec(cwdOf(ctx))?.[0];
+  return drive ? drive + p : p;
+}
+
 /** Canonical absolute form of a path an agent gave, resolved against its working folder. */
 function resolveAgentPath(raw: string, ctx: ToolContext): string {
   let s = stripLongPrefix(expandVars(raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')));
-  if (!isAbsoluteLike(s)) s = path.resolve(cwdOf(ctx), s);
+  s = isAbsoluteLike(s) ? onAgentDrive(s, ctx) : path.resolve(cwdOf(ctx), s);
   return canonical(s);
 }
 
@@ -1769,18 +1780,19 @@ function memoInside(): Inside {
 /**
  * A value that starts at the root of the drive (/Inbox, /api/v1) is a file path only when its first folder exists there.
  * Give it the lexicalPath form, so /zzz/../Users is judged by Users. Answers are kept for one check, so a long list of
- * routes costs one look at the disk.
+ * routes costs one look at the disk. The root is the root of the agent's drive (onAgentDrive).
  */
-function rootPathChecker(): (v: string) => boolean {
+function rootPathChecker(ctx: ToolContext): (v: string) => boolean {
   const seen = new Map<string, boolean>();
   return (v) => {
     if (!/^[\\/](?![\\/])/.test(v) || /^\/[a-zA-Z]\//.test(v)) return true;
     const first = v.split(/[\\/]+/).filter(Boolean)[0];
     if (!first) return true; // the root itself
-    const key = first.toLowerCase();
+    // Windows folder names ignore case; on Mac and Linux /TMP and /tmp may be different folders, so they are kept apart.
+    const key = process.platform === 'win32' ? first.toLowerCase() : first;
     let real = seen.get(key);
     if (real === undefined) {
-      real = fs.existsSync(path.resolve(path.sep, first));
+      real = fs.existsSync(path.resolve(onAgentDrive(path.sep + first, ctx)));
       seen.set(key, real);
     }
     return real;
@@ -1790,12 +1802,16 @@ function rootPathChecker(): (v: string) => boolean {
 /** The result of inspectMcpArgs for the input of the check in progress: one tool call is looked at once. */
 let mcpArgsMemo: WeakMap<object, McpArgs> | null = null;
 
-/** A value under any argument name that is plainly a path on this computer: C:\..., /c/..., ~/..., \\server\..., file:, %VAR%\... */
+/**
+ * A value under any argument name that is plainly a path on this computer: C:\..., /c/..., a path from the root with a
+ * folder in it (/Users/..., every full path on Mac and Linux), ~/..., \\server\..., file:, %VAR%\... Under free text, a
+ * path from the root counts as a file only when its first folder exists (rootPathChecker), so /api/v1 is not one.
+ */
 function looksLikeLocalPath(v: string): boolean {
   if (v.length > 4096 || /[\r\n]/.test(v)) return false;
   return (
     /^[a-zA-Z]:[\\/]/.test(v) ||
-    /^\/[a-zA-Z]\//.test(v) ||
+    /^[\\/][^\\/\s]+[\\/]/.test(v) ||
     /^~[\\/]/.test(v) ||
     /^\\\\[^\\]/.test(v) ||
     /^file:/i.test(v) ||
@@ -1846,6 +1862,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   let nodes = 0;
   let chars = 0;
   let tooBig = false;
+  const isRealRoot = rootPathChecker(ctx);
   // `fileKey`: the argument name may name a file (target, outputPath, name, from ...), so a relative path, a bare
   // credential name or the last word of a value with spaces is checked too. Free text (query, title, body) is not.
   const visit = (v: unknown, named: boolean, depth: number, folderKey = false, fileKey = false): void => {
@@ -1862,7 +1879,10 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
       const s = v.trim();
       if (!s) return;
-      if (named || looksLikeLocalPath(s)) values.push({ raw: s, exempt: folderKey || !named });
+      // A value from the root under no path name (a route, a regular expression such as \w+\.npmrc) is a path only
+      // when its first folder exists; otherwise it is read as free text or a file name below. A Git Bash drive (/c/) is
+      // always a path, tested as written: .. after it (/c/../zzz/.env) must not turn it into a missing first folder.
+      if (named || (looksLikeLocalPath(s) && (/^\/[a-zA-Z]\//.test(s) || isRealRoot(lexicalPath(s))))) values.push({ raw: s, exempt: folderKey || !named });
       else if (!fileKey) {
         // Free text: only a value that is plainly a path (above) is checked.
       } else if (mayNameCredential(s)) loose.push(s);
@@ -1901,7 +1921,6 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   }
   // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
   const inside = memoInside();
-  const isRealRoot = rootPathChecker();
   const readable = readableDirs(ctx);
   const resolved = new Map<string, string>();
   let budget = MCP_ARG_MAX_RESOLVED;
