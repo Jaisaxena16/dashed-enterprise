@@ -1482,7 +1482,7 @@ test('61. a short name that is not a file in the run folder, or a change to anot
   assert.equal(expectAsk('Bash', { command: 'git show HEAD~1:src/a.ts' }, c).canAllowForRun, true);
   // Moving the shell out of the run folder.
   for (const command of ['cd ../../creds', 'cd ..', 'cd', 'cd ~', 'cd -', 'pushd /', 'chdir ..']) dynamicAsk('Bash', { command });
-  for (const command of ['Set-Location ..', 'Set-Location -Path C:\\', 'sl ..', 'Push-Location ..', 'cd HKCU:\\', 'Set-Location -StackName s ..']) dynamicAsk('PowerShell', { command });
+  for (const command of ['Set-Location ..', 'Set-Location -Path C:\\', 'sl ..', 'Push-Location ..', 'cd HKLM:\\', 'Set-Location -StackName s ..']) dynamicAsk('PowerShell', { command });
   // Moving inside the run folder keeps the normal ask.
   for (const [tool, command] of [['Bash', 'cd src'], ['PowerShell', 'Set-Location -Path src'], ['PowerShell', 'cd src']]) {
     const v = expectAsk(tool, { command }, c);
@@ -1540,7 +1540,7 @@ test('63. reading user or machine environment variables from the registry or .NE
   ]) expectDeny('PowerShell', { command }, c, why);
   expectDeny('Bash', { command: `powershell -Command "[Environment]::GetEnvironmentVariable('SOME_TOKEN','User')"` }, c, why);
   // The process's own environment and other registry reads keep their usual ask.
-  for (const command of ["[Environment]::GetEnvironmentVariable('PATH')", '[Environment]::GetEnvironmentVariables()', 'Get-ChildItem Env:', 'Write-Output "Environment ready"', 'reg query HKCU\\Software\\Classes\\.txt']) {
+  for (const command of ["[Environment]::GetEnvironmentVariable('PATH')", '[Environment]::GetEnvironmentVariables()', 'Get-ChildItem Env:', 'Write-Output "Environment ready"', 'reg query HKLM\\Software\\Classes\\.txt']) {
     expectAsk('PowerShell', { command }, c);
   }
 });
@@ -1601,4 +1601,53 @@ test('65. every short name outside git, and every way to change or pop the folde
     assert.equal(v.risk, 'medium', command);
     assert.equal(v.canAllowForRun, true, command);
   }
+});
+
+test('66. reading the user registry (HKCU, HKEY_USERS) is refused in any spelling; plain machine keys still ask', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  const why = /user registry/;
+  for (const command of [
+    'reg query HKCU /s /f SOME_TOKEN',
+    'reg export HKCU hive.reg',
+    'reg query HKEY_USERS\\S-1-5-21-1-2-3-1001\\Environment',
+    'reg query HKU\\S-1-5-21-1-2-3-1001\\Software',
+    'reg.exe query HKCU\\Software\\SomeApp',
+    'C:\\Windows\\System32\\reg.exe query "HKCU\\Software"',
+    '"C:\\Windows\\System32\\reg.exe" export HKEY_CURRENT_USER\\Software x.reg',
+    'REG COMPARE HKLM\\Software\\A HKCU\\Software\\A',
+    'reg save HKU\\.DEFAULT d.hiv',
+    'reg query \\\\localhost\\HKCU\\Software',
+    'reg query %K%',
+    'cmd /c reg query HKCU',
+    'cmd /c "re"g query HKCU',
+  ]) {
+    expectDeny('Bash', { command }, c, why);
+    expectDeny('PowerShell', { command }, c, why);
+    expectDeny('mcp__desktop-commander__start_process', { command, timeout_ms: 1000 }, c, why);
+  }
+  for (const command of [
+    'Get-ChildItem HKCU:\\Software',
+    'Get-ItemProperty -Path HKCU:\\Software\\SomeApp',
+    "Get-ChildItem 'HKU:\\'",
+    'cd HKCU:',
+    'Get-ChildItem Registry::HKEY_USERS',
+    'Get-Item Microsoft.PowerShell.Core\\Registry::HKEY_CURRENT_USER\\Software',
+    'Get-ChildItem Registry::HKCU\\Software',
+    "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software')",
+    '[Microsoft.Win32.Registry]::Users.GetSubKeyNames()',
+    "[Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser','Default')",
+    "[Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::Users, 'Default')",
+    "[Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\\Software\\SomeApp','SOME_TOKEN',$null)",
+    'New-PSDrive -Name U -PSProvider Registry -Root HKEY_USERS',
+    'Start-Process reg -ArgumentList "query HKCU /s"',
+  ]) expectDeny('PowerShell', { command }, c, why);
+  // Allowed: plain machine keys and help keep their usual ask.
+  for (const command of ['reg query HKLM\\Software\\Microsoft\\Windows\\CurrentVersion /v ProgramFilesDir', 'reg query "HKCR\\.txt"', 'reg /?']) {
+    expectAsk('Bash', { command }, c);
+    expectAsk('PowerShell', { command }, c);
+  }
+  expectAsk('PowerShell', { command: 'Get-ItemProperty HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion' }, c);
+  // A folder named reg is not the reg command.
+  assert.equal(expectAsk('Bash', { command: 'cat src/reg/export.ts' }, c).canAllowForRun, true);
 });

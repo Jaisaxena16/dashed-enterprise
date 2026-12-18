@@ -986,6 +986,29 @@ function readsStoredEnvironment(command: string): boolean {
   return false;
 }
 
+/**
+ * Whether a command reads the user registry (HKCU, HKEY_USERS), where keys and tokens are kept: a reg query, export,
+ * save, copy or compare (reg in any spelling) of any key but a plain HKLM, HKCR or HKCC key, or the user hives through
+ * PowerShell's registry provider (HKCU:, HKU:, Registry::...) or Microsoft.Win32.Registry.
+ */
+function readsUserRegistry(command: string): boolean {
+  if (/\b(hkcu|hku):|registry::\s*\\*(hkcu|hku)\b|\b(hkey_current_user|hkey_users)\b|registry(hive)?\]\s*::\s*(currentuser|users)\b|\bopen(remote)?basekey\b/i.test(command)) return true;
+  // cmd's ^ and quotes are removed first, so "re"g and r^eg read as reg.
+  for (const statement of command.replace(/[\^"']/g, '').split(/[\n;&|]/)) {
+    const reg = /(?:^|[\s\\/(=,])reg(?:\.exe)?(?=\s|$)/i.exec(statement);
+    if (!reg) continue;
+    if (/\b(hkcu|hku)\b/i.test(statement)) return true;
+    // The key a read names (Start-Process reg -ArgumentList ... too) must be written out and be a machine key.
+    const sub = /^\s+(?:-\w+[:\s]+)*(query|export|save|copy|compare)\b([^]*)/i.exec(statement.slice(reg.index + reg[0].length));
+    if (!sub) continue;
+    const keys = sub[2].split(/[\s,()@]+/).filter(Boolean);
+    for (const key of keys.slice(0, /^(copy|compare)$/i.test(sub[1]) ? 2 : 1)) {
+      if (key !== '/?' && !/^(\\\\[^\\]+\\)?(hklm|hkey_local_machine|hkcr|hkey_classes_root|hkcc|hkey_current_config)(\\|$)/i.test(key)) return true;
+    }
+  }
+  return false;
+}
+
 /** Commands that move the shell to another folder. popd and Pop-Location go back to a folder Dashed cannot see. */
 const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location', 'popd', 'pop-location']);
 
@@ -1065,6 +1088,9 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
   if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
   if (readsStoredEnvironment(command)) {
     return set('Reading the user or machine environment variables is never allowed: that is where keys and tokens are kept.');
+  }
+  if (readsUserRegistry(command)) {
+    return set('Reading the user registry (HKCU or HKEY_USERS), or a registry key Dashed cannot see, is never allowed: that is where keys and tokens are kept.');
   }
   if (ps || /\b(powershell|pwsh)(\.exe)?\b/i.test(command)) {
     const built = psBuiltPath(command);
