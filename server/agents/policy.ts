@@ -785,8 +785,66 @@ function reachesDashedPort(args: string[]): boolean {
   return args.some((a) => ports.has(a.replace(/^-{1,2}p(ort)?[=:]/i, '')));
 }
 
-/** Analyse a shell command: hard denies and the categories that set risk and rememberability. */
-export function analyseShell(command: string, ctx: ToolContext, depth = 0): ShellInfo {
+/** MCP shell tools (desktop-commander start_process and the like) run PowerShell by default on Windows. */
+const MCP_SHELL_IS_PS = process.platform === 'win32';
+
+/** PowerShell commands and aliases that read, write, copy, move, list or open files named by a path argument. */
+const PS_FILE_COMMANDS = new Set([
+  'get-content', 'gc', 'cat', 'type', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'tee-object', 'tee', 'copy-item', 'copy',
+  'cp', 'cpi', 'move-item', 'move', 'mv', 'mi', 'remove-item', 'rm', 'del', 'erase', 'rd', 'rmdir', 'ri', 'rename-item', 'ren',
+  'rni', 'new-item', 'ni', 'get-item', 'gi', 'get-childitem', 'gci', 'ls', 'dir', 'select-string', 'sls', 'import-csv', 'ipcsv',
+  'export-csv', 'epcsv', 'import-clixml', 'export-clixml', 'invoke-item', 'ii', 'get-filehash', 'format-hex', 'fhx',
+  'expand-archive', 'compress-archive', 'import-powershelldatafile', 'start-process', 'saps', 'start',
+]);
+
+/**
+ * Why a PowerShell command must never run because a file command's path is built while it runs, or null. PowerShell
+ * evaluates ('.e'+'nv'), ('{0}env' -f '.'), $variables and backtick escapes, and treats a bracket class as a wildcard
+ * even in quotes, so the file it reads cannot be seen in the text. Looks at each statement and pipeline step that runs a
+ * file command (Get-Content, gc, Set-Content, Copy-Item ... and [IO.File] methods): anything built there is refused,
+ * and so is a bracket class that can match a credential name. Plain written paths are left to the usual checks.
+ */
+function psBuiltPathReason(command: string): string | null {
+  const built = 'This PowerShell command builds a file name while it runs, so Dashed cannot see which file it reads or writes. It is never allowed: write the path out in full.';
+  // $env:X and $HOME are read like any path variable, unless the command sets an environment variable itself.
+  const setsEnv = /\$\{?env:\w+\}?\s*=(?!=)|(set|new)-item\s+(-path\s+)?['"]?env:|setenvironmentvariable/i.test(command);
+  for (const step of command.split(/\r?\n|[;|]|&&/)) {
+    const starts: number[] = [];
+    const re = /(?:^|[=({"'&])\s*([A-Za-z][\w-]*)(?=$|[\s)"'])/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(step))) if (PS_FILE_COMMANDS.has(m[1].toLowerCase())) starts.push(m.index + m[0].length);
+    const io = /\[(system\.)?io\.(file|directory|path)\]::\w+/i.exec(step);
+    if (io) starts.push(io.index + io[0].length);
+    for (const at of starts) {
+      let args = step.slice(at);
+      if (!setsEnv) args = args.replace(/\$\{env:\w+\}|\$env:\w+|\$home\b/gi, '');
+      if (io && at === io.index + io[0].length) args = args.replace(/^\s*\(/, '').replace(/\)\s*$/, '');
+      if (/[$`(]/.test(args) || /['"]\s*\+|\+\s*['"]/.test(args) || (/\{\d+\}/.test(args) && /\s-f\b/i.test(args))) return built;
+      for (const w of words(args)) {
+        const name = w.split(/[\\/]/).pop() ?? '';
+        if (!name.includes('[')) continue;
+        // As a wildcard: a closed bracket class is any one character, * any run, ? one; everything else is literal.
+        let glob = '';
+        for (let i = 0; i < name.length; i++) {
+          const close = name[i] === '[' ? name.indexOf(']', i + 2) : -1;
+          if (close > 0) {
+            glob += '.';
+            i = close;
+          } else glob += name[i] === '*' ? '.*' : name[i] === '?' ? '.' : name[i].replace(/[.*+?^${}()|[\]\\]/, '\\$&');
+        }
+        const re2 = new RegExp(`^${glob}$`, 'i');
+        if (CREDENTIAL_SAMPLES.some((n) => re2.test(n))) return 'This command uses a wildcard that could reach a credential file, so it is never allowed.';
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Analyse a shell command: hard denies and the categories that set risk and rememberability. `ps`: the command runs in
+ * PowerShell (the PowerShell tool, or an MCP shell tool on Windows); a command that starts powershell or pwsh is too.
+ */
+export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = false): ShellInfo {
   const info: ShellInfo = { network: false, push: false, install: false, remove: false, dynamic: false, compound: /[;&|`\n<>]|\$\(/.test(command) };
   const lower = command.toLowerCase();
   const set = (reason: string): ShellInfo => ({ ...info, deny: reason });
@@ -801,6 +859,10 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
   if (/frombase64string/i.test(command) && /\b(iex|invoke-expression|invoke-command|start-process)\b/i.test(command)) return set('Decoding hidden text and running it is never allowed.');
   if (dashedPortInCommand().test(command)) return set('Agents may never reach Dashed itself.');
   if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
+  if (ps || /\b(powershell|pwsh)(\.exe)?\b/i.test(command)) {
+    const why = psBuiltPathReason(command);
+    if (why) return set(why);
+  }
 
   for (const segment of splitSegments(command)) {
     let ws = words(segment);
@@ -998,7 +1060,7 @@ function checkShell(toolName: string, input: Input, ctx: ToolContext): PolicyVer
   if (!ctx.agent.allowShell) return deny('This agent is not allowed to run commands.');
   const command = str(input.command);
   if (!command.trim()) return deny('That command is empty.');
-  const info = analyseShell(command, ctx);
+  const info = analyseShell(command, ctx, 0, toolName === 'PowerShell');
   if (info.deny) return deny(info.deny);
   const key = shellKey(command, info);
   const high = info.network || info.push || info.install || info.remove || info.dynamic;
@@ -1695,7 +1757,7 @@ function mcpRunKey(server: string, tool: string, input: Input, ctx: ToolContext)
   if (searchMayReachCredentials(tool, input, ctx)) return null;
   const cmds = mcpCommands(server, tool, input);
   if (!cmds.texts.length) return `mcp|${server}|${tool}`;
-  if (cmds.shell && cmds.texts.some((t) => shellKey(t, analyseShell(t, ctx)) === null)) return null;
+  if (cmds.shell && cmds.texts.some((t) => shellKey(t, analyseShell(t, ctx, 0, MCP_SHELL_IS_PS)) === null)) return null;
   return `mcp|${server}|${tool}|${createHash('sha256').update(stableJson(input)).digest('hex').slice(0, 32)}`;
 }
 
@@ -1754,7 +1816,7 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     // A command run through an MCP tool may never do what a Bash command may never do.
     for (const text of cmds.texts) {
       if (hasHiddenUnicode(text)) return deny('This command contains hidden Unicode characters that can disguise what it does.');
-      const info = analyseShell(text, ctx);
+      const info = analyseShell(text, ctx, 0, MCP_SHELL_IS_PS);
       if (info.deny) return deny(info.deny);
     }
   }
@@ -1834,7 +1896,7 @@ function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null
   if (SHELL_TOOLS.has(toolName)) {
     const command = str(input.command);
     if (!command.trim()) return null;
-    return shellKey(command, analyseShell(command, ctx));
+    return shellKey(command, analyseShell(command, ctx, 0, toolName === 'PowerShell'));
   }
   if (READ_TOOLS.has(toolName)) {
     const raw = toolName === 'Read' ? str(input.file_path) : toolName === 'Glob' ? globBase(str(input.pattern), str(input.path) || cwdOf(ctx)) : str(input.path) || cwdOf(ctx);

@@ -1279,3 +1279,37 @@ test('54. a path through .. or . is checked as the path it reaches, with the sam
   expectAllow('mcp__fs__search_messages', { folder: '/zzz/../Inbox', query: 'x' }, c);
 });
 
+test('55. PowerShell: a file path built while the command runs, or a bracket class that can match a credential name, is refused', () => {
+  const c = ctx({ allowShell: true });
+  for (const command of [
+    "Get-Content ('.e'+'nv')",
+    "Get-Content -Path ('.np'+'mrc')",
+    "gc ('{0}env' -f '.')",
+    "Get-Content '.np[ -~]rc'",
+    'Get-Content ".np[!-~]rc"',
+    "Get-Content -Path '.e[!x]v'",
+    'Get-Content $p',
+    'Get-Content "notes$i.txt"',
+    'Get-Content (Join-Path $PWD notes.txt)',
+    'Set-Content -Path ("out" + ".txt") -Value 1',
+    '$t = Get-Content -Raw ("a","b" -join ".")',
+    'Get-ChildItem -Recurse | ForEach-Object { Get-Content $_.FullName }',
+    "[IO.File]::ReadAllText('.e' + 'nv')",
+    'Copy-Item notes.txt "out$n.txt"',
+  ]) expectDeny('PowerShell', { command }, c);
+  // An unclosed bracket (PowerShell reads .np[ and -~]rc as two words) is checked, not refused as unreadable.
+  assert.ok(!/could not check/.test(JSON.stringify(policy.check('PowerShell', { command: 'Get-Content .np[ -~]rc' }, c))));
+  // The same through a PowerShell started from Bash.
+  expectDeny('Bash', { command: `powershell -Command "Get-Content ('.e'+'nv')"` }, c);
+  expectDeny('Bash', { command: `pwsh -c "Get-Content '.np[ -~]rc'"` }, c);
+  // A plain literal path keeps its verdict: a medium ask that can be allowed for the run.
+  for (const command of ['Get-Content notes.txt', `Get-Content "${path.join(WIDGETS, 'app.ts')}"`, 'Get-Content -Path src\\app.ts -Raw', 'Get-Content -Path notes.txt -TotalCount 5']) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+  // A bracket class that cannot reach a credential name, and Bash's own rules, are unchanged.
+  assert.equal(expectAsk('PowerShell', { command: 'Get-Content notes[!x].txt' }, c).canAllowForRun, false);
+  assert.equal(expectAsk('Bash', { command: 'cat "notes$i.txt"' }, c).risk, 'high');
+});
+
