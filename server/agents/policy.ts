@@ -1402,6 +1402,8 @@ const MCP_PATH_KEYS = new Set([
 ]);
 /** Argument names that may hold a mail or app folder (/Inbox) rather than a file path. */
 const MCP_FOLDER_KEYS = new Set(['folder', 'folders', 'mailbox']);
+/** Argument names that may name a file without being a path name: target, outputPath, name, from, attachment ... */
+const isFileArgKey = (k: string): boolean => /path|file|dir|folder|source|src|dest|target|location|attachment|document|name|^from$|^cwd$|^root$/i.test(k);
 /** How far into nested arguments the check looks. Bigger arguments count as naming a place outside the folders. */
 const MCP_ARG_MAX_DEPTH = 12;
 const MCP_ARG_MAX_NODES = 20_000;
@@ -1545,7 +1547,9 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   let nodes = 0;
   let chars = 0;
   let tooBig = false;
-  const visit = (v: unknown, named: boolean, depth: number, folderKey = false): void => {
+  // `fileKey`: the argument name may name a file (target, outputPath, name, from ...), so a relative path, a bare
+  // credential name or the last word of a value with spaces is checked too. Free text (query, title, body) is not.
+  const visit = (v: unknown, named: boolean, depth: number, folderKey = false, fileKey = false): void => {
     if (tooBig) return;
     if (++nodes > MCP_ARG_MAX_NODES || depth > MCP_ARG_MAX_DEPTH) {
       tooBig = true;
@@ -1560,7 +1564,9 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       const s = v.trim();
       if (!s) return;
       if (named || looksLikeLocalPath(s)) values.push({ raw: s, exempt: folderKey || !named });
-      else if (mayNameCredential(s)) loose.push(s);
+      else if (!fileKey) {
+        // Free text: only a value that is plainly a path (above) is checked.
+      } else if (mayNameCredential(s)) loose.push(s);
       else if (/\s/.test(s)) {
         // A path through a folder with a space ("sub dir/../.env"): its last word is checked when it has a folder in it.
         const last = s.split(/\s+/).pop() ?? '';
@@ -1577,9 +1583,12 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
         visit(inner, false, depth + 1);
       }
     } else if (Array.isArray(v)) {
-      for (const x of v) visit(x, named, depth + 1, folderKey);
+      for (const x of v) visit(x, named, depth + 1, folderKey, fileKey);
     } else if (isRecord(v)) {
-      for (const [k, x] of Object.entries(v)) visit(x, MCP_PATH_KEYS.has(k.toLowerCase()), depth + 1, MCP_FOLDER_KEYS.has(k.toLowerCase()));
+      for (const [k, x] of Object.entries(v)) {
+        const lk = k.toLowerCase();
+        visit(x, MCP_PATH_KEYS.has(lk), depth + 1, MCP_FOLDER_KEYS.has(lk), isFileArgKey(lk));
+      }
     }
   };
   visit(input, false, 0);

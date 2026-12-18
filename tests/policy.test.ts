@@ -1313,3 +1313,19 @@ test('55. PowerShell: a file path built while the command runs, or a bracket cla
   assert.equal(expectAsk('Bash', { command: 'cat "notes$i.txt"' }, c).risk, 'high');
 });
 
+test('56. free-text arguments that mention a credential file are not refused; file arguments that name one still are', () => {
+  const pick = { skills: [], mcpServers: ['github', 'fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  expectAllow('mcp__github__search_code', { q: '.env' }, c);
+  expectAllow('mcp__github__search_code', { query: 'credentials.json in:path', q: 'filename:.npmrc' }, c);
+  expectAsk('mcp__github__create_issue', { owner: 'o', repo: 'r', title: 'Remove secrets from config/.env', body: 'The .env and credentials.json files were committed. See sub dir/../.env' }, c);
+  expectAllow('mcp__fs__search_notes', { pattern: '.npmrc', message: 'look at config/.env' }, c);
+  // Arguments that name files still refuse a credential name: written relative, bare, with spaces, or in JSON.
+  expectDeny('mcp__fs__read_note', { target: 'sub dir/../.env' }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { name: 'credentials.json' }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { file: '.env' }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { options: { from: '..\\..\\creds\\.npmrc' } }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ file: '.env' }) }, c, /credential/);
+  // A full path to a credential file is refused under any name, free text included.
+  expectDeny('mcp__fs__search_notes', { query: path.join(WIDGETS, '.env') }, c, /credential/);
+});
