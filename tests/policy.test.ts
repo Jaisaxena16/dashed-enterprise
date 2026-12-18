@@ -1377,6 +1377,9 @@ test('56. free-text arguments that mention a credential file are not refused; fi
     fs.existsSync = exists;
     Object.defineProperty(process, 'platform', platform);
   }
+  // A full path from the root to a file outside the agent's folders waits for you, as a path with a drive letter does.
+  const outside = expectAsk('mcp__fs__search_notes', { query: fromRoot(path.join(OUTSIDE, 'notes.txt')) }, c);
+  assert.equal(outside.canAllowForRun, false);
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {
