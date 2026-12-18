@@ -180,10 +180,21 @@ function cwdOf(ctx: ToolContext): string {
   return ctx.run.worktree || ctx.run.folder;
 }
 
+/**
+ * On Windows a path from the root with no drive (/Users/x, \Users\x) is on the drive of the agent's working folder,
+ * as the agent's own tools read it, not on the drive the Dashed server happened to start on. Git Bash forms (/c/x),
+ * network paths and paths with a drive are left alone.
+ */
+function onAgentDrive(p: string, ctx: ToolContext): string {
+  if (process.platform !== 'win32' || !/^[\\/](?![\\/])/.test(p) || /^\/[a-zA-Z]\//.test(p)) return p;
+  const drive = /^[a-zA-Z]:/.exec(cwdOf(ctx))?.[0];
+  return drive ? drive + p : p;
+}
+
 /** Canonical absolute form of a path an agent gave, resolved against its working folder. */
 function resolveAgentPath(raw: string, ctx: ToolContext): string {
   let s = stripLongPrefix(expandVars(raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1')));
-  if (!isAbsoluteLike(s)) s = path.resolve(cwdOf(ctx), s);
+  s = isAbsoluteLike(s) ? onAgentDrive(s, ctx) : path.resolve(cwdOf(ctx), s);
   return canonical(s);
 }
 
@@ -1769,9 +1780,9 @@ function memoInside(): Inside {
 /**
  * A value that starts at the root of the drive (/Inbox, /api/v1) is a file path only when its first folder exists there.
  * Give it the lexicalPath form, so /zzz/../Users is judged by Users. Answers are kept for one check, so a long list of
- * routes costs one look at the disk.
+ * routes costs one look at the disk. The root is the root of the agent's drive (onAgentDrive).
  */
-function rootPathChecker(): (v: string) => boolean {
+function rootPathChecker(ctx: ToolContext): (v: string) => boolean {
   const seen = new Map<string, boolean>();
   return (v) => {
     if (!/^[\\/](?![\\/])/.test(v) || /^\/[a-zA-Z]\//.test(v)) return true;
@@ -1780,7 +1791,7 @@ function rootPathChecker(): (v: string) => boolean {
     const key = first.toLowerCase();
     let real = seen.get(key);
     if (real === undefined) {
-      real = fs.existsSync(path.resolve(path.sep, first));
+      real = fs.existsSync(path.resolve(onAgentDrive(path.sep + first, ctx)));
       seen.set(key, real);
     }
     return real;
@@ -1905,7 +1916,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   }
   // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
   const inside = memoInside();
-  const isRealRoot = rootPathChecker();
+  const isRealRoot = rootPathChecker(ctx);
   const readable = readableDirs(ctx);
   const resolved = new Map<string, string>();
   let budget = MCP_ARG_MAX_RESOLVED;

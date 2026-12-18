@@ -1284,6 +1284,20 @@ test('54. a path through .. or . is checked as the path it reaches, with the sam
   // A file argument from the root is a file even when its first folder does not exist yet; a mail folder is not.
   assert.equal(expectAsk(read, { path: '/zzz-not-here/notes.txt' }, c).canAllowForRun, false);
   expectAllow('mcp__fs__search_messages', { folder: '/zzz/../Inbox', query: 'x' }, c);
+  // On Windows a path from the root takes the drive of the agent's working folder, not the drive the Dashed server
+  // started on (a CI runner works from D: while its temp folder is on C:). Q: stands for that other drive.
+  if (win) {
+    const serverCwd = process.cwd;
+    process.cwd = () => 'Q:\\elsewhere';
+    try {
+      for (const target of [path.join(DATA_DIR, 'runs.json'), path.join(WIDGETS, 'app.ts'), path.join(OUTSIDE, 'notes.txt')]) {
+        assert.deepEqual(verdict(read, { path: rooted(target) }), verdict(read, { path: target }), rooted(target));
+      }
+      expectDeny('mcp__fs__search_notes', { query: rooted(path.join(DATA_DIR, 'runs.json')) }, c, /data folder/);
+    } finally {
+      process.cwd = serverCwd;
+    }
+  }
 });
 
 test('55. PowerShell: a file path built while the command runs, or a bracket class that can match a credential name, is refused', () => {
