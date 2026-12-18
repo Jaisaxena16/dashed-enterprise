@@ -1137,7 +1137,9 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
 
   for (const segment of splitSegments(command)) {
     let ws = words(segment);
+    const assigned = ws.length;
     while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1); // VAR=value prefixes
+    const prefixed = ws.length < assigned; // CDPATH=.. cd src goes where CDPATH says
     while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) {
       const wrapper = commandWord(ws[0]);
       ws = ws.slice(1);
@@ -1150,7 +1152,7 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
     const largs = args.map((a) => a.toLowerCase());
 
     // A change of folder out of the run folder: the shell keeps it for later commands, so it is never remembered.
-    if (LOCATION_WORDS.has(word) && (word === 'popd' || word === 'pop-location' || !locationInside(args, ctx))) info.dynamic = true;
+    if (LOCATION_WORDS.has(word) && (prefixed || word === 'popd' || word === 'pop-location' || !locationInside(args, ctx))) info.dynamic = true;
 
     // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
     if (SHELL_HOSTS.has(word)) {

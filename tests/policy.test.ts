@@ -1593,7 +1593,7 @@ test('65. every short name outside git, and every way to change or pop the folde
   dynamicAsk('Bash', { command: `cat ${path.join(WIDGETS, 'notes~1.txt')}` });
   assert.equal(expectAsk('mcp__desktop-commander__start_process', { command: 'type notes~1.txt', timeout_ms: 1000 }, c).canAllowForRun, false);
   // Ways to change folder that were not seen before.
-  for (const command of ['builtin cd ../../creds', 'builtin cd ..', 'command -p cd ..', 'builtin -- cd ..', 'popd', 'builtin popd', 'popd +1', 'pushd +1', 'pushd -0']) dynamicAsk('Bash', { command });
+  for (const command of ['builtin cd ../../creds', 'builtin cd ..', 'command -p cd ..', 'builtin -- cd ..', 'popd', 'builtin popd', 'popd +1', 'pushd +1', 'pushd -0', 'CDPATH=../.. cd src', 'OLDPWD=x HOME=y cd src']) dynamicAsk('Bash', { command });
   for (const command of ['Pop-Location', 'popd', 'Pop-Location -StackName s']) dynamicAsk('PowerShell', { command });
   // Allowed paths: a change inside the run folder through builtin, and git revisions, keep the normal ask.
   for (const command of ['builtin cd src', 'git show HEAD~1', 'git log HEAD~2..HEAD']) {
