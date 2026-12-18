@@ -859,9 +859,9 @@ function psWildcardReason(value: string): string | null {
 }
 
 /**
- * How a PowerShell command builds text while it runs. `dynamic`: it builds a string anywhere (quote + quote, -f with
- * {n}, -join, a $variable other than $env:X and $HOME, a backtick escape, or a bracketed expression used as an
- * argument), so Dashed cannot see what it touches: high risk, never remembered. `deny`: a file command (Get-Content,
+ * How a PowerShell command builds text while it runs. `dynamic`: it is anything more than a command with bare words,
+ * -Parameters and quoted literals (no $variable other than $env:X and $HOME, no backtick, bracket, operator, method
+ * call, splatting or here-string), so Dashed cannot see what it touches: high risk, never remembered. `deny`: a file command (Get-Content,
  * Set-Content, Copy-Item ... and [IO.File] methods, a Module\ prefix allowed) gets a built value as its path, or a
  * wildcard in its path can match a credential name. Search patterns, filters and text to write are not paths.
  */
@@ -875,9 +875,27 @@ function psBuiltPath(command: string, depth = 0): { deny?: string; dynamic: bool
   const noSingle = (s: string): string => s.replace(/"(?:`[^]|[^"`])*"|'[^']*'/g, (q) => (q[0] === "'" ? "''" : q));
   const builds = (s: string): boolean => {
     const u = unquoted(s);
-    return /['"]\s*\+|\+\s*['"]/.test(u) || (/\{\d+\}/.test(s) && /\s-f\b/i.test(u)) || /-join\b/i.test(u) || /\$(?=[\w{(?^$])|`/.test(noSingle(s));
+    return (
+      /['"]\s*\+|\+\s*['"]/.test(u) ||
+      (/\{\d+\}/.test(s) && /\s-f\b/i.test(u)) ||
+      /-join\b/i.test(u) ||
+      /['")]\.\w+\s*\(/.test(u) || // a method call on a string ('.eXv'.Replace('X','n'))
+      /\$(?=[\w{(?^$])|`/.test(noSingle(s))
+    );
   };
-  let dynamic = builds(whole) || /(?:^|[\s=,;(|{])\(|@\(/.test(unquoted(whole));
+  // Allow-list: only bare words, -Parameters and quoted literals keep a command's normal ask. Brackets of any kind,
+  // a method or property on a string, operators, the call operator, splatting, here-strings, or a statement that
+  // starts with a string (an expression, not a command) make it dynamic.
+  const u = unquoted(whole);
+  const plain =
+    !/[()[\]{}]/.test(u) &&
+    !/(?:''|"")\.\w/.test(u) &&
+    !/(?:^|[\s=,;|])@/.test(u) &&
+    !/(?:^|[\s;|])&(?!&)/.test(u) &&
+    !/(?:^|\s)-(?:f|[ci]?join|[ci]?replace|[ci]?split)(?![\w-])/i.test(u) &&
+    !/(?:^|\s|''|"")\+|\+(?:\s|''|""|$)/.test(u) &&
+    !whole.split(/\r?\n|[;|]|&&/).some((s) => /^\s*['"]/.test(s));
+  let dynamic = builds(whole) || !plain;
   // A command that starts PowerShell with its script in quotes: check that script as PowerShell too.
   if (depth < 3 && /\b(powershell|pwsh)(\.exe)?\b/i.test(whole)) {
     for (const q of whole.match(/"(?:`[^]|[^"`])*"|'[^']*'/g) ?? []) {

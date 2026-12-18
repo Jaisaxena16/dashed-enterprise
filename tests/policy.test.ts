@@ -1420,3 +1420,44 @@ test('59. a ? wildcard that can match a credential name is refused; * stays a hi
     expectAsk(tool, { command }, c);
   }
 });
+
+test('60. PowerShell: only bare words, parameters and quoted literals keep the normal ask; anything else is high risk', () => {
+  const c = ctx({ allowShell: true });
+  // A method call on a string that is a file command's path is a built path.
+  expectDeny('PowerShell', { command: "gc '.eXv'.Replace('X','n')" }, c, /builds a file name/);
+  expectDeny('PowerShell', { command: "Get-Content -Path 'x.env'.Substring(1)" }, c);
+  for (const command of [
+    "Write-Output '.eXv'.Replace('X','n')",
+    "Write-Output 'notes.txt'.Length",
+    "'.eXv' -replace 'X','n' | Get-Content",
+    "gc '.eXv' -replace 'X','n'",
+    "gc '.e','nv' -join ''",
+    'Get-Content @args',
+    "Get-Content @'\nnotes.txt\n'@",
+    "& 'notes-tool' notes.txt",
+    'Get-ChildItem | Where-Object { $_.Length -gt 0 }',
+    'Get-Content -Path [n]otes.txt',
+    "[IO.File]::ReadAllText('notes.txt')",
+    "more notes.txt + '.env2'",
+  ]) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'high', command);
+    assert.equal(v.canAllowForRun, false, command);
+    assert.equal(v.canGrant, false, command);
+  }
+  // Ordinary commands keep their ask and their allowance.
+  for (const command of [
+    'Get-Content notes.txt',
+    'Get-ChildItem src',
+    "Get-Content -Path 'notes.txt' -TotalCount 5",
+    'Copy-Item a.txt "$env:TEMP\\a.txt"',
+    'git log --format="%h %s"',
+    'git commit -m "fix: handle (edge) case"',
+    'Get-ChildItem logo@2x.png',
+  ]) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+  expectAsk('PowerShell', { command: "Select-String -Path src\\*.ts -Pattern 'TODO'" }, c);
+});
