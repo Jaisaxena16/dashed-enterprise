@@ -1360,6 +1360,23 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   for (const q of ['\\w+\\.npmrc', '\\w+\\.env\\b', '\\s*\\.git-credentials']) expectAllow('mcp__github__search_code', { q }, c);
   // A Git Bash drive (/c/) is a path under free text even when .. leaves it for a folder that does not exist.
   for (const query of ['/c/../zzz/.env', '/c/../zzz/x/.npmrc']) expectDeny('mcp__fs__search_notes', { query }, c, /credential/);
+  // On a disk where case counts (Linux), a first folder written in other capitals is a different folder: a missing
+  // /TMP placed first must not hide the real /tmp/.../.env. Simulated here: Linux, and a root that knows only one spelling.
+  const real = fromRoot(path.join(WIDGETS, '.env'));
+  const first = real.split('/').filter(Boolean)[0];
+  const exists = fs.existsSync;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+  fs.existsSync = (p: fs.PathLike) => {
+    const s = String(p);
+    return path.dirname(s) === path.parse(s).root ? path.basename(s) === first : exists(p);
+  };
+  try {
+    expectDeny('mcp__fs__search_notes', { note: `/${first.toUpperCase()}/x`, query: real }, c, /credential/);
+  } finally {
+    fs.existsSync = exists;
+    Object.defineProperty(process, 'platform', platform);
+  }
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {

@@ -1788,7 +1788,8 @@ function rootPathChecker(ctx: ToolContext): (v: string) => boolean {
     if (!/^[\\/](?![\\/])/.test(v) || /^\/[a-zA-Z]\//.test(v)) return true;
     const first = v.split(/[\\/]+/).filter(Boolean)[0];
     if (!first) return true; // the root itself
-    const key = first.toLowerCase();
+    // Windows folder names ignore case; on Mac and Linux /TMP and /tmp may be different folders, so they are kept apart.
+    const key = process.platform === 'win32' ? first.toLowerCase() : first;
     let real = seen.get(key);
     if (real === undefined) {
       real = fs.existsSync(path.resolve(onAgentDrive(path.sep + first, ctx)));
