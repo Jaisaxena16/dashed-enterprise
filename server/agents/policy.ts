@@ -1861,6 +1861,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   let nodes = 0;
   let chars = 0;
   let tooBig = false;
+  const isRealRoot = rootPathChecker(ctx);
   // `fileKey`: the argument name may name a file (target, outputPath, name, from ...), so a relative path, a bare
   // credential name or the last word of a value with spaces is checked too. Free text (query, title, body) is not.
   const visit = (v: unknown, named: boolean, depth: number, folderKey = false, fileKey = false): void => {
@@ -1877,7 +1878,9 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
       const s = v.trim();
       if (!s) return;
-      if (named || looksLikeLocalPath(s)) values.push({ raw: s, exempt: folderKey || !named });
+      // A value from the root under no path name (a route, a regular expression such as \w+\.npmrc) is a path only
+      // when its first folder exists; otherwise it is read as free text or a file name below.
+      if (named || (looksLikeLocalPath(s) && isRealRoot(lexicalPath(s)))) values.push({ raw: s, exempt: folderKey || !named });
       else if (!fileKey) {
         // Free text: only a value that is plainly a path (above) is checked.
       } else if (mayNameCredential(s)) loose.push(s);
@@ -1916,7 +1919,6 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   }
   // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
   const inside = memoInside();
-  const isRealRoot = rootPathChecker(ctx);
   const readable = readableDirs(ctx);
   const resolved = new Map<string, string>();
   let budget = MCP_ARG_MAX_RESOLVED;

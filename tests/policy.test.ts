@@ -1356,6 +1356,8 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   // Free text that only starts with a slash, where that first folder does not exist, is not a file.
   expectAllow('mcp__fs__search_notes', { query: '/api/v1/users' }, c);
   expectAllow('mcp__fs__search_notes', { query: '/Inbox/Receipts' }, c);
+  // A regular expression in free text that starts with a backslash is not a path, whatever file name it mentions.
+  for (const q of ['\\w+\\.npmrc', '\\w+\\.env\\b', '\\s*\\.git-credentials']) expectAllow('mcp__github__search_code', { q }, c);
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {
