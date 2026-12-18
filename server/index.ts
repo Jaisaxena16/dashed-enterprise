@@ -3,13 +3,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { Snapshot } from '../shared/api.ts';
+import type { ServerEvent, Snapshot } from '../shared/api.ts';
 import { PORT, ROUTES } from '../shared/api.ts';
 import type { IntegrationStatus, NeedItem, RequestStatus, Settings } from '../shared/types.ts';
 import { checkRequestDesk } from '../shared/request-desk.ts';
 import { DEFAULT_SETTINGS, OPEN_JOB_STATES, REQUEST_STATUSES, migrateSettings, isOpenRun } from '../shared/types.ts';
 import type { ChainMove, Dispatcher, JobMove, Runner, Sessions, StructuredFn } from './contracts.ts';
-import { Bus } from './events.ts';
+import { Bus, redactEvent } from './events.ts';
 import { HttpError, RAW, Router, createApp, healthId, safeEqual } from './http.ts';
 import { checkHouseRulesFile, setHouseRulesFile } from './agents/rules.ts';
 import { createLogger } from './log.ts';
@@ -415,7 +415,8 @@ const need = (v: unknown, what: string): string => {
 };
 
 api
-  .add(ROUTES.snapshot, () => snapshot())
+  // Redacted exactly like the snapshot on the event stream: the web app paints from this copy first.
+  .add(ROUTES.snapshot, () => (redactEvent({ t: 'snapshot', snapshot: snapshot() }) as Extract<ServerEvent, { t: 'snapshot' }>).snapshot)
   .add(ROUTES.status, () => status())
 
   .add(ROUTES.agentsList, () => ({ items: registry.list() }))

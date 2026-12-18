@@ -7,6 +7,7 @@
 // only an agent with web access may open public pages. Built-in tools Dashed does not know are denied; an MCP tool it
 // cannot place as a read asks. A send, post or share on a messaging server always asks, one action at a time.
 // check() never throws: any failure is a deny.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +17,7 @@ import { PORT, PORT_DEFAULT, REQUEST_DESK_PORT_DEFAULT, requestDeskPortFor } fro
 import type { AgentDef, Grant } from '../../shared/types.ts';
 import { REMEMBER_TOOL } from '../../shared/projects.ts';
 import type { CreatePolicy, Policy, PolicyVerdict, ToolContext } from '../contracts.ts';
-import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, sameOrInside } from '../paths.ts';
+import { CLAUDE_DIR, CLAUDE_JSON, DATA_DIR, HOME, APP_DATA_BASE, PROJECT_DIR, canonical, pathInside, sameOrInside } from '../paths.ts';
 import { hasHiddenUnicode, redact, truncate } from '../redact.ts';
 import {
   DASHED_ALL_TOOL_NAMES,
@@ -186,8 +187,8 @@ function resolveAgentPath(raw: string, ctx: ToolContext): string {
   return canonical(s);
 }
 
-function inAny(abs: string, dirs: (string | undefined)[]): boolean {
-  return dirs.some((d) => !!d && sameOrInside(abs, d));
+function inAny(abs: string, dirs: (string | undefined)[], inside: (child: string, parent: string) => boolean = sameOrInside): boolean {
+  return dirs.some((d) => !!d && inside(abs, d));
 }
 
 /** The folders a path is "owned" by for this run (output folder and private worktree). */
@@ -201,15 +202,15 @@ function readableDirs(ctx: ToolContext): string[] {
 }
 
 /** The agent's own Claude Code session files (large tool results are saved there and read back). */
-function ownSessionFile(abs: string, ctx: ToolContext): boolean {
+function ownSessionFile(abs: string, ctx: ToolContext, within: (child: string, parent: string) => boolean = sameOrInside): boolean {
   const sid = ctx.run.sessionId?.toLowerCase();
   if (!sid || !/^[0-9a-f-]{8,}$/.test(sid)) return false;
-  const inside = sameOrInside(abs, path.join(CLAUDE_DIR, 'projects')) || sameOrInside(abs, path.join(os.tmpdir(), 'claude'));
+  const inside = within(abs, path.join(CLAUDE_DIR, 'projects')) || within(abs, path.join(os.tmpdir(), 'claude'));
   return inside && segments(abs).includes(sid);
 }
 
 /** Why reading or writing this path is never allowed, or null. */
-function credentialReason(abs: string, ctx: ToolContext): string | null {
+function credentialReason(abs: string, ctx: ToolContext, inside: (child: string, parent: string) => boolean = sameOrInside): string | null {
   const name = path.basename(abs);
   if (isCredentialName(name)) return `${name} is a credential file. Dashed never lets agents read or change credential files.`;
   const segs = segments(abs);
@@ -217,8 +218,8 @@ function credentialReason(abs: string, ctx: ToolContext): string | null {
   if (segs.length >= 2 && segs[segs.length - 1] === 'config' && segs[segs.length - 2] === '.git') {
     return 'A git config file can hold access tokens, so agents never read it. Use the Dashed git tools instead.';
   }
-  if (sameOrInside(abs, HERMES_ENV) || sameOrInside(abs, CLAUDE_JSON)) return 'That file holds secrets. Dashed never lets agents read it.';
-  if (sameOrInside(abs, DATA_DIR) && !inAny(abs, ownDirs(ctx))) {
+  if (inside(abs, HERMES_ENV) || inside(abs, CLAUDE_JSON)) return 'That file holds secrets. Dashed never lets agents read it.';
+  if (inside(abs, DATA_DIR) && !inAny(abs, ownDirs(ctx), inside)) {
     return "The Dashed data folder holds Dashed's own keys and other runs. Agents may only use their own output folder there.";
   }
   return null;
@@ -328,7 +329,7 @@ function credentialNamesUnder(dir: string): string[] {
   return names;
 }
 
-/** A simple glob (*, **, ?, {a,b}) as a case-insensitive regular expression for one file name. */
+/** A simple glob (*, **, ?, [abc], [!abc], {a,b}) as a case-insensitive regular expression for one file name. */
 function globToRegExp(glob: string): RegExp {
   let re = '';
   let braces = 0;
@@ -338,7 +339,13 @@ function globToRegExp(glob: string): RegExp {
       if (glob[i + 1] === '*') i++;
       re += '.*';
     } else if (c === '?') re += '.';
-    else if (c === '{') {
+    else if (c === '[' && glob.indexOf(']', i + 1) > i + 1) {
+      const close = glob.indexOf(']', i + 1);
+      const body = glob.slice(i + 1, close);
+      const negated = body.startsWith('!') || body.startsWith('^');
+      re += `[${negated ? '^' : ''}${(negated ? body.slice(1) : body).replace(/[\\\]^]/g, '\\$&')}]`;
+      i = close;
+    } else if (c === '{') {
       braces++;
       re += '(?:';
     } else if (c === '}' && braces > 0) {
@@ -452,7 +459,7 @@ function checkWrite(toolName: string, input: Input, ctx: ToolContext): PolicyVer
 
 // ---------------------------------------------------------------- shell
 
-const SHELL_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'call', 'start', 'start-process', 'xargs']);
+const SHELL_WRAPPERS = new Set(['sudo', 'env', 'builtin', 'command', 'exec', 'nohup', 'time', 'call', 'start', 'start-process', 'xargs']);
 const SHELL_HOSTS = new Set(['cmd', 'bash', 'sh', 'zsh', 'dash', 'powershell', 'pwsh', 'wsl']);
 const DELETE_WORDS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'unlink', 'shred', 'srm']);
 const NET_WORDS = new Set([
@@ -482,13 +489,14 @@ const CREDENTIAL_FRAGMENT = /\.claude\.json|credentials|\.env|token|\.pem|\.key|
 const SENSITIVE_TOP_NAMES = ['.claude', '.claude.json', '.ssh', '.aws', '.azure', '.gnupg', '.docker', '.kube', '.npmrc', '.git-credentials'];
 
 function isDynamicToken(t: string): boolean {
+  // Bracket classes (.en[v]) are spelled out by shellSpellings, so each name they can match is checked.
   return /[*?$]/.test(t) || /%[^%\s]+%/.test(t);
 }
 
 /** Why a wildcard or variable token must never run, or null. Judged by its fixed start and its name fragments. */
 function dynamicTokenDeny(expanded: string, ctx: ToolContext): string | null {
   if (CREDENTIAL_FRAGMENT.test(expanded)) return 'This command uses a wildcard or variable that could reach a credential file, so it is never allowed.';
-  const cut = expanded.search(/[*?$%]/);
+  const cut = expanded.search(/[*?$%[]/);
   const prefix = cut >= 0 ? expanded.slice(0, cut) : expanded;
   if (!prefix) return null;
   const sepAt = Math.max(prefix.lastIndexOf('/'), prefix.lastIndexOf('\\'));
@@ -518,13 +526,214 @@ function words(segment: string): string[] {
   return out;
 }
 
-/** Tokens for path and credential checks: words split further on = , and redirects. */
-function pathTokens(command: string): string[] {
+/** Words as the shell joins them: quoted pieces next to other text make one word, so ".en"v and .en""v are .env. */
+function joinedWords(segment: string): string[] {
   const out: string[] = [];
-  for (const w of words(command.replace(/[|&;<>()`{}]/g, ' '))) {
-    for (const part of w.split(/[=,]/)) if (part.trim()) out.push(part.trim());
+  let cur = '';
+  let started = false;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (/\s/.test(ch)) {
+      if (started) out.push(cur);
+      cur = '';
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === '"') {
+      let j = i + 1;
+      for (; j < segment.length && segment[j] !== '"'; j++) {
+        if (segment[j] === '\\' && j + 1 < segment.length) cur += segment[j++];
+        cur += segment[j];
+      }
+      i = j;
+    } else if (ch === "'") {
+      const j = segment.indexOf("'", i + 1);
+      const end = j < 0 ? segment.length : j;
+      cur += segment.slice(i + 1, end);
+      i = end;
+    } else cur += ch;
+  }
+  if (started) out.push(cur);
+  return out;
+}
+
+/** One character of a word as the shell reads it; `lit` when it was quoted or escaped, so it is never a wildcard. */
+interface ShellChar {
+  c: string;
+  lit: boolean;
+}
+
+/**
+ * Words the way Git Bash reads them: quotes removed, a backslash outside single quotes (and a PowerShell backtick)
+ * escapes the next character. Quoted and escaped characters are marked literal.
+ */
+function shellWordChars(command: string): ShellChar[][] {
+  const out: ShellChar[][] = [];
+  let cur: ShellChar[] = [];
+  let started = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (/\s/.test(ch) || '|&;<>()'.includes(ch)) {
+      if (started) out.push(cur);
+      cur = [];
+      started = false;
+      continue;
+    }
+    started = true;
+    if (ch === '\\' || ch === '`') {
+      const next = command[i + 1];
+      if (next === undefined) cur.push({ c: ch, lit: true });
+      else if (next !== '\n') cur.push({ c: next, lit: true });
+      i++;
+    } else if (ch === "'") {
+      const j = command.indexOf("'", i + 1);
+      const end = j < 0 ? command.length : j;
+      for (const c of command.slice(i + 1, end)) cur.push({ c, lit: true });
+      i = end;
+    } else if (ch === '"') {
+      let j = i + 1;
+      for (; j < command.length && command[j] !== '"'; j++) {
+        // Inside double quotes a backslash escapes only $ ` " \ and a newline.
+        if (command[j] === '\\' && '$`"\\\n'.includes(command[j + 1] ?? '')) j++;
+        if (command[j] !== '\n' || command[j - 1] !== '\\') cur.push({ c: command[j], lit: true });
+      }
+      i = j;
+    } else cur.push({ c: ch, lit: false });
+  }
+  if (started) out.push(cur);
+  return out;
+}
+
+/** How many spellings of one word, and of one command, are checked. More than that cannot be seen in advance. */
+const SPELLINGS_PER_WORD = 64;
+const SPELLINGS_PER_COMMAND = 256;
+const BRACE_WORD_MAX = 4096;
+
+/** A word with its brace lists ({a,b}) expanded as bash does, nested ones included. null: a sequence ({1..3}) or too many. */
+function expandBraces(w: ShellChar[], depth = 0): ShellChar[][] | null {
+  if (!w.some((x) => !x.lit && x.c === '{')) return [w];
+  if (depth > 8 || w.length > BRACE_WORD_MAX) return null;
+  for (let i = 0; i < w.length; i++) {
+    if (w[i].lit || w[i].c !== '{' || (i > 0 && !w[i - 1].lit && w[i - 1].c === '$')) continue;
+    let level = 0;
+    let close = -1;
+    const commas: number[] = [];
+    for (let j = i; j < w.length && close < 0; j++) {
+      if (w[j].lit) continue;
+      if (w[j].c === '{') level++;
+      else if (w[j].c === '}' && --level === 0) close = j;
+      else if (w[j].c === ',' && level === 1) commas.push(j);
+    }
+    if (close < 0) continue; // an unmatched brace is plain text
+    if (!commas.length) {
+      const inner = w.slice(i + 1, close).map((x) => x.c).join('');
+      if (/^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(\.\.-?\d+)?$/.test(inner)) return null;
+      continue; // {} and {x} are plain text
+    }
+    const pre = w.slice(0, i);
+    const post = w.slice(close + 1);
+    const bounds = [i, ...commas, close];
+    const out: ShellChar[][] = [];
+    for (let k = 0; k + 1 < bounds.length; k++) {
+      const sub = expandBraces([...pre, ...w.slice(bounds[k] + 1, bounds[k + 1]), ...post], depth + 1);
+      if (!sub) return null;
+      out.push(...sub);
+      if (out.length > SPELLINGS_PER_WORD) return null;
+    }
+    return out;
+  }
+  return [w];
+}
+
+/**
+ * The characters a bracket class at w[at] matches, and where it ends. undefined: no closing bracket, so it is plain
+ * text. null: a class that is not listed here (negated, [:alpha:] and the like, or too wide).
+ */
+function bracketClass(w: ShellChar[], at: number, quotedToo: boolean): { chars: string[]; end: number } | null | undefined {
+  const open = (x: ShellChar | undefined): boolean => !!x && (quotedToo || !x.lit);
+  let j = at + 1;
+  const negated = open(w[j]) && (w[j].c === '!' || w[j].c === '^');
+  if (negated) j++;
+  const start = j;
+  if (w[j]?.c === ']') j++; // a ] straight after the opening bracket is a member
+  while (j < w.length && !(w[j].c === ']' && open(w[j]))) j++;
+  if (j >= w.length) return undefined;
+  const body = w.slice(start, j).map((x) => x.c).join('');
+  if (negated || /\[[:=.]/.test(body)) return null;
+  const chars = new Set<string>();
+  for (let k = 0; k < body.length; k++) {
+    if (body[k + 1] === '-' && k + 2 < body.length) {
+      const a = body.charCodeAt(k);
+      const b = body.charCodeAt(k + 2);
+      if (b < a || b - a >= SPELLINGS_PER_WORD) return null;
+      for (let code = a; code <= b; code++) chars.add(String.fromCharCode(code));
+      k += 2;
+    } else chars.add(body[k]);
+  }
+  return chars.size ? { chars: [...chars], end: j } : null;
+}
+
+/** Every name a word can match through its bracket classes. Only unquoted classes, unless quotedToo. null: too many. */
+function expandBrackets(w: ShellChar[], quotedToo: boolean): string[] | null {
+  if (!w.some((x) => x.c === '[' && (quotedToo || !x.lit))) return [w.map((x) => x.c).join('')];
+  let out = [''];
+  for (let i = 0; i < w.length; i++) {
+    const x = w[i];
+    const cls = x.c === '[' && (quotedToo || !x.lit) ? bracketClass(w, i, quotedToo) : undefined;
+    if (cls === null) return null;
+    if (cls === undefined) {
+      out = out.map((s) => s + x.c);
+      continue;
+    }
+    if (out.length * cls.chars.length > SPELLINGS_PER_WORD) return null;
+    out = out.flatMap((s) => cls.chars.map((c) => s + c));
+    i = cls.end;
   }
   return out;
+}
+
+/**
+ * The names a command's words spell once the shell has read them: escapes and quotes removed, brace lists expanded and
+ * unquoted bracket classes listed. Quoted classes are listed too, because PowerShell treats a quoted -Path as a
+ * wildcard, but a quoted class that cannot be listed is plain text (a regex or a jq path). `unsure` is set when a word
+ * cannot be spelled out (a brace sequence, a negated class, too many names): the command is then a wildcard.
+ */
+function shellSpellings(command: string): { names: string[]; unsure: boolean } {
+  const names = new Set<string>();
+  let unsure = false;
+  for (const w of shellWordChars(command)) {
+    const braced = expandBraces(w);
+    if (!braced) {
+      unsure = true;
+      names.add(w.map((x) => x.c).join(''));
+      continue;
+    }
+    for (const b of braced) {
+      const plain = expandBrackets(b, false);
+      if (!plain) {
+        unsure = true;
+        names.add(b.map((x) => x.c).join(''));
+      } else plain.forEach((n) => names.add(n));
+      if (b.some((x) => x.lit && x.c === '[')) expandBrackets(b, true)?.forEach((n) => names.add(n));
+    }
+    if (names.size > SPELLINGS_PER_COMMAND) return { names: [...names], unsure: true };
+  }
+  return { names: [...names], unsure };
+}
+
+/**
+ * Tokens for path and credential checks: words as written, as the shell joins them and as the shell spells them
+ * (shellSpellings), split further on = and ,. `unsure`: a word could not be spelled out.
+ */
+function pathTokens(command: string): { tokens: string[]; unsure: boolean } {
+  const out = new Set<string>();
+  const cleaned = command.replace(/[|&;<>()`{}]/g, ' ');
+  const spelled = shellSpellings(command);
+  for (const w of [...words(cleaned), ...joinedWords(cleaned), ...spelled.names]) {
+    for (const part of w.split(/[=,]/)) if (part.trim()) out.add(part.trim());
+  }
+  return { tokens: [...out], unsure: spelled.unsure };
 }
 
 function commandWord(w: string): string {
@@ -559,8 +768,349 @@ function isRootOrHome(abs: string): boolean {
   return sameOrInside(HOME, abs); // the user folder itself or one of its parents
 }
 
-/** Analyse a shell command: hard denies and the categories that set risk and rememberability. */
-export function analyseShell(command: string, ctx: ToolContext, depth = 0): ShellInfo {
+/** A network tool given this computer and one of Dashed's ports as separate words (nc 127.0.0.1 4650, -Port 4650). */
+function reachesDashedPort(args: string[]): boolean {
+  const local = args.some((a) => {
+    const host = a.replace(/^-{1,2}[a-z]+[=:]/i, '');
+    if (!/[a-z.:]/i.test(host)) return false; // a bare number is a count or a port, not a host
+    try {
+      const h = new URL(`http://${host}`).hostname;
+      return isLoopbackHost(h) || h === '0.0.0.0' || h === '[::]';
+    } catch {
+      return false;
+    }
+  });
+  if (!local) return false;
+  const ports = blockedPorts();
+  return args.some((a) => ports.has(a.replace(/^-{1,2}p(ort)?[=:]/i, '')));
+}
+
+/** MCP shell tools (desktop-commander start_process and the like) run PowerShell by default on Windows. */
+const MCP_SHELL_IS_PS = process.platform === 'win32';
+
+/** PowerShell commands and aliases that read, write, copy, move, list or open files named by a path argument. */
+const PS_FILE_COMMANDS = new Set([
+  'get-content', 'gc', 'cat', 'type', 'set-content', 'sc', 'add-content', 'ac', 'out-file', 'tee-object', 'tee', 'copy-item', 'copy',
+  'cp', 'cpi', 'move-item', 'move', 'mv', 'mi', 'remove-item', 'rm', 'del', 'erase', 'rd', 'rmdir', 'ri', 'rename-item', 'ren',
+  'rni', 'new-item', 'ni', 'get-item', 'gi', 'get-childitem', 'gci', 'ls', 'dir', 'select-string', 'sls', 'import-csv', 'ipcsv',
+  'export-csv', 'epcsv', 'import-clixml', 'export-clixml', 'invoke-item', 'ii', 'get-filehash', 'format-hex', 'fhx',
+  'expand-archive', 'compress-archive', 'import-powershelldatafile', 'start-process', 'saps', 'start',
+]);
+
+/** PowerShell parameters whose value is never a file path (a search pattern, a filter, text to write, a count). */
+const PS_NON_PATH_PARAMS = ['pattern', 'filter', 'value', 'encoding', 'include', 'exclude', 'itemtype', 'totalcount', 'tail', 'head', 'first', 'last', 'readcount', 'delimiter', 'context'];
+/** PowerShell parameters that take a path: an abbreviation that could mean one of these counts as a path. */
+const PS_PATH_PARAMS = ['path', 'literalpath', 'pspath', 'lp', 'filepath', 'destination', 'newname'];
+
+function psNonPathParam(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.length >= 2 && PS_NON_PATH_PARAMS.some((p) => p.startsWith(n)) && !PS_PATH_PARAMS.some((p) => p.startsWith(n));
+}
+
+/** The arguments after a PowerShell command name, quotes and brackets kept, up to the end of the group it sits in. */
+function psArgs(s: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    const start = i;
+    let depth = 0;
+    let closed = false;
+    for (; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '`') i++;
+      else if (ch === "'") {
+        const j = s.indexOf("'", i + 1);
+        i = j < 0 ? s.length : j;
+      } else if (ch === '"') {
+        let j = i + 1;
+        while (j < s.length && s[j] !== '"') j += s[j] === '`' ? 2 : 1;
+        i = j;
+      } else if (ch === '(' || ch === '{') depth++;
+      else if (ch === ')' || ch === '}') {
+        if (depth === 0) {
+          closed = true;
+          break;
+        }
+        depth--;
+      } else if (depth === 0 && /\s/.test(ch)) break;
+    }
+    if (i > start) out.push(s.slice(start, Math.min(i, s.length)));
+    if (closed) break;
+  }
+  return out;
+}
+
+/** Why a PowerShell path value is a wildcard (a bracket class, or ? without *) that can match a credential name, or null. */
+function psWildcardReason(value: string): string | null {
+  const name = value.replace(/^(['"])([^]*)\1$/, '$2').split(/[\\/]/).pop() ?? '';
+  if (!name.includes('[') && !(name.includes('?') && !name.includes('*'))) return null;
+  // As a wildcard: a closed bracket class is any one character, * any run, ? one; everything else is literal.
+  let glob = '';
+  for (let i = 0; i < name.length; i++) {
+    const close = name[i] === '[' ? name.indexOf(']', i + 2) : -1;
+    if (close > 0) {
+      glob += '.';
+      i = close;
+    } else glob += name[i] === '*' ? '.*' : name[i] === '?' ? '.' : name[i].replace(/[.*+?^${}()|[\]\\]/, '\\$&');
+  }
+  const re = new RegExp(`^${glob}$`, 'i');
+  return CREDENTIAL_SAMPLES.some((n) => re.test(n)) ? 'This command uses a wildcard that could reach a credential file, so it is never allowed.' : null;
+}
+
+/**
+ * How a PowerShell command builds text while it runs. `dynamic`: it is anything more than a command with bare words,
+ * -Parameters and quoted literals (no $variable other than $env:X and $HOME, no backtick, bracket, operator, method
+ * call, splatting or here-string), so Dashed cannot see what it touches: high risk, never remembered. `deny`: a file command (Get-Content,
+ * Set-Content, Copy-Item ... and [IO.File] methods, a Module\ prefix allowed) gets a built value as its path, or a
+ * wildcard in its path can match a credential name. Search patterns, filters and text to write are not paths.
+ */
+function psBuiltPath(command: string, depth = 0): { deny?: string; dynamic: boolean } {
+  const built = 'This PowerShell command builds a file name while it runs, so Dashed cannot see which file it reads or writes. It is never allowed: write the path out in full.';
+  // $env:X and $HOME are read like any path variable, unless the command sets an environment variable itself.
+  const setsEnv = /\$\{?env:\w+\}?\s*=(?!=)|(set|new)-item\s+(-path\s+)?['"]?env:|setenvironmentvariable/i.test(command);
+  const whole = setsEnv ? command : command.replace(/\$\{env:\w+\}|\$env:\w+|\$home\b/gi, '');
+  // Quoted text emptied, so a regex or a message inside quotes is not read as code. Only single quotes stop $variables.
+  const unquoted = (s: string): string => s.replace(/"(?:`[^]|[^"`])*"|'[^']*'/g, (q) => q[0] + q[0]);
+  const noSingle = (s: string): string => s.replace(/"(?:`[^]|[^"`])*"|'[^']*'/g, (q) => (q[0] === "'" ? "''" : q));
+  const builds = (s: string): boolean => {
+    const u = unquoted(s);
+    return (
+      /['"]\s*\+|\+\s*['"]/.test(u) ||
+      (/\{\d+\}/.test(s) && /\s-f\b/i.test(u)) ||
+      /-join\b/i.test(u) ||
+      /['")]\.\w+\s*\(/.test(u) || // a method call on a string ('.eXv'.Replace('X','n'))
+      /\$(?=[\w{(?^$])|`/.test(noSingle(s))
+    );
+  };
+  // Allow-list: only bare words, -Parameters and quoted literals keep a command's normal ask. Brackets of any kind,
+  // a method or property on a string, operators, the call operator, splatting, here-strings, or a statement that
+  // starts with a string (an expression, not a command) make it dynamic.
+  const u = unquoted(whole);
+  const plain =
+    !/[()[\]{}]/.test(u) &&
+    !/(?:''|"")\.\w/.test(u) &&
+    !/(?:^|[\s=,;|])@/.test(u) &&
+    !/(?:^|[\s;|])&(?!&)/.test(u) &&
+    !/(?:^|\s)-(?:f|[ci]?join|[ci]?replace|[ci]?split)(?![\w-])/i.test(u) &&
+    !/(?:^|\s|''|"")\+|\+(?:\s|''|""|$)/.test(u) &&
+    !whole.split(/\r?\n|[;|]|&&/).some((s) => /^\s*['"]/.test(s)) &&
+    !/[^\x00-\x7f]/.test(u); // a letter outside ASCII, outside quotes, may be read by PowerShell as something else
+  let dynamic = builds(whole) || !plain;
+  // A command that starts PowerShell with its script in quotes: check that script as PowerShell too.
+  if (depth < 3 && /\b(powershell|pwsh)(\.exe)?\b/i.test(whole)) {
+    for (const q of whole.match(/"(?:`[^]|[^"`])*"|'[^']*'/g) ?? []) {
+      const sub = psBuiltPath(q.slice(1, -1), depth + 1);
+      if (sub.deny) return sub;
+      dynamic ||= sub.dynamic;
+    }
+  }
+  for (const step of whole.split(/\r?\n|[;|]|&&/)) {
+    const starts: { at: number; name: string }[] = [];
+    const re = /(?:^|[=({]|&\s*["']?)\s*(?:[A-Za-z][\w.]*\\)?([A-Za-z][\w-]*)(?=$|[\s)"'])/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(step))) {
+      // Past the closing quote of a quoted name (& 'Get-Content').
+      const q = /^&\s*(["'])/.exec(m[0].trimStart())?.[1];
+      if (PS_FILE_COMMANDS.has(m[1].toLowerCase())) starts.push({ at: m.index + m[0].length + (q && step[m.index + m[0].length] === q ? 1 : 0), name: m[1].toLowerCase() });
+    }
+    const io = /\[(system\.)?io\.(file|directory|path)\]::\w+/i.exec(step);
+    if (io) starts.push({ at: io.index + io[0].length, name: 'io' });
+    for (const { at, name } of starts) {
+      const args = psArgs(step.slice(at));
+      let positional = 0;
+      for (let k = 0; k < args.length; k++) {
+        const param = /^-([A-Za-z][\w-]*)(:?)([^]*)$/.exec(args[k]);
+        let value: string | undefined;
+        let isPath: boolean;
+        if (param) {
+          value = param[2] ? param[3] : args[k + 1] !== undefined && !/^-[A-Za-z]/.test(args[k + 1]) ? args[++k] : undefined;
+          isPath = !psNonPathParam(param[1]);
+        } else {
+          value = args[k];
+          // Select-String's first positional argument is its search pattern.
+          isPath = !((name === 'select-string' || name === 'sls') && positional === 0);
+          positional++;
+        }
+        if (!value || !isPath) continue;
+        if (builds(value)) return { deny: built, dynamic: true };
+        const wild = psWildcardReason(value);
+        if (wild) return { deny: wild, dynamic: true };
+      }
+    }
+  }
+  return { dynamic };
+}
+
+/** Why a Bash word with an unquoted ? wildcard (and no *) can match a credential file name, or null. */
+function questionWildcardReason(command: string): string | null {
+  for (const w of shellWordChars(command)) {
+    if (!w.some((x) => !x.lit && x.c === '?') || w.some((x) => !x.lit && x.c === '*')) continue;
+    const slash = w.map((x) => x.c).lastIndexOf('/');
+    const name = w.slice(slash + 1);
+    let glob = '';
+    for (let i = 0; i < name.length; i++) {
+      const x = name[i];
+      const cls = !x.lit && x.c === '[' ? bracketClass(name, i, false) : undefined;
+      if (cls === null) {
+        glob += '.';
+        i = name.findIndex((y, j) => j > i && !y.lit && y.c === ']');
+        if (i < 0) break;
+      } else if (cls) {
+        glob += `[${cls.chars.map((c) => c.replace(/[\\\]^-]/g, '\\$&')).join('')}]`;
+        i = cls.end;
+      } else glob += !x.lit && x.c === '?' ? '.' : x.c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    const re = new RegExp(`^${glob}$`, 'i');
+    if (CREDENTIAL_SAMPLES.some((n) => re.test(n))) return 'This command uses a wildcard that could reach a credential file, so it is never allowed.';
+  }
+  return null;
+}
+
+/**
+ * Whether a command reads the user's or the machine's stored environment variables, where keys and tokens are kept:
+ * the Environment registry keys (reg, PowerShell's registry drives, Microsoft.Win32.Registry), Win32_Environment, or
+ * GetEnvironmentVariable(s) with any scope argument. The process's own environment is not covered.
+ */
+function readsStoredEnvironment(command: string): boolean {
+  if (/\b(hkcu|hkey_current_user|hklm|hkey_local_machine)\b|registry\]?\s*::\s*(currentuser|localmachine)\b/i.test(command) && /environment/i.test(command)) return true;
+  if (/\bwin32_environment\b/i.test(command) || /\bwmic(\.exe)?\b[^\n]*\benvironment\b/i.test(command)) return true;
+  const re = /getenvironmentvariable(s?)\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(command))) {
+    const rest = command.slice(m.index + m[0].length);
+    // Only GetEnvironmentVariable('NAME') and GetEnvironmentVariables(), which read the process, are left to the usual checks.
+    const processOnly = m[1] ? /^\s*\(\s*\)/.test(rest) : /^\s*\(\s*('[^',()]*'|"[^",()]*"|[\w$:]+)\s*\)/.test(rest);
+    if (!processOnly) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a command reads the user registry (HKCU, HKEY_USERS), where keys and tokens are kept: a reg query, export,
+ * save, copy or compare (reg in any spelling) of any key but a plain HKLM, HKCR or HKCC key, or the user hives through
+ * PowerShell's registry provider (HKCU:, HKU:, Registry::...) or Microsoft.Win32.Registry.
+ */
+function readsUserRegistry(command: string): boolean {
+  if (/\b(hkcu|hku):|registry::\s*\\*(hkcu|hku)\b|\b(hkey_current_user|hkey_users)\b|registry(hive)?\]\s*::\s*(currentuser|users)\b|\bopen(remote)?basekey\b/i.test(command)) return true;
+  // cmd's ^ and quotes are removed first, so "re"g and r^eg read as reg.
+  const text = command.replace(/[\^"']/g, '');
+  // Read without backslashes too, as Bash does (r\eg, HK\CU): a statement that runs reg and has a word starting with a
+  // user hive (HKCU\Software reads as HKCUSoftware there).
+  for (const statement of text.replace(/\\/g, '').split(/[\n;&|]/)) {
+    if (/(?:^|[\s/(=,])reg(?:\.exe)?(?=\s|$)/i.test(statement) && /\b(hkcu|hku|hkey_current_user|hkey_users)/i.test(statement)) return true;
+  }
+  for (const statement of text.split(/[\n;&|]/)) {
+    const reg = /(?:^|[\s\\/(=,])reg(?:\.exe)?(?=\s|$)/i.exec(statement);
+    if (!reg) continue;
+    if (/\b(hkcu|hku)\b/i.test(statement)) return true;
+    // The key a read names (Start-Process reg -ArgumentList ... too) must be written out and be a machine key.
+    const sub = /^\s+(?:-\w+[:\s]+)*(query|export|save|copy|compare)\b([^]*)/i.exec(statement.slice(reg.index + reg[0].length));
+    if (!sub) continue;
+    const keys = sub[2].split(/[\s,()@]+/).filter(Boolean);
+    for (const key of keys.slice(0, /^(copy|compare)$/i.test(sub[1]) ? 2 : 1)) {
+      if (key !== '/?' && !/^(\\\\[^\\]+\\)?(hklm|hkey_local_machine|hkcr|hkey_classes_root|hkcc|hkey_current_config)(\\|$)/i.test(key)) return true;
+    }
+  }
+  return false;
+}
+
+/** -EncodedCommand or -EncodedArguments in any spelling PowerShell accepts: any prefix, -ec, -ea, with -, -- or /. */
+function encodedSwitch(arg: string): boolean {
+  const m = /^(?:--?|\/)([a-z]+)(?::|$)/i.exec(arg);
+  if (!m) return false;
+  const f = m[1].toLowerCase();
+  return f === 'ec' || f === 'ea' || 'encodedcommand'.startsWith(f) || 'encodedarguments'.startsWith(f);
+}
+
+/** powershell.exe switches that take no value. */
+const PS_NO_VALUE = ['noprofile', 'nologo', 'noninteractive', 'noexit', 'nop', 'noni', 'sta', 'mta', 'login', 'interactive', 'help', '?'];
+
+/**
+ * Whether powershell or pwsh's own switches, before the command or script it runs, include an encoded command. A
+ * quoted argument list (Start-Process powershell -ArgumentList '-enc ...') is read word by word. What follows -Command,
+ * -File or the first word that is not a switch or its value is the command itself (-ea there is -ErrorAction).
+ */
+function hasEncodedSwitch(args: string[]): boolean {
+  const words = args.flatMap((a) => (/^(--?|\/)/.test(a) ? a.split(/[\s,]+/).filter(Boolean) : [a]));
+  let takesValue = false;
+  for (const w of words) {
+    if (!/^(--?|\/)/.test(w)) {
+      if (!takesValue) return false;
+      takesValue = false;
+      continue;
+    }
+    if (encodedSwitch(w)) return true;
+    const f = /^(?:--?|\/)([a-z?]+)/i.exec(w)?.[1].toLowerCase() ?? '';
+    if (/^(c|co|com|comm|comma|comman|command|commandwithargs|cwa|f|fi|fil|file)$/.test(f)) return false;
+    takesValue = !w.includes(':') && !PS_NO_VALUE.some((n) => n === f || (f.length >= 3 && n.startsWith(f)));
+  }
+  return false;
+}
+
+/** Commands that move the shell to another folder. popd and Pop-Location go back to a folder Dashed cannot see. */
+const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location', 'popd', 'pop-location']);
+
+/** Whether a cd / Set-Location / pushd stays inside the run folder. No target, -, ~, +N, a drive such as HKCU: or two targets: no. */
+function locationInside(args: string[], ctx: ToolContext): boolean {
+  let target: string | undefined;
+  const loose: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (/^-(path|literalpath|lp|pspath)(:|$)/i.test(a)) {
+      target = a.includes(':') ? a.slice(a.indexOf(':') + 1) : args[++i];
+    } else if (a === '-') return false;
+    else if (!a.startsWith('-')) loose.push(a);
+  }
+  if (target === undefined) {
+    if (loose.length !== 1) return false;
+    target = loose[0];
+  } else if (loose.length) return false;
+  if (!target || target.startsWith('~') || /^[+-]\d+$/.test(target) || /^[^\\/]{2,}:/.test(target)) return false;
+  return sameOrInside(resolveAgentPath(target, ctx), cwdOf(ctx));
+}
+
+/** PowerShell's own quote, dash and space characters, as PowerShell itself reads them. */
+function psOwnAscii(s: string): string {
+  return s
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E]/g, '"')
+    .replace(/[\u2013\u2014\u2015]/g, '-')
+    .replace(/[\u2028\u2029]/g, '\n')
+    .replace(/[\u0085\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+}
+
+/** Every Unicode quote, dash and space look-alike changed to ASCII. */
+function lookalikesAscii(s: string): string {
+  return psOwnAscii(s)
+    .replace(/[\u201F\u2032\u2035\uFF07]/g, "'")
+    .replace(/[\u2033\u2036\uFF02]/g, '"')
+    .replace(/[\u2010\u2011\u2012\u2212\uFE58\uFE63\uFF0D]/g, '-');
+}
+
+/**
+ * Analyse a shell command: hard denies and the categories that set risk and rememberability. `ps`: the command runs in
+ * PowerShell (the PowerShell tool, or an MCP shell tool on Windows); a command that starts powershell or pwsh is too.
+ * A command with Unicode quotes, dashes or spaces is checked twice: with every look-alike made ASCII, and as the shell
+ * itself reads it (PowerShell's own quotes and dashes made ASCII; Bash reads them as plain letters). Either deny counts.
+ */
+export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = false): ShellInfo {
+  const forms = [...new Set([lookalikesAscii(command), ps ? psOwnAscii(command) : command])];
+  if (forms.length === 1 && forms[0] === command) return analyseShellText(command, ctx, depth, ps);
+  const all = forms.map((f) => analyseShellText(f, ctx, depth, ps));
+  const denied = all.find((r) => r.deny);
+  if (denied) return denied;
+  return all.reduce((a, r) => ({
+    network: a.network || r.network,
+    push: a.push || r.push,
+    install: a.install || r.install,
+    remove: a.remove || r.remove,
+    compound: a.compound || r.compound,
+    dynamic: a.dynamic || r.dynamic,
+  }));
+}
+
+function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: boolean): ShellInfo {
   const info: ShellInfo = { network: false, push: false, install: false, remove: false, dynamic: false, compound: /[;&|`\n<>]|\$\(/.test(command) };
   const lower = command.toLowerCase();
   const set = (reason: string): ShellInfo => ({ ...info, deny: reason });
@@ -575,19 +1125,44 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
   if (/frombase64string/i.test(command) && /\b(iex|invoke-expression|invoke-command|start-process)\b/i.test(command)) return set('Decoding hidden text and running it is never allowed.');
   if (dashedPortInCommand().test(command)) return set('Agents may never reach Dashed itself.');
   if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
+  if (readsStoredEnvironment(command)) {
+    return set('Reading the user or machine environment variables is never allowed: that is where keys and tokens are kept.');
+  }
+  if (readsUserRegistry(command)) {
+    return set('Reading the user registry (HKCU or HKEY_USERS), or a registry key Dashed cannot see, is never allowed: that is where keys and tokens are kept.');
+  }
+  if (ps || /\b(powershell|pwsh)(\.exe)?\b/i.test(command)) {
+    const built = psBuiltPath(command);
+    if (built.deny) return set(built.deny);
+    if (built.dynamic) info.dynamic = true;
+  }
+  if (!ps) {
+    const why = questionWildcardReason(command);
+    if (why) return set(why);
+  }
 
   for (const segment of splitSegments(command)) {
     let ws = words(segment);
+    const assigned = ws.length;
     while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1); // VAR=value prefixes
-    while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) ws = ws.slice(1);
+    const prefixed = ws.length < assigned; // CDPATH=.. cd src goes where CDPATH says
+    while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) {
+      const wrapper = commandWord(ws[0]);
+      ws = ws.slice(1);
+      // builtin -- cd, command -p cd: the options of these two come before the command they run.
+      if (wrapper === 'builtin' || wrapper === 'command') while (ws.length && ws[0].startsWith('-')) ws = ws.slice(1);
+    }
     if (!ws.length) continue;
     const word = commandWord(ws[0]);
     const args = ws.slice(1);
     const largs = args.map((a) => a.toLowerCase());
 
+    // A change of folder out of the run folder: the shell keeps it for later commands, so it is never remembered.
+    if (LOCATION_WORDS.has(word) && (prefixed || word === 'popd' || word === 'pop-location' || !locationInside(args, ctx))) info.dynamic = true;
+
     // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
     if (SHELL_HOSTS.has(word)) {
-      if ((word === 'powershell' || word === 'pwsh') && largs.some((a) => /^-(e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)$/.test(a))) {
+      if ((word === 'powershell' || word === 'pwsh') && hasEncodedSwitch(largs)) {
         return set('Encoded PowerShell commands hide what they do, so they are never allowed.');
       }
       info.compound = true;
@@ -652,7 +1227,10 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
     }
 
     // Network and installs.
-    if (NET_WORDS.has(word)) info.network = true;
+    if (NET_WORDS.has(word)) {
+      if (reachesDashedPort(args)) return set('Agents may never reach Dashed itself.');
+      info.network = true;
+    }
     if (['npm', 'pnpm', 'yarn', 'bun'].includes(word)) {
       const sub = largs[0] ?? '';
       if (['i', 'install', 'add', 'ci', 'update', 'up', 'upgrade', 'dlx', 'x', 'exec', 'create', 'init'].includes(sub) || (word === 'yarn' && !sub)) info.install = true;
@@ -681,7 +1259,16 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
   }
 
   // Every token: credential files and protected areas are never touched by a command.
-  for (const token of pathTokens(command)) {
+  const tokens = pathTokens(command);
+  // A word that cannot be spelled out is a wildcard: high risk and never remembered.
+  if (tokens.unsure) info.dynamic = true;
+  // Words of git commands, where NAME~1 is a revision, not a file (except git diff --no-index, which reads files).
+  const gitWords = new Set<string>();
+  for (const segment of splitSegments(command)) {
+    const ws = words(segment);
+    if (commandWord(ws[0] ?? '') === 'git' && !ws.includes('--no-index')) ws.slice(1).forEach((w) => gitWords.add(w));
+  }
+  for (const token of tokens.tokens) {
     const expanded = expandVars(token);
     const name = expanded.split(/[\\/]/).pop() ?? '';
     if (isCredentialName(name)) return set(`This command touches ${name}, a credential file. Dashed never lets agents near credential files.`);
@@ -693,13 +1280,19 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0): Shel
       if (why) return set(why);
       continue;
     }
-    const pathish = /[\\/]/.test(expanded) || expanded.startsWith('~') || expanded.startsWith('.') || /^[a-zA-Z]:/.test(expanded);
+    // ~<digit> marks an 8.3 short name (ENV~1 is .env), so it is resolved like any path.
+    const pathish = /[\\/]/.test(expanded) || expanded.startsWith('~') || expanded.startsWith('.') || /^[a-zA-Z]:/.test(expanded) || /~\d/.test(expanded);
     if (!pathish) continue;
     if (isNetworkPath(expanded)) return set('Network paths are not allowed.');
     const abs = resolveAgentPath(expanded, ctx);
     const cred = credentialReason(abs, ctx);
     if (cred) return set(cred);
     if (sameOrInside(abs, CLAUDE_DIR) && !inAny(abs, ctx.readRoots)) return set('Agents never touch Claude Code settings (~/.claude) from a command.');
+    // A short name names whatever file has it in the folder it is read in, and that file can change at any time (a
+    // file named "npm rc" gets the short name .npmrc has elsewhere). Outside git, where NAME~1 is a revision such as
+    // HEAD~1, every such word as written is high risk and never remembered. ($env:TEMP may expand to a short name of
+    // the server's own; that is not a word the agent wrote.)
+    if (/~\d/.test(token) && !gitWords.has(token)) info.dynamic = true;
   }
 
   if (/https?:\/\/|\bftp:\/\//i.test(command) || /net\.webclient|downloadstring|downloadfile/i.test(command)) info.network = true;
@@ -766,7 +1359,7 @@ function checkShell(toolName: string, input: Input, ctx: ToolContext): PolicyVer
   if (!ctx.agent.allowShell) return deny('This agent is not allowed to run commands.');
   const command = str(input.command);
   if (!command.trim()) return deny('That command is empty.');
-  const info = analyseShell(command, ctx);
+  const info = analyseShell(command, ctx, 0, toolName === 'PowerShell');
   if (info.deny) return deny(info.deny);
   const key = shellKey(command, info);
   const high = info.network || info.push || info.install || info.remove || info.dynamic;
@@ -779,7 +1372,7 @@ function checkShell(toolName: string, input: Input, ctx: ToolContext): PolicyVer
         : info.remove
           ? 'This command deletes or discards files.'
           : info.dynamic
-            ? 'This command uses wildcards or variables, so Dashed cannot see exactly which files it touches.'
+            ? 'This command uses wildcards or variables, or builds text while it runs, so Dashed cannot see exactly which files it touches.'
             : 'Commands can change files on this computer, so each one waits for you unless you have allowed it.';
   return ask({
     risk: high ? 'high' : 'medium',
@@ -911,8 +1504,38 @@ function isLoopbackHost(hostname: string): boolean {
   return !!v4 && Number(v4[1]) === 127;
 }
 
-/** Argument names that carry a web address to a browser tool: url, href, uri, their plurals, and any name ending in "url". */
-const isBrowserUrlKey = (k: string): boolean => /^(url|href|uri)s?$/i.test(k) || /url$/i.test(k);
+/**
+ * Argument names that carry a web address to a browser tool: url, href, uri, their plurals, any name ending in "url",
+ * and upstream (browser_route fetches its responses from there).
+ */
+const isBrowserUrlKey = (k: string): boolean => /^(url|href|uri)s?$/i.test(k) || /url$/i.test(k) || /^upstream$/i.test(k);
+
+/** Argument names of Playwright tools that name a file the browser reads or writes (Playwright MCP 0.0.87). */
+const BROWSER_FILE_KEYS = new Set(['filename', 'bodyfile', 'paths']);
+
+/** Every file name a browser tool was given, nested objects and lists included (a few levels deep). */
+function browserFiles(input: Input): string[] {
+  const out: string[] = [];
+  const visit = (v: unknown, named: boolean, depth: number): void => {
+    if (depth > 4 || out.length > 50) return;
+    if (typeof v === 'string') {
+      if (named && v.trim()) out.push(v.trim());
+    } else if (Array.isArray(v)) v.slice(0, 50).forEach((x) => visit(x, named, depth + 1));
+    else if (isRecord(v)) for (const [k, x] of Object.entries(v)) visit(x, BROWSER_FILE_KEYS.has(k.toLowerCase()), depth + 1);
+  };
+  visit(input, false, 0);
+  return out;
+}
+
+/** A browser_route that answers the page from a site off this computer. */
+function routesOffComputer(tool: string, input: Input): boolean {
+  if (tool !== 'browser_route' || !str(input.upstream).trim()) return false;
+  try {
+    return !isLoopbackHost(new URL(str(input.upstream).trim()).hostname);
+  } catch {
+    return true;
+  }
+}
 
 /** Every web address a browser tool was given, nested objects and lists included (a few levels deep). */
 function browserUrls(input: Input): string[] {
@@ -946,6 +1569,35 @@ function checkPlaywright(tool: string, input: Input, ctx: ToolContext): PolicyVe
   for (const u of browserUrls(input)) {
     const why = browserUrlReason(u, ctx);
     if (why) return deny(why);
+  }
+  // Files the browser reads or writes (a response body, saved storage state, a snapshot): the same credential checks as
+  // any other tool. Playwright resolves relative names in the agent's working folder.
+  const files = browserFiles(input);
+  for (const f of files) {
+    if (hasHiddenUnicode(f)) return deny('An argument contains hidden Unicode characters.');
+    if (isNetworkPath(f)) return deny('Network paths are not allowed.');
+    const why = writtenCredentialReason(f) ?? credentialReason(resolveAgentPath(f, ctx), ctx);
+    if (why) return deny(why);
+  }
+  if (routesOffComputer(tool, input)) {
+    return ask({
+      risk: 'medium',
+      title: `${ctx.agent.name} wants the browser to answer requests from another site`,
+      action: `${str(input.pattern)} from ${str(input.upstream)}`,
+      reason: 'The page would be answered by that web address, and what the page sends would go there too.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
+  }
+  if (tool === 'browser_drop' && files.length) {
+    return ask({
+      risk: 'high',
+      title: `${ctx.agent.name} wants to drop ${files.length === 1 ? 'a file' : `${files.length} files`} onto a page`,
+      action: files.join('\n'),
+      reason: 'Dropping files on a page sends them from this PC to that website.',
+      canAllowForRun: false,
+      canGrant: false,
+    });
   }
   if (tool === 'browser_file_upload') {
     const paths = Array.isArray(input.paths) ? input.paths.filter((p): p is string => typeof p === 'string') : [];
@@ -1043,7 +1695,124 @@ function checkDashedTool(name: string, input: Input, ctx: ToolContext): PolicyVe
 }
 
 /** Argument names that carry a file path, a file address or a web address to an MCP tool. */
-const MCP_PATH_KEYS = new Set(['uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris']);
+const MCP_PATH_KEYS = new Set([
+  'uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris',
+  'source', 'sources', 'destination', 'src', 'dest', 'file_paths', 'filepaths', 'filenames', 'directory', 'dir', 'folder', 'cwd',
+]);
+/** Argument names that may hold a mail or app folder (/Inbox) rather than a file path. */
+const MCP_FOLDER_KEYS = new Set(['folder', 'folders', 'mailbox']);
+/** Argument names that may name a file without being a path name: target, outputPath, name, from, attachment ... */
+const isFileArgKey = (k: string): boolean => /path|file|dir|folder|source|src|dest|target|location|attachment|document|name|^from$|^cwd$|^root$/i.test(k);
+/** How far into nested arguments the check looks. Bigger arguments count as naming a place outside the folders. */
+const MCP_ARG_MAX_DEPTH = 12;
+const MCP_ARG_MAX_NODES = 20_000;
+const MCP_ARG_MAX_CHARS = 1_000_000;
+/** How many paths are looked up on disk (links, 8.3 names, which folder they are in). More make the call wait for you. */
+const MCP_ARG_MAX_RESOLVED = 32;
+
+/** Why a path names a credential as written (its name, a key folder, a git config), or null. No disk access. */
+function writtenCredentialReason(raw: string): string | null {
+  let p = raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+  if (/^file:/i.test(p)) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      return null; // reported as an invalid file address by the full check
+    }
+  }
+  if (/[$%~]/.test(p)) p = expandVars(p);
+  const parts = p.split(/[\\/]+/).filter(Boolean);
+  const name = parts[parts.length - 1] ?? '';
+  if (isCredentialName(name)) return `${name} is a credential file. Dashed never lets agents read or change credential files.`;
+  const segs = parts.map(cleanName);
+  if (segs.some((s) => CREDENTIAL_FOLDERS.has(s))) return 'That folder holds keys and credentials. Dashed never lets agents into it.';
+  if (segs.length >= 2 && segs[segs.length - 1] === 'config' && segs[segs.length - 2] === '.git') {
+    return 'A git config file can hold access tokens, so agents never read it. Use the Dashed git tools instead.';
+  }
+  return null;
+}
+
+/**
+ * The path a value reaches, worked out from its text alone: variables and ~ expanded, both slash styles read as one,
+ * and . and .. collapsed the way Windows does before it opens a file (only an exact .. climbs, never above the start).
+ * Drive (C:/), rooted (/x) and Git Bash (/c/) forms keep their start. Network paths are returned as written: they are
+ * refused anyway. Every check on a path argument runs on this form, so /zzz/../Users is judged as /Users.
+ */
+function lexicalPath(raw: string): string {
+  let s = raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+  if (/[$%~]/.test(s)) s = expandVars(s);
+  if (isNetworkPath(s)) return s;
+  s = stripLongPrefix(s);
+  if (/^~(?=$|[\\/])/.test(s)) s = HOME + s.slice(1);
+  s = s.replace(/\\/g, '/');
+  const drive = /^[a-zA-Z]:/.exec(s)?.[0] ?? '';
+  const rest = s.slice(drive.length);
+  return rest ? drive + path.posix.normalize(rest) : s;
+}
+
+/** sameOrInside with each path looked up on disk once per check. */
+type Inside = (child: string, parent: string) => boolean;
+function memoInside(): Inside {
+  const seen = new Map<string, string>();
+  const canon = (p: string): string => {
+    let c = seen.get(p);
+    if (c === undefined) {
+      c = canonical(p);
+      seen.set(p, c);
+      seen.set(c, c);
+    }
+    return c;
+  };
+  return (child, parent) => pathInside(canon(child), canon(parent));
+}
+
+/**
+ * A value that starts at the root of the drive (/Inbox, /api/v1) is a file path only when its first folder exists there.
+ * Give it the lexicalPath form, so /zzz/../Users is judged by Users. Answers are kept for one check, so a long list of
+ * routes costs one look at the disk.
+ */
+function rootPathChecker(): (v: string) => boolean {
+  const seen = new Map<string, boolean>();
+  return (v) => {
+    if (!/^[\\/](?![\\/])/.test(v) || /^\/[a-zA-Z]\//.test(v)) return true;
+    const first = v.split(/[\\/]+/).filter(Boolean)[0];
+    if (!first) return true; // the root itself
+    const key = first.toLowerCase();
+    let real = seen.get(key);
+    if (real === undefined) {
+      real = fs.existsSync(path.resolve(path.sep, first));
+      seen.set(key, real);
+    }
+    return real;
+  };
+}
+
+/** The result of inspectMcpArgs for the input of the check in progress: one tool call is looked at once. */
+let mcpArgsMemo: WeakMap<object, McpArgs> | null = null;
+
+/** A value under any argument name that is plainly a path on this computer: C:\..., /c/..., ~/..., \\server\..., file:, %VAR%\... */
+function looksLikeLocalPath(v: string): boolean {
+  if (v.length > 4096 || /[\r\n]/.test(v)) return false;
+  return (
+    /^[a-zA-Z]:[\\/]/.test(v) ||
+    /^\/[a-zA-Z]\//.test(v) ||
+    /^~[\\/]/.test(v) ||
+    /^\\\\[^\\]/.test(v) ||
+    /^file:/i.test(v) ||
+    /^(%[A-Za-z_][\w()]*%|\$env:[A-Za-z_]\w*|\$\{?[A-Za-z_]\w*\}?)[\\/]/i.test(v)
+  );
+}
+
+/** A value that may name a file (a relative path, a path that starts at a root, or an 8.3 short name): its credential name is checked. */
+function mayNameCredential(v: string): boolean {
+  if (v.length > 4096 || /\s/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || isNetworkPath(v)) return false;
+  return /[\\/]/.test(v) || v.startsWith('.') || /~\d/.test(v); // ~<digit>: an 8.3 short name (ENV~1)
+}
+
+/** A value that may name a file and is worth looking up on disk: a parent folder, an 8.3 short name, or a path from a root. */
+function looseNeedsResolving(v: string): boolean {
+  return /^[\\/~%$]/.test(v) || v.split(/[\\/]+/).some((s) => s === '..' || /~\d/.test(s));
+}
 
 interface McpArgs {
   deny?: string;
@@ -1055,17 +1824,110 @@ interface McpArgs {
   any: boolean;
 }
 
-/** Look at the string arguments that name files or addresses: credentials and local addresses are denied. */
+/**
+ * Look at the string arguments that name files or addresses, at any depth: credentials and local addresses are denied.
+ * Values under a path name (path, url, source ...) are paths or addresses. Under any other name, a value that is plainly a
+ * path on this computer is checked as a path, and a value that may name a file has its credential name checked.
+ */
 function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
+  const hit = mcpArgsMemo?.get(input);
+  if (hit) return hit;
+  const res = inspectMcpArgsOnce(input, ctx);
+  mcpArgsMemo?.set(input, res);
+  return res;
+}
+
+function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   const res: McpArgs = { outside: false, hasUrl: false, any: false };
-  const values: string[] = [];
-  const visit = (v: unknown): void => {
+  // Values under a path name, or plainly paths. `exempt`: under a folder name (a mail folder such as /Inbox) or no path
+  // name, so a root path whose first folder does not exist is not a file. A value under a file name is never exempt.
+  const values: { raw: string; exempt: boolean }[] = [];
+  const loose: string[] = [];
+  let nodes = 0;
+  let chars = 0;
+  let tooBig = false;
+  // `fileKey`: the argument name may name a file (target, outputPath, name, from ...), so a relative path, a bare
+  // credential name or the last word of a value with spaces is checked too. Free text (query, title, body) is not.
+  const visit = (v: unknown, named: boolean, depth: number, folderKey = false, fileKey = false): void => {
+    if (tooBig) return;
+    if (++nodes > MCP_ARG_MAX_NODES || depth > MCP_ARG_MAX_DEPTH) {
+      tooBig = true;
+      return;
+    }
     if (typeof v === 'string') {
-      if (v.trim()) values.push(v.trim());
-    } else if (Array.isArray(v)) v.slice(0, 50).forEach(visit);
+      chars += v.length;
+      if (chars > MCP_ARG_MAX_CHARS) {
+        tooBig = true;
+        return;
+      }
+      const s = v.trim();
+      if (!s) return;
+      if (named || looksLikeLocalPath(s)) values.push({ raw: s, exempt: folderKey || !named });
+      else if (!fileKey) {
+        // Free text: only a value that is plainly a path (above) is checked.
+      } else if (mayNameCredential(s)) loose.push(s);
+      else if (/\s/.test(s)) {
+        // A path through a folder with a space ("sub dir/../.env"): its last word is checked when it has a folder in it.
+        const last = s.split(/\s+/).pop() ?? '';
+        if (/[\\/]/.test(last) && mayNameCredential(last)) loose.push(last);
+      } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s) && !/[*?[\]{}]/.test(s) && isCredentialName(s)) loose.push(s); // a bare name (credentials.json), not a pattern (*.env)
+      // JSON inside a string is read like the arguments around it (within the same limits).
+      if (/^[[{]/.test(s)) {
+        let inner: unknown;
+        try {
+          inner = JSON.parse(s);
+        } catch {
+          return;
+        }
+        visit(inner, false, depth + 1);
+      }
+    } else if (Array.isArray(v)) {
+      for (const x of v) visit(x, named, depth + 1, folderKey, fileKey);
+    } else if (isRecord(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        const lk = k.toLowerCase();
+        visit(x, MCP_PATH_KEYS.has(lk), depth + 1, MCP_FOLDER_KEYS.has(lk), isFileArgKey(lk));
+      }
+    }
   };
-  for (const [k, v] of Object.entries(input)) if (MCP_PATH_KEYS.has(k.toLowerCase())) visit(v);
-  for (const raw of values) {
+  visit(input, false, 0);
+  // Arguments too big to check in full are treated as naming a place outside the folders: they wait for you.
+  if (tooBig) res.outside = true;
+  // Every value as written first: credential names and key folders, with no disk access, so a long list costs little.
+  for (const raw of [...loose, ...values.map((x) => x.raw)]) {
+    if (/^https?:\/\//i.test(raw)) continue;
+    const why = writtenCredentialReason(raw) ?? (/^file:/i.test(raw) ? null : writtenCredentialReason(lexicalPath(raw)));
+    if (why) return { ...res, deny: why };
+  }
+  // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
+  const inside = memoInside();
+  const isRealRoot = rootPathChecker();
+  const readable = readableDirs(ctx);
+  const resolved = new Map<string, string>();
+  let budget = MCP_ARG_MAX_RESOLVED;
+  const resolve = (p: string): string | null => {
+    let abs = resolved.get(p);
+    if (abs === undefined) {
+      if (budget <= 0) return null;
+      budget--;
+      abs = resolveAgentPath(p, ctx);
+      resolved.set(p, abs);
+    }
+    return abs;
+  };
+  for (const raw of loose) {
+    if (!looseNeedsResolving(raw)) continue;
+    const p = lexicalPath(raw);
+    if (!isRealRoot(p)) continue;
+    const abs = resolve(p);
+    if (abs === null) {
+      res.outside = true;
+      break;
+    }
+    const cred = credentialReason(abs, ctx, inside);
+    if (cred) return { ...res, deny: cred };
+  }
+  for (const { raw, exempt } of values) {
     res.any = true;
     if (hasHiddenUnicode(raw)) return { ...res, deny: 'An argument contains hidden Unicode characters.' };
     if (/^https?:\/\//i.test(raw)) {
@@ -1083,16 +1945,129 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
       }
     }
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
-    const abs = resolveAgentPath(p, ctx);
-    const cred = credentialReason(abs, ctx);
+    p = lexicalPath(p);
+    if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
+    // A mail folder (/Inbox) is not a file: where it may be one, only a path whose first folder exists is a file.
+    if (exempt && !isRealRoot(p)) continue;
+    const abs = resolve(p);
+    if (abs === null) {
+      res.outside = true;
+      continue;
+    }
+    const cred = credentialReason(abs, ctx, inside);
     if (cred) return { ...res, deny: cred };
-    if (!(inAny(abs, readableDirs(ctx)) || ownSessionFile(abs, ctx))) res.outside = true;
+    if (!(inAny(abs, readable, inside) || ownSessionFile(abs, ctx, inside))) res.outside = true;
   }
   return res;
 }
 
+/**
+ * Credential names a file pattern is tested against: a pattern that can match one aims at credential files. Names with
+ * an everyday extension (credentials.json, Subscriptions.md) are left to the scan of the folder, so *.json and *.md
+ * searches are not held back where no such file exists.
+ */
+const CREDENTIAL_SAMPLES = [
+  '.env', '.env.local', 'prod.env', '.envrc', '.npmrc', '.netrc', '_netrc', '.pypirc', '.git-credentials', '.credentials.json', '.mcp.json',
+  '.claude.json', 'prod.tfvars', 'server.pem', 'server.key', 'cert.pfx', 'cert.p12', 'id_rsa', 'id_ed25519', 'session.token', 'hook.token',
+];
+
+/**
+ * A file search through an MCP tool (desktop-commander start_search) that could reach a credential file, like a Grep
+ * that waits: hidden files included, a file pattern that can match a credential name, or a folder holding credential
+ * files that the pattern does not rule out. Such a search is never allowed for the run.
+ */
+function searchMayReachCredentials(tool: string, input: Input, ctx: ToolContext): boolean {
+  if (!toolWords(tool).includes('search')) return false;
+  if (input.includeHidden === true || input.include_hidden === true) return true;
+  const pattern = str(input.filePattern ?? input.file_pattern ?? input.glob).trim();
+  // A pattern that matches everything (*, *.*) is no pattern: the folder scan below decides.
+  const globs = pattern.split(/[|,;]/).map((p) => p.trim().replace(/\\/g, '/').split('/').pop() ?? '').filter((g) => g && !/^\*(\.\*)?$/.test(g));
+  let tests: RegExp[] = [];
+  if (globs.length) {
+    try {
+      tests = globs.map((g) => globToRegExp(g));
+    } catch {
+      return true;
+    }
+    // As in a shell glob, a wildcard does not match the leading dot of a hidden name.
+    if (CREDENTIAL_SAMPLES.some((n) => globs.some((g, i) => (!n.startsWith('.') || g.startsWith('.')) && tests[i].test(n)))) return true;
+  }
+  const where = str(input.path) || cwdOf(ctx);
+  if (isNetworkPath(where)) return true;
+  const names = credentialNamesUnder(resolveAgentPath(where, ctx));
+  return names.some((n) => !tests.length || tests.some((re) => re.test(n)));
+}
+
 /** Converters read whatever file or address they are given, so an approval is never reused. */
 const isConverterServer = (server: string): boolean => /markitdown/i.test(server);
+
+/** Argument names whose value is a command for the tool to run. */
+const MCP_COMMAND_KEYS = new Set(['command', 'commands', 'cmd', 'cmdline', 'command_line', 'commandline', 'shell_command', 'script']);
+/** Words in a server or tool name that mark a tool running commands on this computer (start_process, run_in_terminal). */
+const MCP_SHELL_WORDS = new Set(['process', 'processes', 'subprocess', 'terminal', 'terminals', 'shell', 'pty', 'repl', 'console']);
+
+interface McpCommands {
+  /** The server or tool runs commands on this computer, so its commands get the same checks as a Bash command. */
+  shell: boolean;
+  /** The command texts in the arguments (for a shell tool, also the text typed into a running process). */
+  texts: string[];
+}
+
+function mcpCommands(server: string, tool: string, input: Input): McpCommands {
+  const shell = [...toolWords(server), ...toolWords(tool)].some((w) => MCP_SHELL_WORDS.has(w));
+  const texts: string[] = [];
+  let nodes = 0;
+  // A shell tool's command arguments at any depth ({options:{command}}, {steps:[{cmd}]}), within the argument check's limits.
+  // Other tools are read at the top level only, as before.
+  const visit = (obj: Record<string, unknown>, depth: number): void => {
+    for (const [k, v] of Object.entries(obj)) {
+      if (++nodes > MCP_ARG_MAX_NODES) return;
+      const key = k.toLowerCase();
+      if (MCP_COMMAND_KEYS.has(key) || (shell && key === 'input')) {
+        if (typeof v === 'string') {
+          if (v.trim()) texts.push(v);
+        } else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) {
+          // A list of commands, or one command as a list of words: each piece and the whole line.
+          texts.push(...v.filter((x) => x.trim()), v.join(' '));
+        } else if (v !== undefined && v !== null) {
+          texts.push(JSON.stringify(v) ?? '');
+        }
+      } else if (shell && depth < MCP_ARG_MAX_DEPTH) {
+        if (isRecord(v)) visit(v, depth + 1);
+        else if (Array.isArray(v)) for (const x of v) if (isRecord(x)) visit(x, depth + 1);
+      }
+    }
+    // A shell tool given a program and its arguments ({program:'cmd', args:['/c', ...]}) runs that command line.
+    const program = shell ? str(obj.program ?? obj.executable ?? obj.file) : '';
+    if (program.trim()) {
+      const args = obj.args ?? obj.argv ?? obj.arguments;
+      texts.push([program, ...(Array.isArray(args) ? args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))) : [])].join(' '));
+    }
+  };
+  visit(input, 0);
+  return { shell, texts: texts.filter((t) => t.trim()) };
+}
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (isRecord(v)) return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/**
+ * The "allow for this run" key for an MCP call, or null when it is never remembered. Most tools are remembered by name, so
+ * one approval covers later calls whose arguments pass the same checks. A tool that runs a command is remembered for this
+ * exact call only, like a Bash command, and never for a command Bash would never remember.
+ */
+function mcpRunKey(server: string, tool: string, input: Input, ctx: ToolContext): string | null {
+  const args = inspectMcpArgs(input, ctx);
+  if (args.deny || args.outside || args.hasUrl) return null;
+  if (searchMayReachCredentials(tool, input, ctx)) return null;
+  const cmds = mcpCommands(server, tool, input);
+  if (!cmds.texts.length) return `mcp|${server}|${tool}`;
+  if (cmds.shell && cmds.texts.some((t) => shellKey(t, analyseShell(t, ctx, 0, MCP_SHELL_IS_PS)) === null)) return null;
+  return `mcp|${server}|${tool}|${createHash('sha256').update(stableJson(input)).digest('hex').slice(0, 32)}`;
+}
 
 /**
  * Name segments of servers (or tools) that carry messages to other people: mail, chat, SMS, calendars and support desks.
@@ -1140,6 +2115,19 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
   if (args.deny) return deny(args.deny);
   const ws = toolWords(tool);
   if (ws.some((w) => MCP_DENY_VERBS.has(w))) return deny('Agents never send, post, publish, delete, execute, trigger, merge, push or pay through MCP tools.');
+  const cmds = mcpCommands(server, tool, input);
+  // A tool given a command to run is never a plain read, whatever its name.
+  const readOnly = !cmds.texts.length && !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
+  // An agent whose shell is off gets no shell through MCP either, as an agent without web access gets no web.
+  if (cmds.shell && !ctx.agent.allowShell && !readOnly) return deny(`This agent has no shell, so it may not run commands through ${server}.`);
+  if (cmds.shell) {
+    // A command run through an MCP tool may never do what a Bash command may never do.
+    for (const text of cmds.texts) {
+      if (hasHiddenUnicode(text)) return deny('This command contains hidden Unicode characters that can disguise what it does.');
+      const info = analyseShell(text, ctx, 0, MCP_SHELL_IS_PS);
+      if (info.deny) return deny(info.deny);
+    }
+  }
   if (isBrowserScriptTool(server, tool)) {
     return ask({
       risk: 'medium',
@@ -1165,7 +2153,6 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     });
   }
   const converter = isConverterServer(server);
-  const readOnly = !ws.some((w) => MCP_WRITE_VERBS.has(w)) && ws.some((w) => MCP_READ_VERBS.has(w));
   if (readOnly && !converter && !args.outside && !args.hasUrl) return allow('Read-only MCP tool.');
   if (readOnly) {
     return ask({
@@ -1182,7 +2169,7 @@ function checkMcp(name: string, input: Input, ctx: ToolContext): PolicyVerdict {
     title: `${ctx.agent.name} wants to use ${tool} on ${server}`,
     action: `${server}: ${tool} ${JSON.stringify(input)}`,
     reason: args.outside ? `This tool can change things in ${server}, and it names a file outside the folders this agent works in.` : `This tool can change things in ${server}.`,
-    canAllowForRun: !converter && !args.outside && !args.hasUrl,
+    canAllowForRun: !converter && mcpRunKey(server, tool, input, ctx) !== null,
     canGrant: false,
   });
 }
@@ -1217,7 +2204,7 @@ function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null
   if (SHELL_TOOLS.has(toolName)) {
     const command = str(input.command);
     if (!command.trim()) return null;
-    return shellKey(command, analyseShell(command, ctx));
+    return shellKey(command, analyseShell(command, ctx, 0, toolName === 'PowerShell'));
   }
   if (READ_TOOLS.has(toolName)) {
     const raw = toolName === 'Read' ? str(input.file_path) : toolName === 'Glob' ? globBase(str(input.pattern), str(input.path) || cwdOf(ctx)) : str(input.path) || cwdOf(ctx);
@@ -1232,13 +2219,12 @@ function keyFor(toolName: string, input: Input, ctx: ToolContext): string | null
   const parts = splitMcp(toolName);
   if (parts) {
     if (/playwright/i.test(parts.server) && parts.tool === 'browser_file_upload') return null;
+    if (/playwright/i.test(parts.server) && (parts.tool === 'browser_drop' || routesOffComputer(parts.tool, input))) return null;
     if (isConverterServer(parts.server)) return null;
     if (isMessagingSend(parts.server, parts.tool)) return null; // never remembered, not even for this run
     // A browser script from an agent without web access is checked by you every time.
     if (!ctx.agent.allowWeb && (isBrowserScriptTool(parts.server, parts.tool) || (/playwright/i.test(parts.server) && parts.tool === 'browser_evaluate'))) return null;
-    const args = inspectMcpArgs(input, ctx);
-    if (args.deny || args.outside || args.hasUrl) return null;
-    return `mcp|${parts.server}|${parts.tool}`;
+    return mcpRunKey(parts.server, parts.tool, input, ctx);
   }
   return null;
 }
@@ -1304,6 +2290,7 @@ export function grantFor(toolName: string, input: Input, ctx: ToolContext): Omit
 
 export const createPolicy: CreatePolicy = (): Policy => ({
   check(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): PolicyVerdict {
+    mcpArgsMemo = new WeakMap();
     try {
       const input = isRecord(rawInput) ? rawInput : {};
       const hard = globalDeny(toolName, input);
@@ -1314,14 +2301,19 @@ export const createPolicy: CreatePolicy = (): Policy => ({
       return standing ? allow(standing) : verdict;
     } catch {
       return deny('Dashed could not check this action, so it was refused.');
+    } finally {
+      mcpArgsMemo = null;
     }
   },
 
   allowKey(toolName: string, rawInput: Record<string, unknown>, ctx: ToolContext): string | null {
+    mcpArgsMemo = new WeakMap();
     try {
       return keyFor(toolName, isRecord(rawInput) ? rawInput : {}, ctx);
     } catch {
       return null;
+    } finally {
+      mcpArgsMemo = null;
     }
   },
 
