@@ -1461,3 +1461,31 @@ test('60. PowerShell: only bare words, parameters and quoted literals keep the n
   }
   expectAsk('PowerShell', { command: "Select-String -Path src\\*.ts -Pattern 'TODO'" }, c);
 });
+
+test('61. a short name that is not a file in the run folder, or a change to another folder, is high risk and never remembered', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  const dynamicAsk = (tool: string, input: Record<string, unknown>) => {
+    const v = expectAsk(tool, input, c);
+    assert.equal(v.risk, 'high', JSON.stringify(input));
+    assert.equal(v.canAllowForRun, false, JSON.stringify(input));
+    assert.equal(v.canGrant, false, JSON.stringify(input));
+  };
+  // NPMRC~1 is not a file in the run folder: after a cd it could be any file, so it waits every time.
+  dynamicAsk('Bash', { command: 'cat NPMRC~1' });
+  dynamicAsk('PowerShell', { command: 'Get-Content NPMRC~1' });
+  // MCP shell tools keep their own risk; the command is never allowed for the run.
+  assert.equal(expectAsk('mcp__desktop-commander__start_process', { command: 'type NPMRC~1', timeout_ms: 1000 }, c).canAllowForRun, false);
+  dynamicAsk('Bash', { command: 'git diff --no-index NPMRC~1 notes.txt' });
+  // A git revision is not a file name.
+  assert.equal(expectAsk('Bash', { command: 'git show HEAD~1:src/a.ts' }, c).canAllowForRun, true);
+  // Moving the shell out of the run folder.
+  for (const command of ['cd ../../creds', 'cd ..', 'cd', 'cd ~', 'cd -', 'pushd /', 'chdir ..']) dynamicAsk('Bash', { command });
+  for (const command of ['Set-Location ..', 'Set-Location -Path C:\\', 'sl ..', 'Push-Location ..', 'cd HKCU:\\', 'Set-Location -StackName s ..']) dynamicAsk('PowerShell', { command });
+  // Moving inside the run folder keeps the normal ask.
+  for (const [tool, command] of [['Bash', 'cd src'], ['PowerShell', 'Set-Location -Path src'], ['PowerShell', 'cd src']]) {
+    const v = expectAsk(tool, { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+});

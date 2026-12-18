@@ -966,6 +966,28 @@ function questionWildcardReason(command: string): string | null {
   return null;
 }
 
+/** Commands that move the shell to another folder. */
+const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
+
+/** Whether a cd / Set-Location / pushd stays inside the run folder. No target, -, ~, a drive such as HKCU: or two targets: no. */
+function locationInside(args: string[], ctx: ToolContext): boolean {
+  let target: string | undefined;
+  const loose: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (/^-(path|literalpath|lp|pspath)(:|$)/i.test(a)) {
+      target = a.includes(':') ? a.slice(a.indexOf(':') + 1) : args[++i];
+    } else if (a === '-') return false;
+    else if (!a.startsWith('-')) loose.push(a);
+  }
+  if (target === undefined) {
+    if (loose.length !== 1) return false;
+    target = loose[0];
+  } else if (loose.length) return false;
+  if (!target || target.startsWith('~') || /^[^\\/]{2,}:/.test(target)) return false;
+  return sameOrInside(resolveAgentPath(target, ctx), cwdOf(ctx));
+}
+
 /**
  * Analyse a shell command: hard denies and the categories that set risk and rememberability. `ps`: the command runs in
  * PowerShell (the PowerShell tool, or an MCP shell tool on Windows); a command that starts powershell or pwsh is too.
@@ -1003,6 +1025,9 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
     const word = commandWord(ws[0]);
     const args = ws.slice(1);
     const largs = args.map((a) => a.toLowerCase());
+
+    // A change of folder out of the run folder: the shell keeps it for later commands, so it is never remembered.
+    if (LOCATION_WORDS.has(word) && !locationInside(args, ctx)) info.dynamic = true;
 
     // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
     if (SHELL_HOSTS.has(word)) {
@@ -1106,6 +1131,12 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
   const tokens = pathTokens(command);
   // A word that cannot be spelled out is a wildcard: high risk and never remembered.
   if (tokens.unsure) info.dynamic = true;
+  // Words of git commands, where NAME~1 is a revision, not a file (except git diff --no-index, which reads files).
+  const gitWords = new Set<string>();
+  for (const segment of splitSegments(command)) {
+    const ws = words(segment);
+    if (commandWord(ws[0] ?? '') === 'git' && !ws.includes('--no-index')) ws.slice(1).forEach((w) => gitWords.add(w));
+  }
   for (const token of tokens.tokens) {
     const expanded = expandVars(token);
     const name = expanded.split(/[\\/]/).pop() ?? '';
@@ -1126,6 +1157,11 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
     const cred = credentialReason(abs, ctx);
     if (cred) return set(cred);
     if (sameOrInside(abs, CLAUDE_DIR) && !inAny(abs, ctx.readRoots)) return set('Agents never touch Claude Code settings (~/.claude) from a command.');
+    // A relative short name is read in the shell's own folder, which an earlier cd may have moved. Unless it is a file in
+    // the run folder (or a git revision such as HEAD~1), it could be any file: high risk, never remembered.
+    if (/~\d/.test(expanded) && !isAbsoluteLike(stripLongPrefix(expanded)) && !gitWords.has(token) && !(fs.existsSync(abs) && sameOrInside(abs, cwdOf(ctx)))) {
+      info.dynamic = true;
+    }
   }
 
   if (/https?:\/\/|\bftp:\/\//i.test(command) || /net\.webclient|downloadstring|downloadfile/i.test(command)) info.network = true;
