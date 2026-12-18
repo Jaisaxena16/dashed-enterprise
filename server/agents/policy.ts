@@ -1672,10 +1672,10 @@ function looksLikeLocalPath(v: string): boolean {
   );
 }
 
-/** A value that may name a file (a relative path, or a path that starts at a root): its credential name is checked. */
+/** A value that may name a file (a relative path, a path that starts at a root, or an 8.3 short name): its credential name is checked. */
 function mayNameCredential(v: string): boolean {
   if (v.length > 4096 || /\s/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || isNetworkPath(v)) return false;
-  return /[\\/]/.test(v) || v.startsWith('.');
+  return /[\\/]/.test(v) || v.startsWith('.') || /~\d/.test(v); // ~<digit>: an 8.3 short name (ENV~1)
 }
 
 /** A value that may name a file and is worth looking up on disk: a parent folder, an 8.3 short name, or a path from a root. */

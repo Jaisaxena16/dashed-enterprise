@@ -1489,3 +1489,20 @@ test('61. a short name that is not a file in the run folder, or a change to anot
     assert.equal(v.canAllowForRun, true, command);
   }
 });
+
+test('62. MCP arguments that name a file resolve a bare 8.3 short name', () => {
+  if (process.platform !== 'win32') return;
+  const out = execFileSync('cmd', ['/c', 'dir', '/x', '/a', WIDGETS], { encoding: 'utf8' });
+  const parts = (out.split(/\r?\n/).find((l) => l.trim().endsWith(' .env')) ?? '').trim().split(/\s+/);
+  const env83 = parts.length >= 2 && /~\d/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '';
+  if (!env83) return;
+  const pick = { skills: [], mcpServers: ['fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  expectDeny('mcp__fs__read_note', { target: env83 }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { name: env83 }, c, /credential/);
+  expectDeny('mcp__fs__read_note', { options: { file: env83.toLowerCase() } }, c, /credential/);
+  // A short name of an ordinary file in the run folder, and the same text in free text, are still allowed.
+  fs.writeFileSync(path.join(WIDGETS, 'longer-file-name.txt'), 'x\n');
+  expectAllow('mcp__fs__read_note', { name: 'LONGER~1.TXT' }, c);
+  expectAllow('mcp__fs__search_notes', { query: env83 }, c);
+});
