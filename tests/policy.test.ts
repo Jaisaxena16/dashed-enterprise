@@ -1335,6 +1335,13 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ file: '.env' }) }, c, /credential/);
   // A full path to a credential file is refused under any name, free text included.
   expectDeny('mcp__fs__search_notes', { query: path.join(WIDGETS, '.env') }, c, /credential/);
+  // The same from the root of the drive, as Mac and Linux write every full path (/Users/... on Windows, no drive letter).
+  const fromRoot = (p: string) => (process.platform === 'win32' ? p.slice(2).replace(/\\/g, '/') : p);
+  expectDeny('mcp__fs__search_notes', { query: fromRoot(path.join(WIDGETS, '.env')) }, c, /credential/);
+  expectDeny('mcp__fs__search_notes', { query: fromRoot(path.join(DATA_DIR, 'runs.json')) }, c, /data folder/);
+  // Free text that only starts with a slash, where that first folder does not exist, is not a file.
+  expectAllow('mcp__fs__search_notes', { query: '/api/v1/users' }, c);
+  expectAllow('mcp__fs__search_notes', { query: '/Inbox/Receipts' }, c);
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {

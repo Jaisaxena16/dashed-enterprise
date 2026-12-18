@@ -1790,12 +1790,16 @@ function rootPathChecker(): (v: string) => boolean {
 /** The result of inspectMcpArgs for the input of the check in progress: one tool call is looked at once. */
 let mcpArgsMemo: WeakMap<object, McpArgs> | null = null;
 
-/** A value under any argument name that is plainly a path on this computer: C:\..., /c/..., ~/..., \\server\..., file:, %VAR%\... */
+/**
+ * A value under any argument name that is plainly a path on this computer: C:\..., /c/..., a path from the root with a
+ * folder in it (/Users/..., every full path on Mac and Linux), ~/..., \\server\..., file:, %VAR%\... Under free text, a
+ * path from the root counts as a file only when its first folder exists (rootPathChecker), so /api/v1 is not one.
+ */
 function looksLikeLocalPath(v: string): boolean {
   if (v.length > 4096 || /[\r\n]/.test(v)) return false;
   return (
     /^[a-zA-Z]:[\\/]/.test(v) ||
-    /^\/[a-zA-Z]\//.test(v) ||
+    /^[\\/][^\\/\s]+[\\/]/.test(v) ||
     /^~[\\/]/.test(v) ||
     /^\\\\[^\\]/.test(v) ||
     /^file:/i.test(v) ||
