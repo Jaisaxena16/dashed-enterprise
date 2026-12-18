@@ -1250,3 +1250,32 @@ test('53. a command nested in a tool\'s options gets the full command check', ()
   assert.equal(policy.allowKey(t, { program: 'cmd', args: ['/c', 'type', 'x.txt'] }, c), null);
   assert.ok(policy.allowKey(t, { program: 'git', args: ['status'] }, c)?.startsWith('mcp|shellsrv|open_terminal|'));
 });
+
+test('54. a path through .. or . is checked as the path it reaches, with the same verdict as the direct path', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander', 'fs'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  const win = process.platform === 'win32';
+  const rooted = (p: string) => (win ? p.slice(2).replace(/\\/g, '/') : p); // C:\x\y -> /x/y
+  const verdict = (tool: string, input: Record<string, unknown>, cx = c) => {
+    const v = policy.check(tool, input, cx) as Record<string, unknown>;
+    return { decision: v.decision, risk: v.risk, reason: v.reason, canAllowForRun: v.canAllowForRun };
+  };
+  const read = 'mcp__desktop-commander__read_file';
+  for (const target of [path.join(OUTSIDE, 'notes.txt'), path.join(DATA_DIR, 'runs.json'), path.join(CREDS, '.npmrc'), path.join(WIDGETS, 'app.ts')]) {
+    const direct = verdict(read, { path: target });
+    const via = [`/zzz/..${rooted(target)}`, `/zzz/./yyy/../..${rooted(target)}`, `/..${rooted(target)}`];
+    if (win) via.push(`\\zzz\\..${rooted(target).replace(/\//g, '\\')}`, `${target.slice(0, 2)}\\zzz\\..${target.slice(2)}`, `/${target[0].toLowerCase()}/zzz/..${rooted(target)}`);
+    for (const p of via) assert.deepEqual(verdict(read, { path: p }), direct, p);
+  }
+  // An "allow for this run" on writes never covers a file outside the folders reached through ..
+  const write = 'mcp__desktop-commander__write_file';
+  const key = policy.allowKey(write, { path: path.join(WIDGETS, 'a.txt'), content: 'x' }, c);
+  const allowed = ctx({}, { pick }, { runAllows: [{ tool: write, key: key as string }] });
+  const planted = path.join(OUTSIDE, 'planted.ps1');
+  assert.equal(expectAsk(write, { path: `/zzz/..${rooted(planted)}`, content: 'x' }, allowed).canAllowForRun, false);
+  assert.equal(policy.allowKey(write, { path: `/zzz/..${rooted(planted)}`, content: 'x' }, c), null);
+  // A file argument from the root is a file even when its first folder does not exist yet; a mail folder is not.
+  assert.equal(expectAsk(read, { path: '/zzz-not-here/notes.txt' }, c).canAllowForRun, false);
+  expectAllow('mcp__fs__search_messages', { folder: '/zzz/../Inbox', query: 'x' }, c);
+});
+

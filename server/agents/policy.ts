@@ -1338,6 +1338,8 @@ const MCP_PATH_KEYS = new Set([
   'uri', 'url', 'path', 'file', 'filepath', 'file_path', 'paths', 'filename', 'files', 'urls', 'uris',
   'source', 'sources', 'destination', 'src', 'dest', 'file_paths', 'filepaths', 'filenames', 'directory', 'dir', 'folder', 'cwd',
 ]);
+/** Argument names that may hold a mail or app folder (/Inbox) rather than a file path. */
+const MCP_FOLDER_KEYS = new Set(['folder', 'folders', 'mailbox']);
 /** How far into nested arguments the check looks. Bigger arguments count as naming a place outside the folders. */
 const MCP_ARG_MAX_DEPTH = 12;
 const MCP_ARG_MAX_NODES = 20_000;
@@ -1367,6 +1369,24 @@ function writtenCredentialReason(raw: string): string | null {
   return null;
 }
 
+/**
+ * The path a value reaches, worked out from its text alone: variables and ~ expanded, both slash styles read as one,
+ * and . and .. collapsed the way Windows does before it opens a file (only an exact .. climbs, never above the start).
+ * Drive (C:/), rooted (/x) and Git Bash (/c/) forms keep their start. Network paths are returned as written: they are
+ * refused anyway. Every check on a path argument runs on this form, so /zzz/../Users is judged as /Users.
+ */
+function lexicalPath(raw: string): string {
+  let s = raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+  if (/[$%~]/.test(s)) s = expandVars(s);
+  if (isNetworkPath(s)) return s;
+  s = stripLongPrefix(s);
+  if (/^~(?=$|[\\/])/.test(s)) s = HOME + s.slice(1);
+  s = s.replace(/\\/g, '/');
+  const drive = /^[a-zA-Z]:/.exec(s)?.[0] ?? '';
+  const rest = s.slice(drive.length);
+  return rest ? drive + path.posix.normalize(rest) : s;
+}
+
 /** sameOrInside with each path looked up on disk once per check. */
 type Inside = (child: string, parent: string) => boolean;
 function memoInside(): Inside {
@@ -1385,7 +1405,8 @@ function memoInside(): Inside {
 
 /**
  * A value that starts at the root of the drive (/Inbox, /api/v1) is a file path only when its first folder exists there.
- * Answers are kept for one check, so a long list of routes costs one look at the disk.
+ * Give it the lexicalPath form, so /zzz/../Users is judged by Users. Answers are kept for one check, so a long list of
+ * routes costs one look at the disk.
  */
 function rootPathChecker(): (v: string) => boolean {
   const seen = new Map<string, boolean>();
@@ -1455,12 +1476,14 @@ function inspectMcpArgs(input: Input, ctx: ToolContext): McpArgs {
 
 function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   const res: McpArgs = { outside: false, hasUrl: false, any: false };
-  const values: string[] = [];
+  // Values under a path name, or plainly paths. `exempt`: under a folder name (a mail folder such as /Inbox) or no path
+  // name, so a root path whose first folder does not exist is not a file. A value under a file name is never exempt.
+  const values: { raw: string; exempt: boolean }[] = [];
   const loose: string[] = [];
   let nodes = 0;
   let chars = 0;
   let tooBig = false;
-  const visit = (v: unknown, named: boolean, depth: number): void => {
+  const visit = (v: unknown, named: boolean, depth: number, folderKey = false): void => {
     if (tooBig) return;
     if (++nodes > MCP_ARG_MAX_NODES || depth > MCP_ARG_MAX_DEPTH) {
       tooBig = true;
@@ -1474,7 +1497,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
       const s = v.trim();
       if (!s) return;
-      if (named || looksLikeLocalPath(s)) values.push(s);
+      if (named || looksLikeLocalPath(s)) values.push({ raw: s, exempt: folderKey || !named });
       else if (mayNameCredential(s)) loose.push(s);
       else if (/\s/.test(s)) {
         // A path through a folder with a space ("sub dir/../.env"): its last word is checked when it has a folder in it.
@@ -1492,18 +1515,18 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
         visit(inner, false, depth + 1);
       }
     } else if (Array.isArray(v)) {
-      for (const x of v) visit(x, named, depth + 1);
+      for (const x of v) visit(x, named, depth + 1, folderKey);
     } else if (isRecord(v)) {
-      for (const [k, x] of Object.entries(v)) visit(x, MCP_PATH_KEYS.has(k.toLowerCase()), depth + 1);
+      for (const [k, x] of Object.entries(v)) visit(x, MCP_PATH_KEYS.has(k.toLowerCase()), depth + 1, MCP_FOLDER_KEYS.has(k.toLowerCase()));
     }
   };
   visit(input, false, 0);
   // Arguments too big to check in full are treated as naming a place outside the folders: they wait for you.
   if (tooBig) res.outside = true;
   // Every value as written first: credential names and key folders, with no disk access, so a long list costs little.
-  for (const raw of [...loose, ...values]) {
+  for (const raw of [...loose, ...values.map((x) => x.raw)]) {
     if (/^https?:\/\//i.test(raw)) continue;
-    const why = writtenCredentialReason(raw);
+    const why = writtenCredentialReason(raw) ?? (/^file:/i.test(raw) ? null : writtenCredentialReason(lexicalPath(raw)));
     if (why) return { ...res, deny: why };
   }
   // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
@@ -1523,8 +1546,10 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
     return abs;
   };
   for (const raw of loose) {
-    if (!looseNeedsResolving(raw) || !isRealRoot(raw)) continue;
-    const abs = resolve(raw);
+    if (!looseNeedsResolving(raw)) continue;
+    const p = lexicalPath(raw);
+    if (!isRealRoot(p)) continue;
+    const abs = resolve(p);
     if (abs === null) {
       res.outside = true;
       break;
@@ -1532,7 +1557,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
     const cred = credentialReason(abs, ctx, inside);
     if (cred) return { ...res, deny: cred };
   }
-  for (const raw of values) {
+  for (const { raw, exempt } of values) {
     res.any = true;
     if (hasHiddenUnicode(raw)) return { ...res, deny: 'An argument contains hidden Unicode characters.' };
     if (/^https?:\/\//i.test(raw)) {
@@ -1550,8 +1575,10 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
     }
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
-    // A mail folder or a route (/Inbox, /api/v1) is not a file: only a path whose first folder exists is one.
-    if (!isRealRoot(p)) continue;
+    p = lexicalPath(p);
+    if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
+    // A mail folder (/Inbox) is not a file: where it may be one, only a path whose first folder exists is a file.
+    if (exempt && !isRealRoot(p)) continue;
     const abs = resolve(p);
     if (abs === null) {
       res.outside = true;
