@@ -987,7 +987,8 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
       if (why) return set(why);
       continue;
     }
-    const pathish = /[\\/]/.test(expanded) || expanded.startsWith('~') || expanded.startsWith('.') || /^[a-zA-Z]:/.test(expanded);
+    // ~<digit> marks an 8.3 short name (ENV~1 is .env), so it is resolved like any path.
+    const pathish = /[\\/]/.test(expanded) || expanded.startsWith('~') || expanded.startsWith('.') || /^[a-zA-Z]:/.test(expanded) || /~\d/.test(expanded);
     if (!pathish) continue;
     if (isNetworkPath(expanded)) return set('Network paths are not allowed.');
     const abs = resolveAgentPath(expanded, ctx);

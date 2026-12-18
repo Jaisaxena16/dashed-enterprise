@@ -1,6 +1,7 @@
 // Policy tests: every rule in server/agents/policy.ts, including 8.3 short names, /c/ paths and
 // case differences for credential files. Run: npx tsx --test tests/policy.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1328,4 +1329,27 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   expectDeny('mcp__fs__read_note', { payload: JSON.stringify({ file: '.env' }) }, c, /credential/);
   // A full path to a credential file is refused under any name, free text included.
   expectDeny('mcp__fs__search_notes', { query: path.join(WIDGETS, '.env') }, c, /credential/);
+});
+
+test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {
+  if (process.platform !== 'win32') return;
+  // The short name Windows gave a file, read with dir /x (empty when 8.3 names are off on this disk).
+  const short83 = (dir: string, long: string): string => {
+    const out = execFileSync('cmd', ['/c', 'dir', '/x', '/a', dir], { encoding: 'utf8' });
+    const line = out.split(/\r?\n/).find((l) => l.trim().endsWith(` ${long}`)) ?? '';
+    const parts = line.trim().split(/\s+/);
+    return parts.length >= 2 && /~\d/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '';
+  };
+  const env83 = short83(WIDGETS, '.env');
+  if (!env83) return;
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  expectDeny('Bash', { command: `cat ${env83}` }, c, /credential/);
+  expectDeny('PowerShell', { command: `Get-Content ${env83}` }, c, /credential/);
+  expectDeny('mcp__desktop-commander__start_process', { command: `type ${env83}`, timeout_ms: 1000 }, c, /credential/);
+  // A short name that is not a credential file, and git's HEAD~1, keep their usual verdicts.
+  fs.writeFileSync(path.join(WIDGETS, 'longer-file-name.txt'), 'x\n');
+  const plain83 = short83(WIDGETS, 'longer-file-name.txt');
+  if (plain83) assert.equal(expectAsk('Bash', { command: `cat ${plain83}` }, c).canAllowForRun, true);
+  assert.equal(expectAsk('Bash', { command: 'git show HEAD~1' }, c).risk, 'medium');
 });
