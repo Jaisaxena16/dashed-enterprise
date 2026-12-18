@@ -1651,3 +1651,19 @@ test('66. reading the user registry (HKCU, HKEY_USERS) is refused in any spellin
   // A folder named reg is not the reg command.
   assert.equal(expectAsk('Bash', { command: 'cat src/reg/export.ts' }, c).canAllowForRun, true);
 });
+
+test('67. every spelling of -EncodedCommand and -EncodedArguments is refused', () => {
+  const c = ctx({ allowShell: true });
+  const b64 = 'ZwBjACAALgBlAG4AdgA=';
+  for (const flag of ['-e', '-E', '-ec', '-EC', '-en', '-enc', '-EncodedC', '-encodedcomm', '-EncodedComman', '-EncodedCommand', '/enc', '/EncodedCommand', '--encodedcommand', '-EncodedCommand:' + b64, '-ea', '-encodeda', '-EncodedArguments']) {
+    const command = flag.includes(':') ? `powershell ${flag}` : `powershell ${flag} ${b64}`;
+    expectDeny('Bash', { command }, c, /Encoded/);
+    expectDeny('PowerShell', { command: command.replace('powershell', 'pwsh.exe') }, c, /Encoded/);
+  }
+  expectDeny('PowerShell', { command: `Start-Process powershell -ArgumentList '-enc ${b64}'` }, c, /Encoded/);
+  expectDeny('Bash', { command: `cmd /c "powershell /ec ${b64}"` }, c, /Encoded/);
+  // Other PowerShell switches keep their usual ask.
+  expectDeny('Bash', { command: `powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -ec ${b64}` }, c, /Encoded/);
+  // Other PowerShell switches, and -e or -ea inside the command PowerShell runs (-ea is -ErrorAction), keep their usual ask.
+  for (const command of ['powershell -ExecutionPolicy Bypass -File build.ps1', 'pwsh -NoProfile -Command Get-Date', 'pwsh -Command "Get-ChildItem -ea SilentlyContinue"', 'powershell -NoProfile Get-ChildItem -ea 0', "Start-Process pwsh -ArgumentList '-Command Get-ChildItem -ea 0'"]) expectAsk('Bash', { command }, c);
+});

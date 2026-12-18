@@ -1009,6 +1009,39 @@ function readsUserRegistry(command: string): boolean {
   return false;
 }
 
+/** -EncodedCommand or -EncodedArguments in any spelling PowerShell accepts: any prefix, -ec, -ea, with -, -- or /. */
+function encodedSwitch(arg: string): boolean {
+  const m = /^(?:--?|\/)([a-z]+)(?::|$)/i.exec(arg);
+  if (!m) return false;
+  const f = m[1].toLowerCase();
+  return f === 'ec' || f === 'ea' || 'encodedcommand'.startsWith(f) || 'encodedarguments'.startsWith(f);
+}
+
+/** powershell.exe switches that take no value. */
+const PS_NO_VALUE = ['noprofile', 'nologo', 'noninteractive', 'noexit', 'nop', 'noni', 'sta', 'mta', 'login', 'interactive', 'help', '?'];
+
+/**
+ * Whether powershell or pwsh's own switches, before the command or script it runs, include an encoded command. A
+ * quoted argument list (Start-Process powershell -ArgumentList '-enc ...') is read word by word. What follows -Command,
+ * -File or the first word that is not a switch or its value is the command itself (-ea there is -ErrorAction).
+ */
+function hasEncodedSwitch(args: string[]): boolean {
+  const words = args.flatMap((a) => (/^(--?|\/)/.test(a) ? a.split(/[\s,]+/).filter(Boolean) : [a]));
+  let takesValue = false;
+  for (const w of words) {
+    if (!/^(--?|\/)/.test(w)) {
+      if (!takesValue) return false;
+      takesValue = false;
+      continue;
+    }
+    if (encodedSwitch(w)) return true;
+    const f = /^(?:--?|\/)([a-z?]+)/i.exec(w)?.[1].toLowerCase() ?? '';
+    if (/^(c|co|com|comm|comma|comman|command|commandwithargs|cwa|f|fi|fil|file)$/.test(f)) return false;
+    takesValue = !w.includes(':') && !PS_NO_VALUE.some((n) => n === f || (f.length >= 3 && n.startsWith(f)));
+  }
+  return false;
+}
+
 /** Commands that move the shell to another folder. popd and Pop-Location go back to a folder Dashed cannot see. */
 const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location', 'popd', 'pop-location']);
 
@@ -1121,7 +1154,7 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
 
     // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
     if (SHELL_HOSTS.has(word)) {
-      if ((word === 'powershell' || word === 'pwsh') && largs.some((a) => /^-(e|ec|en|enc|enco|encod|encode|encoded|encodedcommand)$/.test(a))) {
+      if ((word === 'powershell' || word === 'pwsh') && hasEncodedSwitch(largs)) {
         return set('Encoded PowerShell commands hide what they do, so they are never allowed.');
       }
       info.compound = true;
