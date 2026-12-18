@@ -797,47 +797,130 @@ const PS_FILE_COMMANDS = new Set([
   'expand-archive', 'compress-archive', 'import-powershelldatafile', 'start-process', 'saps', 'start',
 ]);
 
+/** PowerShell parameters whose value is never a file path (a search pattern, a filter, text to write, a count). */
+const PS_NON_PATH_PARAMS = ['pattern', 'filter', 'value', 'encoding', 'include', 'exclude', 'itemtype', 'totalcount', 'tail', 'head', 'first', 'last', 'readcount', 'delimiter', 'context'];
+/** PowerShell parameters that take a path: an abbreviation that could mean one of these counts as a path. */
+const PS_PATH_PARAMS = ['path', 'literalpath', 'pspath', 'lp', 'filepath', 'destination', 'newname'];
+
+function psNonPathParam(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.length >= 2 && PS_NON_PATH_PARAMS.some((p) => p.startsWith(n)) && !PS_PATH_PARAMS.some((p) => p.startsWith(n));
+}
+
+/** The arguments after a PowerShell command name, quotes and brackets kept, up to the end of the group it sits in. */
+function psArgs(s: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    const start = i;
+    let depth = 0;
+    let closed = false;
+    for (; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '`') i++;
+      else if (ch === "'") {
+        const j = s.indexOf("'", i + 1);
+        i = j < 0 ? s.length : j;
+      } else if (ch === '"') {
+        let j = i + 1;
+        while (j < s.length && s[j] !== '"') j += s[j] === '`' ? 2 : 1;
+        i = j;
+      } else if (ch === '(' || ch === '{') depth++;
+      else if (ch === ')' || ch === '}') {
+        if (depth === 0) {
+          closed = true;
+          break;
+        }
+        depth--;
+      } else if (depth === 0 && /\s/.test(ch)) break;
+    }
+    if (i > start) out.push(s.slice(start, Math.min(i, s.length)));
+    if (closed) break;
+  }
+  return out;
+}
+
+/** Why a PowerShell path value is a wildcard (a bracket class, or ? without *) that can match a credential name, or null. */
+function psWildcardReason(value: string): string | null {
+  const name = value.replace(/^(['"])([^]*)\1$/, '$2').split(/[\\/]/).pop() ?? '';
+  if (!name.includes('[')) return null;
+  // As a wildcard: a closed bracket class is any one character, * any run, ? one; everything else is literal.
+  let glob = '';
+  for (let i = 0; i < name.length; i++) {
+    const close = name[i] === '[' ? name.indexOf(']', i + 2) : -1;
+    if (close > 0) {
+      glob += '.';
+      i = close;
+    } else glob += name[i] === '*' ? '.*' : name[i] === '?' ? '.' : name[i].replace(/[.*+?^${}()|[\]\\]/, '\\$&');
+  }
+  const re = new RegExp(`^${glob}$`, 'i');
+  return CREDENTIAL_SAMPLES.some((n) => re.test(n)) ? 'This command uses a wildcard that could reach a credential file, so it is never allowed.' : null;
+}
+
 /**
- * Why a PowerShell command must never run because a file command's path is built while it runs, or null. PowerShell
- * evaluates ('.e'+'nv'), ('{0}env' -f '.'), $variables and backtick escapes, and treats a bracket class as a wildcard
- * even in quotes, so the file it reads cannot be seen in the text. Looks at each statement and pipeline step that runs a
- * file command (Get-Content, gc, Set-Content, Copy-Item ... and [IO.File] methods): anything built there is refused,
- * and so is a bracket class that can match a credential name. Plain written paths are left to the usual checks.
+ * How a PowerShell command builds text while it runs. `dynamic`: it builds a string anywhere (quote + quote, -f with
+ * {n}, -join, a $variable other than $env:X and $HOME, a backtick escape, or a bracketed expression used as an
+ * argument), so Dashed cannot see what it touches: high risk, never remembered. `deny`: a file command (Get-Content,
+ * Set-Content, Copy-Item ... and [IO.File] methods, a Module\ prefix allowed) gets a built value as its path, or a
+ * wildcard in its path can match a credential name. Search patterns, filters and text to write are not paths.
  */
-function psBuiltPathReason(command: string): string | null {
+function psBuiltPath(command: string, depth = 0): { deny?: string; dynamic: boolean } {
   const built = 'This PowerShell command builds a file name while it runs, so Dashed cannot see which file it reads or writes. It is never allowed: write the path out in full.';
   // $env:X and $HOME are read like any path variable, unless the command sets an environment variable itself.
   const setsEnv = /\$\{?env:\w+\}?\s*=(?!=)|(set|new)-item\s+(-path\s+)?['"]?env:|setenvironmentvariable/i.test(command);
-  for (const step of command.split(/\r?\n|[;|]|&&/)) {
-    const starts: number[] = [];
-    const re = /(?:^|[=({"'&])\s*([A-Za-z][\w-]*)(?=$|[\s)"'])/g;
+  const whole = setsEnv ? command : command.replace(/\$\{env:\w+\}|\$env:\w+|\$home\b/gi, '');
+  // Quoted text emptied, so a regex or a message inside quotes is not read as code. Only single quotes stop $variables.
+  const unquoted = (s: string): string => s.replace(/"(?:`[^]|[^"`])*"|'[^']*'/g, (q) => q[0] + q[0]);
+  const noSingle = (s: string): string => s.replace(/"(?:`[^]|[^"`])*"|'[^']*'/g, (q) => (q[0] === "'" ? "''" : q));
+  const builds = (s: string): boolean => {
+    const u = unquoted(s);
+    return /['"]\s*\+|\+\s*['"]/.test(u) || (/\{\d+\}/.test(s) && /\s-f\b/i.test(u)) || /-join\b/i.test(u) || /\$(?=[\w{(?^$])|`/.test(noSingle(s));
+  };
+  let dynamic = builds(whole) || /(?:^|[\s=,;(|{])\(|@\(/.test(unquoted(whole));
+  // A command that starts PowerShell with its script in quotes: check that script as PowerShell too.
+  if (depth < 3 && /\b(powershell|pwsh)(\.exe)?\b/i.test(whole)) {
+    for (const q of whole.match(/"(?:`[^]|[^"`])*"|'[^']*'/g) ?? []) {
+      const sub = psBuiltPath(q.slice(1, -1), depth + 1);
+      if (sub.deny) return sub;
+      dynamic ||= sub.dynamic;
+    }
+  }
+  for (const step of whole.split(/\r?\n|[;|]|&&/)) {
+    const starts: { at: number; name: string }[] = [];
+    const re = /(?:^|[=({]|&\s*["']?)\s*(?:[A-Za-z][\w.]*\\)?([A-Za-z][\w-]*)(?=$|[\s)"'])/g;
     let m: RegExpExecArray | null;
-    while ((m = re.exec(step))) if (PS_FILE_COMMANDS.has(m[1].toLowerCase())) starts.push(m.index + m[0].length);
+    while ((m = re.exec(step))) {
+      // Past the closing quote of a quoted name (& 'Get-Content').
+      const q = /^&\s*(["'])/.exec(m[0].trimStart())?.[1];
+      if (PS_FILE_COMMANDS.has(m[1].toLowerCase())) starts.push({ at: m.index + m[0].length + (q && step[m.index + m[0].length] === q ? 1 : 0), name: m[1].toLowerCase() });
+    }
     const io = /\[(system\.)?io\.(file|directory|path)\]::\w+/i.exec(step);
-    if (io) starts.push(io.index + io[0].length);
-    for (const at of starts) {
-      let args = step.slice(at);
-      if (!setsEnv) args = args.replace(/\$\{env:\w+\}|\$env:\w+|\$home\b/gi, '');
-      if (io && at === io.index + io[0].length) args = args.replace(/^\s*\(/, '').replace(/\)\s*$/, '');
-      if (/[$`(]/.test(args) || /['"]\s*\+|\+\s*['"]/.test(args) || (/\{\d+\}/.test(args) && /\s-f\b/i.test(args))) return built;
-      for (const w of words(args)) {
-        const name = w.split(/[\\/]/).pop() ?? '';
-        if (!name.includes('[')) continue;
-        // As a wildcard: a closed bracket class is any one character, * any run, ? one; everything else is literal.
-        let glob = '';
-        for (let i = 0; i < name.length; i++) {
-          const close = name[i] === '[' ? name.indexOf(']', i + 2) : -1;
-          if (close > 0) {
-            glob += '.';
-            i = close;
-          } else glob += name[i] === '*' ? '.*' : name[i] === '?' ? '.' : name[i].replace(/[.*+?^${}()|[\]\\]/, '\\$&');
+    if (io) starts.push({ at: io.index + io[0].length, name: 'io' });
+    for (const { at, name } of starts) {
+      const args = psArgs(step.slice(at));
+      let positional = 0;
+      for (let k = 0; k < args.length; k++) {
+        const param = /^-([A-Za-z][\w-]*)(:?)([^]*)$/.exec(args[k]);
+        let value: string | undefined;
+        let isPath: boolean;
+        if (param) {
+          value = param[2] ? param[3] : args[k + 1] !== undefined && !/^-[A-Za-z]/.test(args[k + 1]) ? args[++k] : undefined;
+          isPath = !psNonPathParam(param[1]);
+        } else {
+          value = args[k];
+          // Select-String's first positional argument is its search pattern.
+          isPath = !((name === 'select-string' || name === 'sls') && positional === 0);
+          positional++;
         }
-        const re2 = new RegExp(`^${glob}$`, 'i');
-        if (CREDENTIAL_SAMPLES.some((n) => re2.test(n))) return 'This command uses a wildcard that could reach a credential file, so it is never allowed.';
+        if (!value || !isPath) continue;
+        if (builds(value)) return { deny: built, dynamic: true };
+        const wild = psWildcardReason(value);
+        if (wild) return { deny: wild, dynamic: true };
       }
     }
   }
-  return null;
+  return { dynamic };
 }
 
 /**
@@ -860,8 +943,9 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
   if (dashedPortInCommand().test(command)) return set('Agents may never reach Dashed itself.');
   if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
   if (ps || /\b(powershell|pwsh)(\.exe)?\b/i.test(command)) {
-    const why = psBuiltPathReason(command);
-    if (why) return set(why);
+    const built = psBuiltPath(command);
+    if (built.deny) return set(built.deny);
+    if (built.dynamic) info.dynamic = true;
   }
 
   for (const segment of splitSegments(command)) {
@@ -1074,7 +1158,7 @@ function checkShell(toolName: string, input: Input, ctx: ToolContext): PolicyVer
         : info.remove
           ? 'This command deletes or discards files.'
           : info.dynamic
-            ? 'This command uses wildcards or variables, so Dashed cannot see exactly which files it touches.'
+            ? 'This command uses wildcards or variables, or builds text while it runs, so Dashed cannot see exactly which files it touches.'
             : 'Commands can change files on this computer, so each one waits for you unless you have allowed it.';
   return ask({
     risk: high ? 'high' : 'medium',

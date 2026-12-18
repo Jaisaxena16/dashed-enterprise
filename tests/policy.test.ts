@@ -1353,3 +1353,53 @@ test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a cr
   if (plain83) assert.equal(expectAsk('Bash', { command: `cat ${plain83}` }, c).canAllowForRun, true);
   assert.equal(expectAsk('Bash', { command: 'git show HEAD~1' }, c).risk, 'medium');
 });
+
+test('58. PowerShell: a command that builds text anywhere is high risk and never remembered; a built file path is refused', () => {
+  const c = ctx({ allowShell: true });
+  const dynamicAsk = (command: string, tool = 'PowerShell', cc = c) => {
+    const v = expectAsk(tool, { command }, cc);
+    assert.equal(v.risk, 'high', command);
+    assert.equal(v.canAllowForRun, false, command);
+    assert.equal(v.canGrant, false, command);
+  };
+  // Readers outside the file-command list, and a command name built while it runs.
+  for (const command of [
+    "(New-Object IO.StreamReader ('.e'+'nv')).ReadToEnd()",
+    "[IO.StreamReader]::new('.e'+'nv').ReadToEnd()",
+    "findstr . ('.e'+'nv')",
+    "more ('.e'+'nv')",
+    '& ("Get-"+"Content") (\'.e\'+\'nv\')',
+    "Resolve-Path ('.e'+'nv') | Get-Content",
+    "Write-Output ('{0}env' -f '.')",
+    'Write-Output ("a","b" -join ".")',
+  ]) dynamicAsk(command);
+  // A file command with a module prefix or behind the call operator is still a file command.
+  expectDeny('PowerShell', { command: "Microsoft.PowerShell.Management\\Get-Content ('.e'+'nv')" }, c, /builds a file name/);
+  expectDeny('PowerShell', { command: "& 'Get-Content' ('.e'+'nv')" }, c, /builds a file name/);
+  expectDeny('PowerShell', { command: "Rename-Item notes.txt -NewName ('.e'+'nv')" }, c, /builds a file name/);
+  // Search patterns, filters and text to write are not paths: built ones are high risk, not refused.
+  for (const command of [
+    'Write-Output "copy $name"',
+    "New-Item -ItemType Directory -Path (Join-Path . 'out')",
+    "Select-String -Pattern ('TO'+'DO') -Path notes.txt",
+    'Set-Content -Path out.txt -Value ("a" + "b")',
+    "Get-ChildItem -Filter ('*.'+'md')",
+  ]) dynamicAsk(command);
+  // Ordinary searches keep their usual ask.
+  for (const command of ['Get-Content notes.txt | Select-String "foo$"', "Select-String -Path src\\*.ts -Pattern 'TODO\\('", "Select-String 'a(b' notes.txt"]) {
+    expectAsk('PowerShell', { command }, c);
+  }
+  for (const command of ['Get-Content -Path notes.txt -Encoding utf8', 'Copy-Item a.txt "$env:TEMP\\a.txt"']) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+  // MCP shell tools run PowerShell on Windows and get the same rule.
+  if (process.platform === 'win32') {
+    const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+    const m = ctx({ allowShell: true }, { pick });
+    const v = expectAsk('mcp__desktop-commander__start_process', { command: "findstr . ('.e'+'nv')", timeout_ms: 1000 }, m);
+    assert.equal(v.canAllowForRun, false);
+    assert.equal(v.canGrant, false);
+  }
+});
