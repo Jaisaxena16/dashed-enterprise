@@ -894,7 +894,8 @@ function psBuiltPath(command: string, depth = 0): { deny?: string; dynamic: bool
     !/(?:^|[\s;|])&(?!&)/.test(u) &&
     !/(?:^|\s)-(?:f|[ci]?join|[ci]?replace|[ci]?split)(?![\w-])/i.test(u) &&
     !/(?:^|\s|''|"")\+|\+(?:\s|''|""|$)/.test(u) &&
-    !whole.split(/\r?\n|[;|]|&&/).some((s) => /^\s*['"]/.test(s));
+    !whole.split(/\r?\n|[;|]|&&/).some((s) => /^\s*['"]/.test(s)) &&
+    !/[^\x00-\x7f]/.test(u); // a letter outside ASCII, outside quotes, may be read by PowerShell as something else
   let dynamic = builds(whole) || !plain;
   // A command that starts PowerShell with its script in quotes: check that script as PowerShell too.
   if (depth < 3 && /\b(powershell|pwsh)(\.exe)?\b/i.test(whole)) {
@@ -1007,11 +1008,47 @@ function locationInside(args: string[], ctx: ToolContext): boolean {
   return sameOrInside(resolveAgentPath(target, ctx), cwdOf(ctx));
 }
 
+/** PowerShell's own quote, dash and space characters, as PowerShell itself reads them. */
+function psOwnAscii(s: string): string {
+  return s
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E]/g, '"')
+    .replace(/[\u2013\u2014\u2015]/g, '-')
+    .replace(/[\u2028\u2029]/g, '\n')
+    .replace(/[\u0085\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+}
+
+/** Every Unicode quote, dash and space look-alike changed to ASCII. */
+function lookalikesAscii(s: string): string {
+  return psOwnAscii(s)
+    .replace(/[\u201F\u2032\u2035\uFF07]/g, "'")
+    .replace(/[\u2033\u2036\uFF02]/g, '"')
+    .replace(/[\u2010\u2011\u2012\u2212\uFE58\uFE63\uFF0D]/g, '-');
+}
+
 /**
  * Analyse a shell command: hard denies and the categories that set risk and rememberability. `ps`: the command runs in
  * PowerShell (the PowerShell tool, or an MCP shell tool on Windows); a command that starts powershell or pwsh is too.
+ * A command with Unicode quotes, dashes or spaces is checked twice: with every look-alike made ASCII, and as the shell
+ * itself reads it (PowerShell's own quotes and dashes made ASCII; Bash reads them as plain letters). Either deny counts.
  */
 export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = false): ShellInfo {
+  const forms = [...new Set([lookalikesAscii(command), ps ? psOwnAscii(command) : command])];
+  if (forms.length === 1 && forms[0] === command) return analyseShellText(command, ctx, depth, ps);
+  const all = forms.map((f) => analyseShellText(f, ctx, depth, ps));
+  const denied = all.find((r) => r.deny);
+  if (denied) return denied;
+  return all.reduce((a, r) => ({
+    network: a.network || r.network,
+    push: a.push || r.push,
+    install: a.install || r.install,
+    remove: a.remove || r.remove,
+    compound: a.compound || r.compound,
+    dynamic: a.dynamic || r.dynamic,
+  }));
+}
+
+function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: boolean): ShellInfo {
   const info: ShellInfo = { network: false, push: false, install: false, remove: false, dynamic: false, compound: /[;&|`\n<>]|\$\(/.test(command) };
   const lower = command.toLowerCase();
   const set = (reason: string): ShellInfo => ({ ...info, deny: reason });

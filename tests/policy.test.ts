@@ -1543,3 +1543,35 @@ test('63. reading user or machine environment variables from the registry or .NE
     expectAsk('PowerShell', { command }, c);
   }
 });
+
+test('64. Unicode quotes and dashes are read the way PowerShell reads them; other non-ASCII outside quotes is high risk', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  for (const command of [
+    'Get-Content \u2018.env\u2019',
+    'Get-Content \u201C.env\u201D',
+    'Get-Content \u201E.env\u201D',
+    'Get-Content \u201A.env\u201B',
+    'Get-Content \u2018.np\u2019\u2018mrc\u2019',
+    'Get-Content \u2014LiteralPath \u2018.env\u2019',
+    'Get-Content \u2018.e\u2019+\u2018nv\u2019',
+    'Get-Content\u00A0.env',
+  ]) expectDeny('PowerShell', { command }, c);
+  expectDeny('mcp__desktop-commander__start_process', { command: 'type \u201C.env\u201D', timeout_ms: 1000 }, c);
+  expectDeny('Bash', { command: 'powershell \u2013EncodedCommand ZwBjACAALgBlAG4AdgA=' }, c, /Encoded/);
+  // Bash reads these quotes as plain letters, and PowerShell does not read U+201F as a quote: both readings are checked.
+  expectDeny('Bash', { command: 'cat \u2018 .env \u2019' }, c);
+  expectDeny('PowerShell', { command: 'Get-Content \u201F .env \u201F' }, c);
+  // Other non-ASCII outside quotes cannot be read with confidence: high risk, never remembered.
+  for (const command of ['Get-Content caf\u00E9.txt', 'Get-Content \u201Fnotes.txt\u201F']) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'high', command);
+    assert.equal(v.canAllowForRun, false, command);
+  }
+  // Non-ASCII inside an ordinary quoted name keeps the normal ask.
+  for (const command of ['Get-Content "caf\u00E9.txt"', "Get-Content 'caf\u00E9.txt'", 'Get-Content \u201Cnotes.txt\u201D']) {
+    const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+});
