@@ -994,7 +994,13 @@ function readsStoredEnvironment(command: string): boolean {
 function readsUserRegistry(command: string): boolean {
   if (/\b(hkcu|hku):|registry::\s*\\*(hkcu|hku)\b|\b(hkey_current_user|hkey_users)\b|registry(hive)?\]\s*::\s*(currentuser|users)\b|\bopen(remote)?basekey\b/i.test(command)) return true;
   // cmd's ^ and quotes are removed first, so "re"g and r^eg read as reg.
-  for (const statement of command.replace(/[\^"']/g, '').split(/[\n;&|]/)) {
+  const text = command.replace(/[\^"']/g, '');
+  // Read without backslashes too, as Bash does (r\eg, HK\CU): a statement that runs reg and has a word starting with a
+  // user hive (HKCU\Software reads as HKCUSoftware there).
+  for (const statement of text.replace(/\\/g, '').split(/[\n;&|]/)) {
+    if (/(?:^|[\s/(=,])reg(?:\.exe)?(?=\s|$)/i.test(statement) && /\b(hkcu|hku|hkey_current_user|hkey_users)/i.test(statement)) return true;
+  }
+  for (const statement of text.split(/[\n;&|]/)) {
     const reg = /(?:^|[\s\\/(=,])reg(?:\.exe)?(?=\s|$)/i.exec(statement);
     if (!reg) continue;
     if (/\b(hkcu|hku)\b/i.test(statement)) return true;

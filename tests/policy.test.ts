@@ -1621,6 +1621,8 @@ test('66. reading the user registry (HKCU, HKEY_USERS) is refused in any spellin
     'reg query %K%',
     'cmd /c reg query HKCU',
     'cmd /c "re"g query HKCU',
+    'r\\eg query HKCU\\Software',
+    'reg query HK\\CU\\Software',
   ]) {
     expectDeny('Bash', { command }, c, why);
     expectDeny('PowerShell', { command }, c, why);
