@@ -1506,3 +1506,40 @@ test('62. MCP arguments that name a file resolve a bare 8.3 short name', () => {
   expectAllow('mcp__fs__read_note', { name: 'LONGER~1.TXT' }, c);
   expectAllow('mcp__fs__search_notes', { query: env83 }, c);
 });
+
+test('63. reading user or machine environment variables from the registry or .NET is refused; the process environment still asks', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  const why = /environment variables/;
+  for (const command of [
+    'reg query HKCU\\Environment',
+    'reg query "HKEY_CURRENT_USER\\Environment" /v SOME_TOKEN',
+    'reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"',
+    'reg export HKCU\\Environment out.reg',
+    'wmic environment get name,variablevalue',
+  ]) {
+    expectDeny('Bash', { command }, c, why);
+    expectDeny('PowerShell', { command }, c, why);
+    expectDeny('mcp__desktop-commander__start_process', { command, timeout_ms: 1000 }, c, why);
+  }
+  for (const command of [
+    'Get-ItemProperty HKCU:\\Environment',
+    'gp -Path HKCU:/Environment',
+    'Get-Item Registry::HKEY_CURRENT_USER\\Environment',
+    "Get-ChildItem 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Session Manager\\Environment'",
+    'Get-ItemPropertyValue HKCU:\\Environment -Name SOME_TOKEN',
+    "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('SOME_TOKEN')",
+    "[Environment]::GetEnvironmentVariable('SOME_TOKEN','User')",
+    '[System.Environment]::GetEnvironmentVariable("SOME_TOKEN", "Machine")',
+    "[Environment]::GetEnvironmentVariables('User')",
+    "[Environment]::GetEnvironmentVariable('SOME_TOKEN', [EnvironmentVariableTarget]::User)",
+    "[environment]::getenvironmentvariable('SOME_TOKEN', 1)",
+    "[Environment]::GetEnvironmentVariable('SOME_TOKEN', 'Us'+'er')",
+    'Get-CimInstance Win32_Environment',
+  ]) expectDeny('PowerShell', { command }, c, why);
+  expectDeny('Bash', { command: `powershell -Command "[Environment]::GetEnvironmentVariable('SOME_TOKEN','User')"` }, c, why);
+  // The process's own environment and other registry reads keep their usual ask.
+  for (const command of ["[Environment]::GetEnvironmentVariable('PATH')", '[Environment]::GetEnvironmentVariables()', 'Get-ChildItem Env:', 'Write-Output "Environment ready"', 'reg query HKCU\\Software\\Classes\\.txt']) {
+    expectAsk('PowerShell', { command }, c);
+  }
+});

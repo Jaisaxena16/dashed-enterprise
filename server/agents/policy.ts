@@ -966,6 +966,25 @@ function questionWildcardReason(command: string): string | null {
   return null;
 }
 
+/**
+ * Whether a command reads the user's or the machine's stored environment variables, where keys and tokens are kept:
+ * the Environment registry keys (reg, PowerShell's registry drives, Microsoft.Win32.Registry), Win32_Environment, or
+ * GetEnvironmentVariable(s) with any scope argument. The process's own environment is not covered.
+ */
+function readsStoredEnvironment(command: string): boolean {
+  if (/\b(hkcu|hkey_current_user|hklm|hkey_local_machine)\b|registry\]?\s*::\s*(currentuser|localmachine)\b/i.test(command) && /environment/i.test(command)) return true;
+  if (/\bwin32_environment\b/i.test(command) || /\bwmic(\.exe)?\b[^\n]*\benvironment\b/i.test(command)) return true;
+  const re = /getenvironmentvariable(s?)\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(command))) {
+    const rest = command.slice(m.index + m[0].length);
+    // Only GetEnvironmentVariable('NAME') and GetEnvironmentVariables(), which read the process, are left to the usual checks.
+    const processOnly = m[1] ? /^\s*\(\s*\)/.test(rest) : /^\s*\(\s*('[^',()]*'|"[^",()]*"|[\w$:]+)\s*\)/.test(rest);
+    if (!processOnly) return true;
+  }
+  return false;
+}
+
 /** Commands that move the shell to another folder. */
 const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
 
@@ -1007,6 +1026,9 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
   if (/frombase64string/i.test(command) && /\b(iex|invoke-expression|invoke-command|start-process)\b/i.test(command)) return set('Decoding hidden text and running it is never allowed.');
   if (dashedPortInCommand().test(command)) return set('Agents may never reach Dashed itself.');
   if (/--no-preserve-root/.test(lower)) return set('Deleting from the root of a drive is never allowed.');
+  if (readsStoredEnvironment(command)) {
+    return set('Reading the user or machine environment variables is never allowed: that is where keys and tokens are kept.');
+  }
   if (ps || /\b(powershell|pwsh)(\.exe)?\b/i.test(command)) {
     const built = psBuiltPath(command);
     if (built.deny) return set(built.deny);
