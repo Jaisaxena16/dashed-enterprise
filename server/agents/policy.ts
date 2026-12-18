@@ -459,7 +459,7 @@ function checkWrite(toolName: string, input: Input, ctx: ToolContext): PolicyVer
 
 // ---------------------------------------------------------------- shell
 
-const SHELL_WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'call', 'start', 'start-process', 'xargs']);
+const SHELL_WRAPPERS = new Set(['sudo', 'env', 'builtin', 'command', 'exec', 'nohup', 'time', 'call', 'start', 'start-process', 'xargs']);
 const SHELL_HOSTS = new Set(['cmd', 'bash', 'sh', 'zsh', 'dash', 'powershell', 'pwsh', 'wsl']);
 const DELETE_WORDS = new Set(['rm', 'rmdir', 'rd', 'del', 'erase', 'remove-item', 'ri', 'unlink', 'shred', 'srm']);
 const NET_WORDS = new Set([
@@ -986,10 +986,10 @@ function readsStoredEnvironment(command: string): boolean {
   return false;
 }
 
-/** Commands that move the shell to another folder. */
-const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
+/** Commands that move the shell to another folder. popd and Pop-Location go back to a folder Dashed cannot see. */
+const LOCATION_WORDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location', 'popd', 'pop-location']);
 
-/** Whether a cd / Set-Location / pushd stays inside the run folder. No target, -, ~, a drive such as HKCU: or two targets: no. */
+/** Whether a cd / Set-Location / pushd stays inside the run folder. No target, -, ~, +N, a drive such as HKCU: or two targets: no. */
 function locationInside(args: string[], ctx: ToolContext): boolean {
   let target: string | undefined;
   const loose: string[] = [];
@@ -1004,7 +1004,7 @@ function locationInside(args: string[], ctx: ToolContext): boolean {
     if (loose.length !== 1) return false;
     target = loose[0];
   } else if (loose.length) return false;
-  if (!target || target.startsWith('~') || /^[^\\/]{2,}:/.test(target)) return false;
+  if (!target || target.startsWith('~') || /^[+-]\d+$/.test(target) || /^[^\\/]{2,}:/.test(target)) return false;
   return sameOrInside(resolveAgentPath(target, ctx), cwdOf(ctx));
 }
 
@@ -1079,14 +1079,19 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
   for (const segment of splitSegments(command)) {
     let ws = words(segment);
     while (ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0])) ws = ws.slice(1); // VAR=value prefixes
-    while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) ws = ws.slice(1);
+    while (ws.length && SHELL_WRAPPERS.has(commandWord(ws[0]))) {
+      const wrapper = commandWord(ws[0]);
+      ws = ws.slice(1);
+      // builtin -- cd, command -p cd: the options of these two come before the command they run.
+      if (wrapper === 'builtin' || wrapper === 'command') while (ws.length && ws[0].startsWith('-')) ws = ws.slice(1);
+    }
     if (!ws.length) continue;
     const word = commandWord(ws[0]);
     const args = ws.slice(1);
     const largs = args.map((a) => a.toLowerCase());
 
     // A change of folder out of the run folder: the shell keeps it for later commands, so it is never remembered.
-    if (LOCATION_WORDS.has(word) && !locationInside(args, ctx)) info.dynamic = true;
+    if (LOCATION_WORDS.has(word) && (word === 'popd' || word === 'pop-location' || !locationInside(args, ctx))) info.dynamic = true;
 
     // A shell inside the shell (bash -c, cmd /c, powershell -Command, wsl ...): analyse what it runs.
     if (SHELL_HOSTS.has(word)) {
@@ -1216,11 +1221,11 @@ function analyseShellText(command: string, ctx: ToolContext, depth: number, ps: 
     const cred = credentialReason(abs, ctx);
     if (cred) return set(cred);
     if (sameOrInside(abs, CLAUDE_DIR) && !inAny(abs, ctx.readRoots)) return set('Agents never touch Claude Code settings (~/.claude) from a command.');
-    // A relative short name is read in the shell's own folder, which an earlier cd may have moved. Unless it is a file in
-    // the run folder (or a git revision such as HEAD~1), it could be any file: high risk, never remembered.
-    if (/~\d/.test(expanded) && !isAbsoluteLike(stripLongPrefix(expanded)) && !gitWords.has(token) && !(fs.existsSync(abs) && sameOrInside(abs, cwdOf(ctx)))) {
-      info.dynamic = true;
-    }
+    // A short name names whatever file has it in the folder it is read in, and that file can change at any time (a
+    // file named "npm rc" gets the short name .npmrc has elsewhere). Outside git, where NAME~1 is a revision such as
+    // HEAD~1, every such word as written is high risk and never remembered. ($env:TEMP may expand to a short name of
+    // the server's own; that is not a word the agent wrote.)
+    if (/~\d/.test(token) && !gitWords.has(token)) info.dynamic = true;
   }
 
   if (/https?:\/\/|\bftp:\/\//i.test(command) || /net\.webclient|downloadstring|downloadfile/i.test(command)) info.network = true;

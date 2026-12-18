@@ -1347,10 +1347,11 @@ test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a cr
   expectDeny('Bash', { command: `cat ${env83}` }, c, /credential/);
   expectDeny('PowerShell', { command: `Get-Content ${env83}` }, c, /credential/);
   expectDeny('mcp__desktop-commander__start_process', { command: `type ${env83}`, timeout_ms: 1000 }, c, /credential/);
-  // A short name that is not a credential file, and git's HEAD~1, keep their usual verdicts.
+  // A short name that is not a credential file is high risk and never remembered (it may name another file later);
+  // git's HEAD~1 keeps its usual verdict.
   fs.writeFileSync(path.join(WIDGETS, 'longer-file-name.txt'), 'x\n');
   const plain83 = short83(WIDGETS, 'longer-file-name.txt');
-  if (plain83) assert.equal(expectAsk('Bash', { command: `cat ${plain83}` }, c).canAllowForRun, true);
+  if (plain83) assert.equal(expectAsk('Bash', { command: `cat ${plain83}` }, c).canAllowForRun, false);
   assert.equal(expectAsk('Bash', { command: 'git show HEAD~1' }, c).risk, 'medium');
 });
 
@@ -1571,6 +1572,32 @@ test('64. Unicode quotes and dashes are read the way PowerShell reads them; othe
   // Non-ASCII inside an ordinary quoted name keeps the normal ask.
   for (const command of ['Get-Content "caf\u00E9.txt"', "Get-Content 'caf\u00E9.txt'", 'Get-Content \u201Cnotes.txt\u201D']) {
     const v = expectAsk('PowerShell', { command }, c);
+    assert.equal(v.risk, 'medium', command);
+    assert.equal(v.canAllowForRun, true, command);
+  }
+});
+
+test('65. every short name outside git, and every way to change or pop the folder, is high risk and never remembered', () => {
+  const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };
+  const c = ctx({ allowShell: true }, { pick });
+  const dynamicAsk = (tool: string, input: Record<string, unknown>) => {
+    const v = expectAsk(tool, input, c);
+    assert.equal(v.risk, 'high', JSON.stringify(input));
+    assert.equal(v.canAllowForRun, false, JSON.stringify(input));
+    assert.equal(v.canGrant, false, JSON.stringify(input));
+  };
+  // A file in the run folder whose name has ~1 in it: after a cd the same word can name another file.
+  fs.writeFileSync(path.join(WIDGETS, 'notes~1.txt'), 'x\n');
+  dynamicAsk('Bash', { command: 'cat notes~1.txt' });
+  dynamicAsk('PowerShell', { command: 'Get-Content notes~1.txt' });
+  dynamicAsk('Bash', { command: `cat ${path.join(WIDGETS, 'notes~1.txt')}` });
+  assert.equal(expectAsk('mcp__desktop-commander__start_process', { command: 'type notes~1.txt', timeout_ms: 1000 }, c).canAllowForRun, false);
+  // Ways to change folder that were not seen before.
+  for (const command of ['builtin cd ../../creds', 'builtin cd ..', 'command -p cd ..', 'builtin -- cd ..', 'popd', 'builtin popd', 'popd +1', 'pushd +1', 'pushd -0']) dynamicAsk('Bash', { command });
+  for (const command of ['Pop-Location', 'popd', 'Pop-Location -StackName s']) dynamicAsk('PowerShell', { command });
+  // Allowed paths: a change inside the run folder through builtin, and git revisions, keep the normal ask.
+  for (const command of ['builtin cd src', 'git show HEAD~1', 'git log HEAD~2..HEAD']) {
+    const v = expectAsk('Bash', { command }, c);
     assert.equal(v.risk, 'medium', command);
     assert.equal(v.canAllowForRun, true, command);
   }
