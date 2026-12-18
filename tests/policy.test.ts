@@ -13,6 +13,12 @@ import type { PolicyVerdict, ToolContext } from '../server/contracts.ts';
 import { isolateAppData } from './helpers/paths.ts';
 // A private data folder BEFORE any server module is imported (paths.ts reads the app data location on load).
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dashed-policy-')));
+
+/** A copy into the temp folder through $env:TEMP. Mac and Linux do not set TEMP, so the test sets it there (to the same folder). */
+const tempCopy = (): string => {
+  process.env.TEMP ??= os.tmpdir();
+  return `Copy-Item a.txt "$env:TEMP${path.sep}a.txt"`;
+};
 const APP_DATA = isolateAppData(TMP);
 fs.mkdirSync(APP_DATA, { recursive: true });
 
@@ -1390,7 +1396,7 @@ test('58. PowerShell: a command that builds text anywhere is high risk and never
   for (const command of ['Get-Content notes.txt | Select-String "foo$"', "Select-String -Path src\\*.ts -Pattern 'TODO\\('", "Select-String 'a(b' notes.txt"]) {
     expectAsk('PowerShell', { command }, c);
   }
-  for (const command of ['Get-Content -Path notes.txt -Encoding utf8', 'Copy-Item a.txt "$env:TEMP\\a.txt"']) {
+  for (const command of ['Get-Content -Path notes.txt -Encoding utf8', tempCopy()]) {
     const v = expectAsk('PowerShell', { command }, c);
     assert.equal(v.risk, 'medium', command);
     assert.equal(v.canAllowForRun, true, command);
@@ -1451,7 +1457,7 @@ test('60. PowerShell: only bare words, parameters and quoted literals keep the n
     'Get-Content notes.txt',
     'Get-ChildItem src',
     "Get-Content -Path 'notes.txt' -TotalCount 5",
-    'Copy-Item a.txt "$env:TEMP\\a.txt"',
+    tempCopy(),
     'git log --format="%h %s"',
     'git commit -m "fix: handle (edge) case"',
     'Get-ChildItem logo@2x.png',
