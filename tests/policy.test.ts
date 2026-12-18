@@ -1403,3 +1403,20 @@ test('58. PowerShell: a command that builds text anywhere is high risk and never
     assert.equal(v.canGrant, false);
   }
 });
+
+test('59. a ? wildcard that can match a credential name is refused; * stays a high-risk ask', () => {
+  const c = ctx({ allowShell: true });
+  expectDeny('Bash', { command: 'cat .e?v' }, c, /wildcard/);
+  expectDeny('Bash', { command: 'cat sub/.np?rc' }, c, /wildcard/);
+  expectDeny('Bash', { command: 'cat .e[n]?' }, c, /wildcard/);
+  expectDeny('PowerShell', { command: 'Get-Content .e?v' }, c, /wildcard/);
+  expectDeny('PowerShell', { command: "Get-Content -Path '.np?rc'" }, c, /wildcard/);
+  expectDeny('Bash', { command: 'bash -c "cat .e?v"' }, c, /wildcard/);
+  // * and a ? that cannot reach a credential name stay high-risk asks; a quoted regex is not a wildcard.
+  for (const [tool, command] of [['Bash', 'cat .en*'], ['PowerShell', 'Get-Content .en*'], ['Bash', 'cat note?.txt'], ['PowerShell', 'Get-Content note?.txt']]) {
+    assert.equal(expectAsk(tool, { command }, c).risk, 'high', command);
+  }
+  for (const [tool, command] of [['Bash', "grep -E '.e?v' notes.txt"], ['PowerShell', "Select-String -Pattern '.e?v' -Path notes.txt"], ['PowerShell', "Select-String '.e?v' notes.txt"]]) {
+    expectAsk(tool, { command }, c);
+  }
+});

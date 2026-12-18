@@ -844,7 +844,7 @@ function psArgs(s: string): string[] {
 /** Why a PowerShell path value is a wildcard (a bracket class, or ? without *) that can match a credential name, or null. */
 function psWildcardReason(value: string): string | null {
   const name = value.replace(/^(['"])([^]*)\1$/, '$2').split(/[\\/]/).pop() ?? '';
-  if (!name.includes('[')) return null;
+  if (!name.includes('[') && !(name.includes('?') && !name.includes('*'))) return null;
   // As a wildcard: a closed bracket class is any one character, * any run, ? one; everything else is literal.
   let glob = '';
   for (let i = 0; i < name.length; i++) {
@@ -923,6 +923,31 @@ function psBuiltPath(command: string, depth = 0): { deny?: string; dynamic: bool
   return { dynamic };
 }
 
+/** Why a Bash word with an unquoted ? wildcard (and no *) can match a credential file name, or null. */
+function questionWildcardReason(command: string): string | null {
+  for (const w of shellWordChars(command)) {
+    if (!w.some((x) => !x.lit && x.c === '?') || w.some((x) => !x.lit && x.c === '*')) continue;
+    const slash = w.map((x) => x.c).lastIndexOf('/');
+    const name = w.slice(slash + 1);
+    let glob = '';
+    for (let i = 0; i < name.length; i++) {
+      const x = name[i];
+      const cls = !x.lit && x.c === '[' ? bracketClass(name, i, false) : undefined;
+      if (cls === null) {
+        glob += '.';
+        i = name.findIndex((y, j) => j > i && !y.lit && y.c === ']');
+        if (i < 0) break;
+      } else if (cls) {
+        glob += `[${cls.chars.map((c) => c.replace(/[\\\]^-]/g, '\\$&')).join('')}]`;
+        i = cls.end;
+      } else glob += !x.lit && x.c === '?' ? '.' : x.c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    const re = new RegExp(`^${glob}$`, 'i');
+    if (CREDENTIAL_SAMPLES.some((n) => re.test(n))) return 'This command uses a wildcard that could reach a credential file, so it is never allowed.';
+  }
+  return null;
+}
+
 /**
  * Analyse a shell command: hard denies and the categories that set risk and rememberability. `ps`: the command runs in
  * PowerShell (the PowerShell tool, or an MCP shell tool on Windows); a command that starts powershell or pwsh is too.
@@ -946,6 +971,10 @@ export function analyseShell(command: string, ctx: ToolContext, depth = 0, ps = 
     const built = psBuiltPath(command);
     if (built.deny) return set(built.deny);
     if (built.dynamic) info.dynamic = true;
+  }
+  if (!ps) {
+    const why = questionWildcardReason(command);
+    if (why) return set(why);
   }
 
   for (const segment of splitSegments(command)) {
