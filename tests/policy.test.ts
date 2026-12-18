@@ -1358,6 +1358,8 @@ test('56. free-text arguments that mention a credential file are not refused; fi
   expectAllow('mcp__fs__search_notes', { query: '/Inbox/Receipts' }, c);
   // A regular expression in free text that starts with a backslash is not a path, whatever file name it mentions.
   for (const q of ['\\w+\\.npmrc', '\\w+\\.env\\b', '\\s*\\.git-credentials']) expectAllow('mcp__github__search_code', { q }, c);
+  // A Git Bash drive (/c/) is a path under free text even when .. leaves it for a folder that does not exist.
+  for (const query of ['/c/../zzz/.env', '/c/../zzz/x/.npmrc']) expectDeny('mcp__fs__search_notes', { query }, c, /credential/);
 });
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {

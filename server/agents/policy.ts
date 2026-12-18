@@ -1879,8 +1879,9 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       const s = v.trim();
       if (!s) return;
       // A value from the root under no path name (a route, a regular expression such as \w+\.npmrc) is a path only
-      // when its first folder exists; otherwise it is read as free text or a file name below.
-      if (named || (looksLikeLocalPath(s) && isRealRoot(lexicalPath(s)))) values.push({ raw: s, exempt: folderKey || !named });
+      // when its first folder exists; otherwise it is read as free text or a file name below. A Git Bash drive (/c/) is
+      // always a path, tested as written: .. after it (/c/../zzz/.env) must not turn it into a missing first folder.
+      if (named || (looksLikeLocalPath(s) && (/^\/[a-zA-Z]\//.test(s) || isRealRoot(lexicalPath(s))))) values.push({ raw: s, exempt: folderKey || !named });
       else if (!fileKey) {
         // Free text: only a value that is plainly a path (above) is checked.
       } else if (mayNameCredential(s)) loose.push(s);
