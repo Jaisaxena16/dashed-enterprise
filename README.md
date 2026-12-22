@@ -14,9 +14,9 @@ A local command centre for Claude Code. Build an agent once with the skills and 
 ![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-0D0C0A)
 ![Telemetry: none](https://img.shields.io/badge/telemetry-none-FD6029)
 
-[**Watch the film**](docs/media/dashed-launch.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
+[**Watch the film**](https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
 
-<a href="docs/media/dashed-launch.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: the logo forms, an agent is drafted from one sentence and assembled brick by brick, four agents pass work along a chain, and the live room is shown"></a>
+<a href="https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: the logo forms, an agent is drafted from one sentence and assembled brick by brick, four agents pass work along a chain, and the live room is shown"></a>
 
 <sub>84 seconds, with sound. Click the preview to open the full film.</sub>
 
