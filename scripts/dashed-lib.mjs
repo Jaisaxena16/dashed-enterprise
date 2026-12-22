@@ -502,7 +502,8 @@ export function treeIsDirty(porcelain) {
 /** The program and arguments that open a web link in the default browser. Only http and https links are accepted. */
 export function openCommand(url, platform = process.platform) {
   if (!/^https?:\/\//i.test(url)) throw new Error('Dashed only opens web links.');
-  if (platform === 'win32') return ['explorer.exe', [url]];
+  // Not explorer.exe: it opens the Documents folder instead of a link that has a query, like the launch link's ?k=.
+  if (platform === 'win32') return ['rundll32.exe', ['url.dll,FileProtocolHandler', url]];
   return platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
 }
 

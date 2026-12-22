@@ -420,8 +420,8 @@ test('rotateLog keeps one old log when the file is over the limit', () => {
 
 // ---------------------------------------------------------------- links, npm, redaction
 
-test('openCommand: explorer on Windows, open on Mac, xdg-open on Linux, web links only', () => {
-  assert.deepEqual(openCommand('http://127.0.0.1:4650/', 'win32'), ['explorer.exe', ['http://127.0.0.1:4650/']]);
+test('openCommand: rundll32 on Windows, open on Mac, xdg-open on Linux, web links only', () => {
+  assert.deepEqual(openCommand('http://127.0.0.1:4650/', 'win32'), ['rundll32.exe', ['url.dll,FileProtocolHandler', 'http://127.0.0.1:4650/']]);
   assert.deepEqual(openCommand('http://127.0.0.1:4650/', 'darwin'), ['open', ['http://127.0.0.1:4650/']]);
   assert.deepEqual(openCommand('http://127.0.0.1:4650/', 'linux'), ['xdg-open', ['http://127.0.0.1:4650/']]);
   assert.throws(() => openCommand('file:///etc/passwd', 'linux'));

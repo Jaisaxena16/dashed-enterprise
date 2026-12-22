@@ -114,14 +114,15 @@ describe('paths', () => {
 });
 
 describe('opening a link and showing a file', () => {
-  test('openUrl: explorer.exe on Windows, open on Mac, xdg-open on Linux, with no secrets in the environment', () => {
-    const want: Record<string, string> = { win32: 'explorer.exe', darwin: 'open', linux: 'xdg-open' };
+  test('openUrl: rundll32.exe on Windows, open on Mac, xdg-open on Linux, with no secrets in the environment', () => {
+    const want: Record<string, string> = { win32: 'rundll32.exe', darwin: 'open', linux: 'xdg-open' };
     for (const platform of ['win32', 'darwin', 'linux'] as const) {
       const f = fakeSpawn();
       openUrl('http://127.0.0.1:4650/?k=abc', { platform, spawn: f.spawn, env: SECRET_ENV });
       assert.equal(f.calls.length, 1);
       assert.equal(f.calls[0].command, want[platform]);
-      assert.deepEqual(f.calls[0].args, ['http://127.0.0.1:4650/?k=abc']);
+      const link = 'http://127.0.0.1:4650/?k=abc';
+      assert.deepEqual(f.calls[0].args, platform === 'win32' ? ['url.dll,FileProtocolHandler', link] : [link]);
       assert.equal(f.calls[0].options.detached, true);
       assert.equal(f.calls[0].options.stdio, 'ignore');
       assert.ok(!f.calls[0].options.shell);

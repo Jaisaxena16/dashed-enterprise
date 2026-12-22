@@ -53,11 +53,11 @@ export function splitPluginDirs(value: string, platform: NodeJS.Platform = proce
 
 // ---------------------------------------------------------------- opening things
 
-/** Opens a web link in the person's default browser. Windows: explorer.exe. Mac: open. Linux: xdg-open. */
+/** Opens a web link in the person's default browser. Windows: rundll32 (explorer.exe opens Documents for a link with a query). Mac: open. Linux: xdg-open. */
 export function openUrl(url: string, opts: { platform?: NodeJS.Platform; spawn?: SpawnFn; env?: NodeJS.ProcessEnv } = {}): void {
   if (!/^https?:\/\//i.test(url)) throw new Error('Dashed only opens web links.');
   const platform = opts.platform ?? process.platform;
-  const [command, args] = platform === 'win32' ? ['explorer.exe', [url]] : platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  const [command, args] = platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
   const child = (opts.spawn ?? defaultSpawn)(command, args, { detached: true, stdio: 'ignore', windowsHide: false, env: sdkEnv(opts.env ?? process.env) });
   child.on?.('error', () => undefined);
   child.unref?.();

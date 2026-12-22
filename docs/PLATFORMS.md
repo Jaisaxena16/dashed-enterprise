@@ -56,7 +56,7 @@ start time cannot be read, Dashed treats the process as not its own and leaves i
 
 | Action | Windows | Mac | Linux |
 | --- | --- | --- | --- |
-| Open the launch link | `explorer.exe` | `open` | `xdg-open` |
+| Open the launch link | `rundll32.exe` | `open` | `xdg-open` |
 | Show an output file | Explorer, file selected | Finder, file selected | the folder that holds it, in your file manager |
 | Open a folder in VS Code | `Code.exe` | `code` inside the app | `code` in `/usr/bin`, `/usr/local/bin`, `/snap/bin` or `~/.local/bin` |
 
