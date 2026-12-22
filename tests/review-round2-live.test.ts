@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -147,15 +148,43 @@ test('GET /api/audit needs the session, and answers JSON, CSV and JSON lines wit
   assert.ok(lines.some((l) => l.kind === 'settings.changed'));
 });
 
-test('restore refuses while Dashed is running, and changes nothing', () => {
-  // The running server saves through temp files (name.<pid>.<time>.<rand>.tmp) at any moment; those come and go on their own.
-  const files = () => fs.readdirSync(main.dataDir).filter((n) => !n.endsWith('.tmp')).sort();
-  const before = files();
+test('restore refuses while Dashed is running', () => {
   const r = spawnSync(process.execPath, [CLI, 'restore', path.join(scratch, 'no-such-backup')], { cwd: ROOT, env: main.env, encoding: 'utf8' });
   assert.equal(r.status, 1);
   assert.match(`${r.stdout}${r.stderr}`, /Dashed is running\. Run npm stop first/);
-  assert.deepEqual(files(), before);
   assert.ok(!fs.readdirSync(path.dirname(main.dataDir)).some((n) => n.includes('before-restore')));
+});
+
+// The real server answers /api/health before its start-up recovery has saved runs.json and the rest, so its own data folder
+// can change at any moment for reasons that have nothing to do with restore. Here a stand-in answers the health check and
+// nothing else writes to the folder, so every name and every byte must be the same afterwards.
+test('a refused restore changes nothing in the data folder', async () => {
+  const env = envFor(await freePort(), 'quiet');
+  const dataDir = env.DASHED_DATA_DIR as string;
+  const token = 'q'.repeat(64);
+  const id = createHash('sha256').update(`dashed-health|${token}`).digest('hex').slice(0, 32);
+  const standIn = http.createServer((_req, res) => res.setHeader('content-type', 'application/json').end(JSON.stringify({ ok: true, id })));
+  await new Promise<void>((r) => standIn.listen(Number(env.DASHED_PORT), '127.0.0.1', r));
+  try {
+    fs.mkdirSync(path.join(dataDir, 'runs'), { recursive: true });
+    for (const [name, text] of [['port', env.DASHED_PORT], ['stop.token', token], ['runs.json', '[]'], ['settings.json', '{}'], [path.join('runs', 'a.jsonl'), '{"seq":1}\n']]) {
+      fs.writeFileSync(path.join(dataDir, name), text);
+    }
+    const snapshot = () =>
+      fs
+        .readdirSync(path.dirname(dataDir), { recursive: true, withFileTypes: true })
+        .map((d) => path.join(d.parentPath, d.name))
+        .sort()
+        .map((p) => [path.relative(scratch, p), fs.statSync(p).isFile() ? fs.readFileSync(p, 'utf8') : 'folder']);
+    const before = snapshot();
+    const r = await runAsync(process.execPath, [CLI, 'restore', path.join(scratch, 'no-such-backup')], { cwd: ROOT, env }, 60_000);
+    assert.equal(r.status, 1);
+    assert.match(`${r.stdout}${r.stderr}`, /Dashed is running\. Run npm stop first/);
+    assert.deepEqual(snapshot(), before);
+  } finally {
+    standIn.closeAllConnections();
+    await new Promise((r) => standIn.close(r));
+  }
 });
 
 /** A throwaway git checkout of the scripts, with a bare remote, so `update` can run for real without touching this repo. */

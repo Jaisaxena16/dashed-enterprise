@@ -81,6 +81,7 @@ const notUsed = (): never => {
 };
 
 interface Harness {
+  store: InstanceType<typeof JsonStore>;
   runner: Runner;
   events: ServerEvent[];
   grants: Grant[];
@@ -159,7 +160,7 @@ function harness(opts: { agents?: AgentDef[]; storeDir?: string; settings?: Part
   const store = new JsonStore(opts.storeDir ?? path.join(DATA_DIR, `store-${runners.length + 1}`));
   const runner = createRunner({ store, bus, log, settings: () => settings, registry, policy: createPolicy(), catalogue, router, dashedTools, tasks, claudeJson: () => ({ projects: Object.fromEntries(TRUSTED) }), claudeDir: path.join(TMP, 'no-user-claude'), ...(opts.query ? { query: opts.query } : {}), ...(opts.gate ?? {}), ...(opts.projects ? { projects: opts.projects } : {}) });
   runners.push(runner);
-  return { runner, events, grants, links, errors, settings, agents };
+  return { store, runner, events, grants, links, errors, settings, agents };
 }
 
 async function waitFor<T>(fn: () => T | undefined | false, what: string, ms = 8000): Promise<T> {
@@ -856,7 +857,7 @@ test('usage card readings and run reports: newest per window wins, saved across 
   await h.runner.decide(need.id, 'allow');
   await waitFor(finished(h, run.id, 'done'), 'the run to finish');
   assert.ok(turnsEnded >= 1, 'the turn end was announced');
-  await new Promise((r) => setTimeout(r, 300)); // let the store write
+  await h.store.flush(); // every save has reached the disk, however busy the computer is
   const again = harness({ storeDir: dir });
   assert.equal(again.runner.claudeStatus().limits?.five_hour?.utilization, 61, 'saved across a restart');
   assert.equal(again.runner.claudeStatus().usage?.readAt, later);
