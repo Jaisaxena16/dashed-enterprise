@@ -13,7 +13,7 @@ import type { SessionHookEvent } from '../../shared/api.ts';
 import type { IntegrationStatus, SessionApp, SessionInfo } from '../../shared/types.ts';
 import type { BaseDeps, CreateSessions, Runner, Sessions } from '../contracts.ts';
 import { HttpError } from '../http.ts';
-import { CLAUDE_DIR, PROJECT_DIR, canonical, dataPath, shortFolder } from '../paths.ts';
+import { CLAUDE_DIR, DATA_DIR, PROJECT_DIR, canonical, dataPath, shortFolder } from '../paths.ts';
 import { isAbsolutePath } from '../platform.ts';
 import { redact, truncate } from '../redact.ts';
 import { atomicWrite } from '../store.ts';
@@ -119,10 +119,16 @@ function titleOf(s: SDKSessionInfo): string {
  * The command Claude Code runs. Windows: `node "script"`. Mac and Linux: the full path of the Node that runs Dashed, so the hook
  * does not depend on a PATH a Dock or launcher start does not have, with both paths in single quotes for the shell.
  */
-export function hookCommand(script: string, platform: NodeJS.Platform = process.platform, execPath: string = process.execPath): string {
-  if (platform === 'win32') return `node "${script}"`;
+export function hookCommand(script: string, platform: NodeJS.Platform = process.platform, execPath: string = process.execPath, dataDir = ''): string {
+  if (platform === 'win32') return dataDir ? `node "${script}" "${dataDir.replace(/\\+$/, '')}"` : `node "${script}"`;
   const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-  return `${quote(execPath)} ${quote(script)}`;
+  return [execPath, script, ...(dataDir ? [dataDir] : [])].map(quote).join(' ');
+}
+
+/** The data folder to name in the hook command: none when it is the default one. */
+function hookDataDir(): string {
+  const port = process.env.DASHED_PORT;
+  return process.env.DASHED_DATA_DIR?.trim() || (port && port !== '4650') ? DATA_DIR : '';
 }
 
 const normCmd = (s: string): string => s.replace(/\//g, '\\').toLowerCase();
@@ -138,7 +144,7 @@ function groupHasOurs(group: unknown, script: string): boolean {
 }
 
 function ourEntry(script: string): Json {
-  return { matcher: '', hooks: [{ type: 'command', command: hookCommand(script), timeout: 5 }] };
+  return { matcher: '', hooks: [{ type: 'command', command: hookCommand(script, process.platform, process.execPath, hookDataDir()), timeout: 5 }] };
 }
 
 const shapeError = () =>
@@ -153,8 +159,17 @@ export function addHookEntries(settings: Json, script: string): boolean {
     const current = hooks[event];
     if (current !== undefined && !Array.isArray(current)) throw shapeError();
     const list = Array.isArray(current) ? current : [];
-    if (list.some((g) => groupHasOurs(g, script))) continue;
-    hooks[event] = [...list, ourEntry(script)];
+    const wanted = ourEntry(script);
+    const command = (wanted.hooks as Json[])[0].command;
+    const ours = list.filter((g) => groupHasOurs(g, script));
+    if (ours.some((g) => arr(obj(g).hooks).some((h) => obj(h).command === command || Array.isArray(obj(h).args)))) continue;
+    // An entry of ours with an outdated command (another data folder or Node) is replaced; other hooks in it stay.
+    const kept = list.flatMap((g) => {
+      if (!groupHasOurs(g, script)) return [g];
+      const rest = arr(obj(g).hooks).filter((h) => !isOurHook(h, script));
+      return rest.length ? [{ ...obj(g), hooks: rest }] : [];
+    });
+    hooks[event] = [...kept, wanted];
     changed = true;
   }
   if (changed) settings.hooks = hooks;

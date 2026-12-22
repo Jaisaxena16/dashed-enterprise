@@ -202,7 +202,8 @@ export async function verifyBackup(folder: string): Promise<VerifyResult> {
     const parts = typeof f?.path === 'string' ? f.path.split('/') : [];
     // Anything a backup never contains (sign-in keys, the request form link, pid and port files, logs) is refused too:
     // a hand-made or foreign backup must not plant one.
-    const forbidden = parts.length > 0 && (skipped(parts[0]) || SKIP_PATTERNS.some((re) => re.test(parts[parts.length - 1])));
+    const clean = parts.map((p) => p.replace(/[. ]+$/, '').toLowerCase());
+    const forbidden = clean.length > 0 && (skipped(clean[0]) || SKIP_PATTERNS.some((re) => re.test(clean[clean.length - 1])));
     if (!parts.length || forbidden || parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p))) {
       problems.push(`The manifest lists a path that is not allowed: ${String(f?.path).slice(0, 80)}`);
       continue;

@@ -373,16 +373,23 @@ function searchReachesCredentials(abs: string, input: Input): boolean {
   const names = credentialNamesUnder(abs);
   if (!names.length) return false;
   if (SAFE_GREP_TYPES.has(str(input.type).trim().toLowerCase())) return false;
-  const glob = str(input.glob).trim();
-  if (!glob || glob.startsWith('!')) return true;
-  const last = glob.replace(/\\/g, '/').split('/').pop() ?? '';
-  let re: RegExp;
-  try {
-    re = globToRegExp(last);
-  } catch {
-    return true;
-  }
-  return names.some((n) => re.test(n));
+  const globs = splitGlob(str(input.glob));
+  if (!globs.length) return true;
+  return globs.some((glob) => {
+    if (glob.startsWith('!')) return true;
+    let re: RegExp;
+    try {
+      re = globToRegExp(glob.replace(/\\/g, '/').split('/').pop() ?? '');
+    } catch {
+      return true;
+    }
+    return names.some((n) => re.test(n));
+  });
+}
+
+/** The separate patterns in a Grep glob: split on spaces, and on commas outside braces. */
+function splitGlob(value: string): string[] {
+  return value.match(/(?:\{[^}]*\}|[^\s,{])+|\{/g) ?? [];
 }
 
 function checkRead(toolName: string, input: Input, ctx: ToolContext): PolicyVerdict {
@@ -1328,9 +1335,9 @@ function commandWords(command: string): string[] {
   return ws;
 }
 
-/** One command, whitespace squeezed and lower-cased: what a grant or an "allow for this run" matches. */
+/** One command, whitespace squeezed, lower-cased except flags (-d is not -D): what a grant or an "allow for this run" matches. */
 export function normalCommand(command: string): string {
-  return command.trim().replace(/\s+/g, ' ').toLowerCase();
+  return command.trim().split(/\s+/).map((w) => (w.startsWith('-') ? w : w.toLowerCase())).join(' ');
 }
 
 /**
@@ -1589,6 +1596,12 @@ function checkPlaywright(tool: string, input: Input, ctx: ToolContext): PolicyVe
     if (isNetworkPath(f)) return deny('Network paths are not allowed.');
     const why = writtenCredentialReason(f) ?? credentialReason(resolveAgentPath(f, ctx), ctx);
     if (why) return deny(why);
+  }
+  // A file the browser writes (snapshot, screenshot, response body) follows the same rules as Write.
+  const written = str(input.filename).trim();
+  if (written && tool !== 'browser_set_storage_state') {
+    const verdict = checkWrite('Write', { file_path: written }, ctx);
+    if (verdict.decision !== 'allow') return verdict;
   }
   if (routesOffComputer(tool, input)) {
     return ask({
@@ -2261,6 +2274,7 @@ function keyCovers(allowed: string, key: string): boolean {
   const [k, ...rest] = key.split('|');
   if (ak !== k) return false;
   if (k === 'write' || k === 'read') return sameOrInside(rest.join('|'), arest.join('|'));
+  if (k === 'shell') return allowed === key;
   return allowed.toLowerCase() === key.toLowerCase();
 }
 
@@ -2345,6 +2359,13 @@ export const createPolicy: CreatePolicy = (): Policy => ({
       'Read(**/*.env)',
       'Read(**/*.pem)',
       'Read(**/*.key)',
+      'Read(**/*.pfx)',
+      'Read(**/*.p12)',
+      'Read(**/id_ed25519*)',
+      'Read(**/.envrc)',
+      'Read(**/.netrc)',
+      'Read(**/_netrc)',
+      'Read(**/.pypirc)',
       'Read(**/id_rsa*)',
       'Read(**/.credentials.json)',
       'Read(**/.claude.json)',

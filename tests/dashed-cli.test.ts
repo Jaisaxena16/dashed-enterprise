@@ -315,15 +315,15 @@ test('encodePowerShell is UTF-16LE base64, and a path with é, a single quote an
   assert.equal(literal(lines.find((l: string) => l.includes('WorkingDirectory')) as string), "C:\\Zoë's $dir");
 });
 
-test('on Windows the encoded script really makes a shortcut in a folder with é, a quote and a dollar sign, and reads back intact', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+test('on Windows the script really makes a shortcut in a folder with é, a quote and a dollar sign, and reads back intact', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "dashed-Désk'top $x-"));
   try {
     const lnkPath = path.join(scratch, 'Dashed.lnk');
     const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const make = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(shortcutScript({ ...WIN, lnkPath, workDir: scratch, iconPath: undefined }))], { encoding: 'utf8' });
+    const make = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', shortcutScript({ ...WIN, lnkPath, workDir: scratch, iconPath: undefined })], { encoding: 'utf8', timeout: 30_000 });
     assert.equal(make.status, 0, make.stderr);
     const read = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $s = (New-Object -ComObject WScript.Shell).CreateShortcut(${psQuote(lnkPath)}); $s.WorkingDirectory`;
-    const out = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(read)], { encoding: 'utf8' });
+    const out = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', read], { encoding: 'utf8', timeout: 30_000 });
     assert.equal(out.stdout.replace(/^\uFEFF/, '').trim(), scratch);
     assert.ok(isOurLnk(fs.readFileSync(lnkPath), WIN.scriptPath), 'the shortcut carries the full script path');
   } finally {

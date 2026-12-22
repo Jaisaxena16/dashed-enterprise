@@ -39,7 +39,8 @@ export function windowsArgs(base, carried) {
   if (carried.DASHED_PORT) out += ` --port ${carried.DASHED_PORT}`;
   if (carried.DASHED_DATA_DIR) {
     if (/["\0\r\n]/.test(carried.DASHED_DATA_DIR)) throw new Error('That data folder path cannot be used in a shortcut.');
-    out += ` --data-dir "${carried.DASHED_DATA_DIR}"`;
+    // A backslash before the closing quote would escape it, so trailing ones are doubled.
+    out += ` --data-dir "${carried.DASHED_DATA_DIR.replace(/\\+$/, '$&$&')}"`;
   }
   return out;
 }
@@ -223,10 +224,10 @@ export function isAbsoluteLocal(value, platform = process.platform) {
 export function validateWorkFolders(text, { platform = process.platform, isDir } = {}) {
   const folders = [];
   const problems = [];
-  const parts = String(text ?? '')
-    .split(/[,\n;]/)
-    .map((s) => s.trim().replace(/^"(.*)"$/, '$1'))
-    .filter(Boolean);
+  const unquote = (s) => s.trim().replace(/^"(.*)"$/, '$1');
+  // A single folder may have a comma or semicolon in its name, so try the whole text first.
+  const whole = unquote(String(text ?? ''));
+  const parts = isAbsoluteLocal(whole, platform) && isDir(whole) ? [whole] : String(text ?? '').split(/[,\n;]/).map(unquote).filter(Boolean);
   for (const part of parts) {
     if (!isAbsoluteLocal(part, platform)) {
       problems.push(`"${part}" is not a full folder path. Start it from the drive or the root, for example ${platform === 'win32' ? 'C:\\Users\\you\\projects' : platform === 'darwin' ? '/Users/you/projects' : '/home/you/projects'}.`);

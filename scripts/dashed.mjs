@@ -19,7 +19,6 @@ import {
   carriedEnv,
   createAsk,
   deletionPlan,
-  encodePowerShell,
   rotateLog,
   windowsArgs,
   desktopEntryText,
@@ -67,7 +66,9 @@ const VERSION = (() => {
   }
 })();
 const START_WAIT_MS = 30_000;
-const STOP_WAIT_MS = 10_000;
+// Longer than the server's own 20 second shutdown, so a slow but orderly stop is never cut off.
+const STOP_WAIT_MS = 25_000;
+const HELPER_TIMEOUT_MS = 30_000;
 
 const say = (text = '') => console.log(text);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -227,7 +228,7 @@ function windowsFolder(name) {
   const exe = powershellExe();
   // Output is forced to UTF-8 and decoded as UTF-8, so a folder with an accent in its name comes back intact.
   const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('${name}')`;
-  const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(script)], { encoding: 'utf8', windowsHide: true });
+  const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: HELPER_TIMEOUT_MS });
   const out = (r.stdout ?? '').replace(/^﻿/, '').trim();
   return r.status === 0 && out ? out : undefined;
 }
@@ -266,9 +267,12 @@ function iconFile() {
 function writeLnk(lnkPath, args) {
   fs.mkdirSync(path.dirname(lnkPath), { recursive: true });
   const script = shortcutScript({ lnkPath, nodePath: process.execPath, scriptPath: SCRIPT, args, workDir: ROOT, iconPath: iconFile() });
-  // -EncodedCommand carries the script as UTF-16 base64, so no path is ever quoted on a command line and non-ASCII names survive.
-  const r = spawnSync(powershellExe(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(script)], { encoding: 'utf8', windowsHide: true });
-  if (r.status !== 0 || !fs.existsSync(lnkPath)) stopWith(`Windows could not make the shortcut: ${redactText((r.stderr || r.stdout || '').trim().slice(0, 300))}`);
+  // Plain -Command, not -EncodedCommand: antivirus tools stall an encoded script that makes a shortcut, a common malware pattern.
+  // Node passes the script as one Unicode argument, so quotes and non-ASCII names survive.
+  const r = spawnSync(powershellExe(), ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: HELPER_TIMEOUT_MS });
+  if (r.status === 0 && fs.existsSync(lnkPath)) return true;
+  say(`Windows could not make the shortcut, so it was skipped: ${redactText((r.error?.message || r.stderr || r.stdout || '').trim().slice(0, 300))}`);
+  return false;
 }
 
 function writeShortcut(kind) {
@@ -283,7 +287,7 @@ function writeShortcut(kind) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const carried = carriedEnv(process.env, PLATFORM);
   if (PLATFORM === 'win32') {
-    writeLnk(file, windowsArgs(kind === 'shortcut' ? 'start' : 'start --no-open', carried));
+    if (!writeLnk(file, windowsArgs(kind === 'shortcut' ? 'start' : 'start --no-open', carried))) return undefined;
   } else if (PLATFORM === 'darwin') {
     if (kind === 'shortcut') {
       fs.writeFileSync(file, macCommandText({ repo: ROOT, node: process.execPath, env: carried }), { mode: 0o755 });
@@ -581,7 +585,7 @@ async function setup(flags) {
 
     // 2. Claude Code
     // On Windows Claude Code may be claude.exe or an npm claude.cmd, which only a shell can start. The command is fixed text with nothing typed in.
-    const claude = PLATFORM === 'win32' ? spawnSync('claude --version', { encoding: 'utf8', windowsHide: true, shell: true }) : spawnSync('claude', ['--version'], { encoding: 'utf8' });
+    const claude = PLATFORM === 'win32' ? spawnSync('claude --version', { encoding: 'utf8', windowsHide: true, shell: true, timeout: HELPER_TIMEOUT_MS }) : spawnSync('claude', ['--version'], { encoding: 'utf8', timeout: HELPER_TIMEOUT_MS });
     if (claude.error || claude.status !== 0) {
       stopWith('Claude Code is not installed, or it is not on your PATH. Install it with: npm install -g @anthropic-ai/claude-code\nThen open a new terminal and run npm run setup again.');
     }
@@ -684,7 +688,10 @@ async function setWorkFolders(flags, ask) {
     text = undefined;
   }
   if (!result?.ok) stopWith('Work folders were not saved. Run npm run setup again with full folder paths.');
-  settings.roots = result.folders.map((f) => canonical(f));
+  const roots = result.folders.map((f) => canonical(f));
+  const network = result.folders.filter((_, i) => PLATFORM === 'win32' && roots[i].startsWith('\\\\'));
+  if (network.length) stopWith(`Work folders were not saved: ${network.join(', ')} is on a network drive, which Dashed cannot use.`);
+  settings.roots = roots;
   await store.write('settings', settings);
   await store.flush();
   say(`Work folders saved (${settings.roots.length}).`);

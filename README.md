@@ -19,12 +19,10 @@ Dashed connects to your own Claude Code. It uses your sign-in or your API key an
 Open a terminal and run these three commands. They download Dashed, move into its folder and set it up.
 
 ```
-git clone https://github.com/vsmaai/dashed-enterprise.git
+git clone https://github.com/Jaisaxena16/dashed-enterprise.git
 cd dashed-enterprise
 npm run setup
 ```
-
-While the repository is private, you need an invitation to it before `git clone` works. Ask the maintainers for one.
 
 `npm run setup` checks your computer, installs what Dashed needs, builds the interface and asks a few questions. It offers a desktop shortcut and a start-at-sign-in item, asks which folders your agents may work in, and then starts Dashed, so you do not need to run anything else the first time. Add `-- --yes` to take every default.
 

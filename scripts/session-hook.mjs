@@ -55,7 +55,8 @@ function text(value, max) {
  * DASHED_HOOK_TEST_PLATFORM is for the tests only: it makes one machine behave as another OS.
  */
 function dataDir() {
-  const override = process.env.DASHED_DATA_DIR?.trim();
+  // The installed hook command names the data folder when it is not the default one.
+  const override = process.argv[2]?.trim() || process.env.DASHED_DATA_DIR?.trim();
   if (override && path.isAbsolute(override)) return override;
   const platform = process.env.DASHED_HOOK_TEST_PLATFORM || process.platform;
   const home = os.homedir();

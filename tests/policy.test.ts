@@ -1192,7 +1192,8 @@ test('50. Playwright: a route upstream is a web address, and file arguments get 
     expectDeny('mcp__playwright__browser_snapshot', { filename: '../widgets/.env' }, c, /credential/);
     expectDeny('mcp__playwright__browser_drop', { target: 'e1', paths: [path.join(WIDGETS, '.env')] }, c, /credential/);
     expectDeny('mcp__playwright__browser_set_storage_state', { filename: '\\\\server\\share\\state.json' }, c, /Network/);
-    expectAllow('mcp__playwright__browser_snapshot', { filename: 'page.md' }, c);
+    // A file the browser writes in your own folder waits for you, like Write.
+    expectAsk('mcp__playwright__browser_snapshot', { filename: 'page.md' }, c);
     expectAllow('mcp__playwright__browser_cookie_list', { path: '/' }, c); // a cookie path, not a file
     // Dropping files on a page sends them to it, like an upload: it waits for you every time.
     assert.equal(expectAsk('mcp__playwright__browser_drop', { target: 'e1', paths: [path.join(WIDGETS, 'app.ts')] }, c).canAllowForRun, false);
@@ -1719,4 +1720,25 @@ test('67. every spelling of -EncodedCommand and -EncodedArguments is refused', (
   expectDeny('Bash', { command: `powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -ec ${b64}` }, c, /Encoded/);
   // Other PowerShell switches, and -e or -ea inside the command PowerShell runs (-ea is -ErrorAction), keep their usual ask.
   for (const command of ['powershell -ExecutionPolicy Bypass -File build.ps1', 'pwsh -NoProfile -Command Get-Date', 'pwsh -Command "Get-ChildItem -ea SilentlyContinue"', 'powershell -NoProfile Get-ChildItem -ea 0', "Start-Process pwsh -ArgumentList '-Command Get-ChildItem -ea 0'"]) expectAsk('Bash', { command }, c);
+});
+
+test('a browser tool cannot write where Write cannot', () => {
+  const pick = { skills: [], mcpServers: ['playwright'], reasons: {}, method: 'core' as const };
+  const c = ctx({}, { pick });
+  expectDeny('mcp__playwright__browser_snapshot', { filename: path.join(WIDGETS, '.git', 'hooks', 'post-checkout') }, c, /never write inside/);
+});
+
+test('every part of a Grep glob is checked for credential files', () => {
+  const dir = path.join(ROOT, 'glob-parts');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.envrc'), 'FAKE=1\n');
+  const c = ctx({});
+  const call = (glob: string) => policy.check('Grep', { pattern: '.', path: dir, glob }, c).decision;
+  assert.equal(call('*.ts'), 'allow');
+  assert.notEqual(call('*.ts .envr*'), 'allow');
+  assert.notEqual(call('*.ts,.envr*'), 'allow');
+});
+
+test('allowing a command does not allow it with different capitals', () => {
+  assert.notEqual(policy.allowKey('Bash', { command: 'git branch -d old' }, ctx({})), policy.allowKey('Bash', { command: 'git branch -D old' }, ctx({})));
 });

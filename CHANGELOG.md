@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Windows: the launch link opens in your browser instead of the Documents folder.
+- Windows: making the Desktop shortcut no longer hangs under antivirus tools that stall encoded PowerShell. A helper that does stall now times out, and a shortcut that cannot be made is skipped.
+- Windows: a data folder ending in a backslash and a work folder with a comma in its name now work. A work folder on a network drive is refused with a reason.
+- The session hook finds a Dashed that runs on another port or data folder.
+- `npm stop` and `npm run update` wait long enough for a slow shutdown before ending the process.
+- Security: files a browser tool writes follow the same rules as any other write.
+- Security: a search with several file patterns can no longer read a credential file without being refused or asking, and more key file types are never read.
+- Security: allowing a command no longer also allows the same command with different capitals, such as `git branch -D` after `-d`.
+- Security: a backup cannot plant a sign-in key by changing the capitals of its file name.
 - Dashed is open source under the Apache License 2.0 (`LICENSE`, `NOTICE`). The fonts and the 3D figure keep their own licences, listed in `docs/THIRD-PARTY.md`.
 - New `PRIVACY.md`. Dashed collects nothing; the file lists what stays on your computer and what goes to the services you set up.
 - The request form now tells people that AI agents read their request. Under Settings, Requests you can add your own privacy notice and a link to your privacy policy. The form shows them on its first screen and again just before sending.
