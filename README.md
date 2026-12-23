@@ -14,11 +14,11 @@ A local command centre for the Claude Code you already have. Give each agent the
 ![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-0D0C0A)
 ![Telemetry: none](https://img.shields.io/badge/telemetry-none-FD6029)
 
-[**Watch the film**](https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-film.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
+[**Watch the film**](https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch-film.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
 
-<a href="https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-film.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: the logo forms, loose skills and plugins sort themselves under four agents, an agent is drafted from one sentence, four agents pass work along a chain, and the live room is shown"></a>
+<a href="https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch-film.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: skills and plugins sort themselves under four agents, a new agent builds itself block by block and changes its look, the built-in team lines up, a task card is handed to an agent and comes back, and the end card reads Run Claude like a team."></a>
 
-<sub>76 seconds, with sound. Click the preview to open the full film.</sub>
+<sub>The full tour in a minute and a half, with sound. Click the preview to play it.</sub>
 
 </div>
 
