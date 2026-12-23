@@ -65,6 +65,18 @@ test('the live key names, and any secret-shaped or ANTHROPIC_ name, are absent f
   assert.equal(process.env.DASHED_TEST_ISOLATION, '1', 'server/user-env.ts sees it is under test');
 });
 
+test('a DASHED_DATA_DIR set in the shell never reaches a test, and one a test sets for its own server does', () => {
+  const seen = (isolated: string | undefined): string => {
+    const env: NodeJS.ProcessEnv = { ...process.env, NODE_OPTIONS: '', DASHED_DATA_DIR: 'owner-data', DASHED_PORT: '4999' };
+    if (isolated) env.DASHED_TEST_ISOLATION = isolated;
+    else delete env.DASHED_TEST_ISOLATION; // as in the shell that runs npm test
+    const code = 'console.log(JSON.stringify([process.env.DASHED_DATA_DIR ?? null, process.env.DASHED_PORT ?? null]))';
+    return spawnSync(process.execPath, ['--import', new URL('./helpers/isolation.mjs', import.meta.url).href, '-e', code], { env, encoding: 'utf8' }).stdout.trim();
+  };
+  assert.equal(seen(undefined), '[null,null]');
+  assert.equal(seen('1'), '["owner-data","4999"]');
+});
+
 test('fetch to a non-loopback host is refused before it goes out', async () => {
   const guarded = (globalThis.fetch as unknown as Record<symbol, unknown>)[Symbol.for('dashed.testIsolation')];
   assert.equal(guarded, true, 'globalThis.fetch is the isolation guard');

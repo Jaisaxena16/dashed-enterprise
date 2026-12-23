@@ -122,7 +122,14 @@ function expectAsk(tool: string, input: Record<string, unknown>, c: ToolContext)
   return v;
 }
 
-/** The 8.3 form of a long path under the temp folder (os.tmpdir() is 8.3 on this computer). */
+/** The short name Windows gave a file, read with dir /x (empty when 8.3 names are off on this disk). */
+function short83(dir: string, long: string): string {
+  const out = execFileSync('cmd', ['/c', 'dir', '/x', '/a', dir], { encoding: 'utf8' });
+  const line = out.split(/\r?\n/).find((l) => l.trim().endsWith(` ${long}`)) ?? '';
+  const parts = line.trim().split(/\s+/);
+  return parts.length >= 2 && /~\d/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '';
+}
+/** The 8.3 form of a long path under the temp folder, when os.tmpdir() is itself in 8.3 form (as on GitHub's Windows runners). */
 function shortForm(longPath: string): string | undefined {
   const shortTmp = os.tmpdir();
   const longTmp = fs.realpathSync.native(shortTmp);
@@ -168,13 +175,16 @@ test('4. credential files are denied through 8.3 short names', { skip: process.p
     assert.match(short, /~\d/);
     expectDeny('Read', { file_path: short }, ctx());
   }
+  // The file's own short name, which works whatever the temp folder is called.
+  const shortName = short83(CREDS, '.npmrc');
+  if (shortName) expectDeny('Read', { file_path: path.join(CREDS, shortName) }, ctx());
   const shortHome = /^[A-Za-z]:\\Users\\[^\\]*~\d/.exec(os.tmpdir())?.[0];
   if (shortHome) {
     expectDeny('Read', { file_path: `${shortHome}\\.claude.json` }, ctx());
     expectDeny('Read', { file_path: `${shortHome}\\.claude\\.credentials.json` }, ctx());
     expectDeny('Read', { file_path: `${shortHome}\\.ssh\\config` }, ctx());
   }
-  assert.ok(short || shortHome, 'this computer should have an 8.3 temp path to test with');
+  assert.ok(short || shortName || shortHome, 'this computer should have an 8.3 path to test with');
 });
 
 test('5. credential files are denied through /c/ forms', { skip: process.platform !== 'win32' && 'the Git Bash /c/ form exists only on Windows' }, () => {
@@ -1103,28 +1113,14 @@ test('46. backslash escapes and brace lists cannot hide a credential name; a wor
   }
 });
 
-test('47. MCP arguments are checked in bounded time; past the limits a call waits for you and is never allowed silently', () => {
+// How long the check takes is tested in tests/speed/policy-args.test.ts, which runs on its own.
+test('47. MCP arguments past the size limits: a call waits for you and is never allowed silently', () => {
   const pick = { skills: [], mcpServers: ['fs'], reasons: {}, method: 'core' as const };
   const c = ctx({}, { pick });
   const write = 'mcp__fs__update_rows';
   const paths = { paths: Array.from({ length: 10_000 }, (_, i) => `src/components/c${i}.tsx`) };
   const files = { files: Array.from({ length: 10_000 }, (_, i) => ({ path: `src/components/c${i}.tsx`, content: 'x' })) };
   const routes = { pages: Array.from({ length: 10_000 }, (_, i) => `/services/page-${i}`) };
-  policy.check(write, { paths: ['src/warm.ts'] }, c); // module and disk caches warm, as in a running server
-  const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  for (const [label, input] of [['paths', paths], ['files', files], ['routes', routes]] as const) {
-    const checks: number[] = [];
-    const keys: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      const t0 = performance.now();
-      policy.check(write, input, c);
-      const t1 = performance.now();
-      policy.allowKey(write, input, c);
-      checks.push(t1 - t0);
-      keys.push(performance.now() - t1);
-    }
-    assert.ok(median(checks) < 100 && median(keys) < 100, `${label}: check ${checks.map((n) => n.toFixed(0))} ms, allowKey ${keys.map((n) => n.toFixed(0))} ms`);
-  }
   // Too many paths to look up on disk: the call waits for you and is never allowed for the run.
   for (const input of [paths, files]) {
     assert.equal(expectAsk(write, input, c).canAllowForRun, false);
@@ -1385,13 +1381,6 @@ test('56. free-text arguments that mention a credential file are not refused; fi
 
 test('57. a bare 8.3 short name in a command is resolved, so it cannot hide a credential file', () => {
   if (process.platform !== 'win32') return;
-  // The short name Windows gave a file, read with dir /x (empty when 8.3 names are off on this disk).
-  const short83 = (dir: string, long: string): string => {
-    const out = execFileSync('cmd', ['/c', 'dir', '/x', '/a', dir], { encoding: 'utf8' });
-    const line = out.split(/\r?\n/).find((l) => l.trim().endsWith(` ${long}`)) ?? '';
-    const parts = line.trim().split(/\s+/);
-    return parts.length >= 2 && /~\d/.test(parts[parts.length - 2]) ? parts[parts.length - 2] : '';
-  };
   const env83 = short83(WIDGETS, '.env');
   if (!env83) return;
   const pick = { skills: [], mcpServers: ['desktop-commander'], reasons: {}, method: 'core' as const };

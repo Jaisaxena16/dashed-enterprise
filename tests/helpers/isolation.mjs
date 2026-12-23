@@ -11,6 +11,9 @@
 // 3. A Worker running eval code is refused: it would not load this file. File workers inherit it through execArgv.
 // 4. DASHED_TEST_ISOLATION=1 makes Dashed behave as with DASHED_FAKE_RUNNER=1 (server/test-mode.ts), so no test can start
 //    the real Claude Code, and keeps server/user-env.ts from filling keys back from the registry.
+// 5. DASHED_ settings of the shell that starts the run (DASHED_DATA_DIR, DASHED_PORT ...) are dropped, so a computer with its
+//    own Dashed data folder set never has that folder used by a test. Only the first process does this: what a test sets
+//    for the servers and scripts it starts is kept.
 // Values are never printed: errors name the host only, never the URL, headers or body.
 import net from 'node:net';
 import workerThreads from 'node:worker_threads';
@@ -28,6 +31,7 @@ export const ANTHROPIC_NAME = /^ANTHROPIC_/i;
 
 for (const name of LIVE_KEY_NAMES) delete process.env[name];
 for (const name of Object.keys(process.env)) if (SECRET_NAME.test(name) || ANTHROPIC_NAME.test(name)) delete process.env[name];
+if (process.env.DASHED_TEST_ISOLATION !== '1') for (const name of Object.keys(process.env)) if (/^DASHED_/i.test(name)) delete process.env[name];
 process.env.DASHED_TEST_ISOLATION = '1';
 
 const SELF = import.meta.url;

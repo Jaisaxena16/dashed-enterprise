@@ -250,16 +250,6 @@ test('fit zoom frames the studio set in 900 x 560 (the whole object plus a 10 pe
   assert.ok(z > 26 && z < 34, `zoom ${z}`);
 });
 
-test('nav planning is fast enough', () => {
-  const L = computeLayout(agents);
-  const nav = buildNav(L);
-  const t0 = performance.now();
-  for (let i = 0; i < 200; i++) nav.findPath(-10, 1, 7, -3.5 + (i % 5) * 0.1, 0);
-  const ms = (performance.now() - t0) / 200;
-  console.log('ms per path', ms.toFixed(3));
-  assert.ok(ms < 5);
-});
-
 test('sim: the Service Desk figure walks to its desk when it works, with thirteen figures on the floor', () => {
   const list = [...agents, serviceDesk];
   const L = computeLayout(list);

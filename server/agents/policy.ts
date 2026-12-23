@@ -1876,6 +1876,16 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   let chars = 0;
   let tooBig = false;
   const isRealRoot = rootPathChecker(ctx);
+  // Each value's lexicalPath form is needed up to three times below: worked out once, so a long list stays cheap.
+  const lexical = new Map<string, string>();
+  const lexicalOf = (raw: string): string => {
+    let p = lexical.get(raw);
+    if (p === undefined) {
+      p = lexicalPath(raw);
+      lexical.set(raw, p);
+    }
+    return p;
+  };
   // `fileKey`: the argument name may name a file (target, outputPath, name, from ...), so a relative path, a bare
   // credential name or the last word of a value with spaces is checked too. Free text (query, title, body) is not.
   const visit = (v: unknown, named: boolean, depth: number, folderKey = false, fileKey = false): void => {
@@ -1895,7 +1905,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       // A value from the root under no path name (a route, a regular expression such as \w+\.npmrc) is a path only
       // when its first folder exists; otherwise it is read as free text or a file name below. A Git Bash drive (/c/) is
       // always a path, tested as written: .. after it (/c/../zzz/.env) must not turn it into a missing first folder.
-      if (named || (looksLikeLocalPath(s) && (/^\/[a-zA-Z]\//.test(s) || isRealRoot(lexicalPath(s))))) values.push({ raw: s, exempt: folderKey || !named });
+      if (named || (looksLikeLocalPath(s) && (/^\/[a-zA-Z]\//.test(s) || isRealRoot(lexicalOf(s))))) values.push({ raw: s, exempt: folderKey || !named });
       else if (!fileKey) {
         // Free text: only a value that is plainly a path (above) is checked.
       } else if (mayNameCredential(s)) loose.push(s);
@@ -1929,7 +1939,11 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   // Every value as written first: credential names and key folders, with no disk access, so a long list costs little.
   for (const raw of [...loose, ...values.map((x) => x.raw)]) {
     if (/^https?:\/\//i.test(raw)) continue;
-    const why = writtenCredentialReason(raw) ?? (/^file:/i.test(raw) ? null : writtenCredentialReason(lexicalPath(raw)));
+    let why = writtenCredentialReason(raw);
+    if (!why && !/^file:/i.test(raw)) {
+      const p = lexicalOf(raw);
+      if (p !== raw) why = writtenCredentialReason(p); // the same text gives the same answer, so it is not asked twice
+    }
     if (why) return { ...res, deny: why };
   }
   // Then on disk (links, 8.3 names, which folder a path is in), for a limited number of paths. Past that the call waits.
@@ -1949,7 +1963,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
   };
   for (const raw of loose) {
     if (!looseNeedsResolving(raw)) continue;
-    const p = lexicalPath(raw);
+    const p = lexicalOf(raw);
     if (!isRealRoot(p)) continue;
     const abs = resolve(p);
     if (abs === null) {
@@ -1977,7 +1991,7 @@ function inspectMcpArgsOnce(input: Input, ctx: ToolContext): McpArgs {
       }
     }
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
-    p = lexicalPath(p);
+    p = lexicalOf(p);
     if (isNetworkPath(p)) return { ...res, deny: 'Network paths are not allowed.' };
     // A mail folder (/Inbox) is not a file: where it may be one, only a path whose first folder exists is a file.
     if (exempt && !isRealRoot(p)) continue;
