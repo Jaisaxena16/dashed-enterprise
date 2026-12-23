@@ -4,9 +4,9 @@
 
 # Dashed
 
-**Agents that already know which skills to use.**
+**Your skills and plugins, organised as agents.**
 
-A local command centre for Claude Code. Build an agent once with the skills and MCP servers for its job,<br>chain agents together, and watch them all work in one room.
+A local command centre for the Claude Code you already have. Give each agent the skills and MCP servers<br>for its job, chain agents together, and watch them all work in one room.
 
 [![CI](https://github.com/Jaisaxena16/dashed-enterprise/actions/workflows/ci.yml/badge.svg)](https://github.com/Jaisaxena16/dashed-enterprise/actions/workflows/ci.yml)
 [![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0-0D0C0A)](LICENSE)
@@ -14,19 +14,19 @@ A local command centre for Claude Code. Build an agent once with the skills and 
 ![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-0D0C0A)
 ![Telemetry: none](https://img.shields.io/badge/telemetry-none-FD6029)
 
-[**Watch the film**](https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
+[**Watch the film**](https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-film.mp4) &nbsp;·&nbsp; [Quick start](#quick-start) &nbsp;·&nbsp; [Ways to set it up](#ways-to-set-it-up) &nbsp;·&nbsp; [Security](#security) &nbsp;·&nbsp; [Guide](docs/GUIDE.md)
 
-<a href="https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-launch.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: the logo forms, an agent is drafted from one sentence and assembled brick by brick, four agents pass work along a chain, and the live room is shown"></a>
+<a href="https://cdn.jsdelivr.net/gh/Jaisaxena16/dashed-enterprise@main/docs/media/dashed-film.mp4"><img src="docs/media/dashed-preview.gif" width="100%" alt="Preview of the Dashed launch film: the logo forms, loose skills and plugins sort themselves under four agents, an agent is drafted from one sentence, four agents pass work along a chain, and the live room is shown"></a>
 
-<sub>84 seconds, with sound. Click the preview to open the full film.</sub>
+<sub>76 seconds, with sound. Click the preview to open the full film.</sub>
 
 </div>
 
 ## Why Dashed
 
-Claude Code gets better with every skill, plugin and MCP server you add, until you have hundreds and cannot remember which to call. Every new chat starts with you choosing the tools again, and typing the same run of prompts again.
+The more skills, plugins and MCP servers you add to Claude Code, the harder it is to remember which to use for what. Dashed organises them as agents. Each agent has a job and carries the tools for it, so you pick who does the work instead of which tools to load.
 
-Dashed moves that choice into the agent:
+**Dashed is not a skill pack.** It installs no skills, plugins or MCP servers. It reads the ones already in your own Claude Code, on your own computer, and helps you put them to work.
 
 | Without Dashed | With Dashed |
 |---|---|
@@ -60,7 +60,7 @@ npm run setup
 <table>
 <tr>
 <td width="50%" valign="top"><img src="docs/media/agents.webp" alt="An agent called Motion Director next to the skills and MCP servers drafted for it"><br><b>Agents that keep their tools</b><br>Describe a job in one sentence. Claude drafts the brief, skills, MCP servers, look and limits. You check it, change it and save it.</td>
-<td width="50%" valign="top"><img src="docs/media/loaded.webp" alt="A run showing that 4 skills and 2 MCP servers were loaded out of 1,322"><br><b>Only what the job needs</b><br>Each run shows exactly what was loaded, and a tick beside what the agent used.</td>
+<td width="50%" valign="top"><img src="docs/media/loaded.webp" alt="A run showing that 4 skills and 2 MCP servers were loaded out of 52 on the computer"><br><b>Only what the job needs</b><br>Each run shows exactly what was loaded, and a tick beside what the agent used.</td>
 </tr>
 <tr>
 <td valign="top"><img src="docs/media/chain.webp" alt="Researcher, Builder, Reviewer and Tester passing work along a chain"><br><b>Chains</b><br>Turn a run of prompts into steps. Agents can work one after another or alongside each other, and each step receives the last result.</td>
@@ -197,6 +197,11 @@ Two more that come up: if Dashed is running but the launch link could not be rea
 </details>
 
 ## Questions
+
+<details>
+<summary><b>Does Dashed come with skills or plugins?</b></summary>
+<br>No. It uses the skills, plugins and MCP servers in your own Claude Code and shows them in one place, so you can give each agent the ones for its job. If you have only a few, the built-in agents still work.
+</details>
 
 <details>
 <summary><b>Do I need an API key?</b></summary>
